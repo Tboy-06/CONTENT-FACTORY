@@ -26,6 +26,9 @@ from backend.engine.assembler import (
 )
 from backend.engine.brain import unload_local_brain
 from backend.engine.thumbnail_engine import generate_job_thumbnails
+from backend.engine.publishing_kit import generate_publishing_kit
+from backend.engine.skill_bridge import normalize_unified_style
+from backend.engine.video_gen import build_five_block_shot_prompt
 
 from backend.config import get_settings
 
@@ -222,6 +225,45 @@ def get_audio_duration(file_path: str) -> float:
         return 15.0
 
 
+def trim_manifest_for_preview_sample(
+    manifest: Dict[str, Any],
+    max_seconds: float = 20.0,
+) -> Dict[str, Any]:
+    """
+    Upgrade #3 (20-Second Opening Sample Preview Gate):
+    Trims a planned manifest to the opening ~20s (max 4 sentences / 8 beats) while preserving
+    `full_planned_sentences` on disk so the user can approve hook, voice, and grade in ~18s on CPU
+    and promote to full `3m`/`5m` render with 1 click.
+    """
+    out = dict(manifest)
+    sentences = list(out.get("sentences") or [])
+    out["full_planned_sentences"] = sentences
+    kept_sentences: List[Dict[str, Any]] = []
+    kept_beats: List[Dict[str, Any]] = []
+    acc_sec = 0.0
+
+    for s in sentences:
+        s_beats = list(s.get("beats") or [])
+        s_est = float(s.get("duration") or sum(float(b.get("duration", 1.6)) for b in s_beats) or 4.5)
+        if kept_sentences and (acc_sec + s_est > max_seconds + 2.5 or len(kept_sentences) >= 4 or len(kept_beats) + len(s_beats) > 8):
+            break
+        s_copy = dict(s)
+        s_copy["beats"] = s_beats
+        kept_sentences.append(s_copy)
+        kept_beats.extend(s_beats)
+        acc_sec += s_est
+
+    if kept_beats:
+        kept_beats[-1]["is_climax_entry"] = True
+        kept_beats[-1]["audio_cut_before_sec"] = 0.40
+
+    out["sentences"] = kept_sentences
+    out["beats"] = kept_beats
+    out["is_preview_sample"] = True
+    out["preview_max_seconds"] = max_seconds
+    return out
+
+
 async def render_video_from_scenes(job_id: int, scenes: List[Dict[str, Any]], audio_path: str, final_video_path: str) -> bool:
     """Assembles final 9:16 vertical MP4 from scene images and video clips with audio via FFmpeg."""
     cmd = ["ffmpeg", "-y", "-i", audio_path]
@@ -269,7 +311,9 @@ async def run_instant_pipeline(
     style_preset: str = "Dark Documentary",
     aspect_ratio: str = "9:16",
     duration: str = "45s",
-    genre: str = "auto"
+    genre: str = "auto",
+    preview_sample: bool = False,
+    engine_mode: str = "auto",
 ) -> Dict[str, Any]:
     """
     Unified Documentary Engine Pipeline:
@@ -309,8 +353,14 @@ async def run_instant_pipeline(
             job_id=job_id,
             aspect_ratio=aspect_ratio,
             duration_target=duration_target,
-            genre=genre
+            genre=genre,
+            engine_mode=engine_mode,
         )
+        unified_style = normalize_unified_style(genre, topic=topic, resolve_auto=True)
+        manifest["unified_style"] = manifest.get("unified_style") or unified_style
+        manifest["full_target_duration"] = duration
+        if preview_sample:
+            manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
         save_manifest(manifest, job_dir)
         # Explicitly unload Spark-X2.5-4B (~3.2 GB) after script planning so audio & FFmpeg never collide in RAM
         unload_local_brain()
@@ -345,12 +395,21 @@ async def run_instant_pipeline(
                 rendered_path = await render_beat_pass1(b, job_dir)
                 plate_png = os.path.join(job_dir, "beats", f"{b['id']}_plate.png")
                 preview_url = f"jobs/{job_id}/beats/{b['id']}_plate.png" if os.path.exists(plate_png) else rendered_path.replace("\\", "/")
+                five_block_prompt = build_five_block_shot_prompt(
+                    beat=b,
+                    style_id=manifest.get("unified_style", "u1_documentary"),
+                    aspect_ratio=aspect_ratio,
+                    topic=topic,
+                )
                 scenes.append({
                     "scene_index": len(scenes),
                     "badge": b.get("headline") or f"BEAT {len(scenes) + 1}",
                     "title": b.get("headline") or f"Beat {len(scenes) + 1}",
                     "text": s_text if b_idx == 0 else "",
                     "prompt": b.get("prompt") or b.get("highlight", ""),
+                    "five_block_prompt": five_block_prompt,
+                    "sound_design": b.get("sound_design"),
+                    "is_climax_entry": bool(b.get("is_climax_entry")),
                     "image_path": preview_url,
                     "duration": float(b.get("duration", 1.5))
                 })
@@ -404,6 +463,11 @@ async def run_instant_pipeline(
             json.dump(opencut_timeline, f, indent=2)
         await repository.add_asset(job_id, "opencut_timeline", opencut_path, opencut_timeline)
 
+        # Generate 5-Part Publishing Kit (`video-publishing-kit` skill)
+        publishing_kit = generate_publishing_kit(manifest, thumbnails_data=thumbnails_data)
+        manifest["publishing_kit"] = publishing_kit
+        save_manifest(manifest, job_dir)
+
         # Save master video asset with rich QC1 metadata
         hook_sentence = manifest["sentences"][0]["text"] if manifest.get("sentences") else f"The truth about {topic}"
         full_narration = " ".join(s.get("text", "") for s in manifest.get("sentences", []))
@@ -411,6 +475,9 @@ async def run_instant_pipeline(
         await repository.add_asset(job_id, "VIDEO", final_video_path, {
             "aspect_ratio": aspect_ratio,
             "genre": manifest.get("genre", genre),
+            "unified_style": manifest.get("unified_style", unified_style),
+            "is_preview_sample": bool(preview_sample),
+            "full_target_duration": duration,
             "title": topic,
             "duration": total_audio_duration,
             "video_url": f"/output/instant_{job_id}.mp4",
@@ -424,6 +491,9 @@ async def run_instant_pipeline(
             "voice": voice,
             "fact_dossier": manifest.get("fact_dossier"),
             "thumbnails": thumbnails_data,
+            "publishing_kit": publishing_kit,
+            "qa_report": manifest.get("qa_report"),
+            "sound_architecture": manifest.get("sound_architecture"),
             "opencut_timeline": opencut_path,
             "manifest_path": os.path.join(job_dir, "manifest.json"),
         })

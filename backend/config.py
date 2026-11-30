@@ -55,6 +55,13 @@ def _resolve_default_app_domain() -> str:
     return f"{host}:{port}"
 
 
+def _resolve_default_agy_plugins_dir() -> str:
+    env_override = os.environ.get("AGY_PLUGINS_DIR", "").strip()
+    if env_override:
+        return str(Path(env_override))
+    return str(Path.home() / ".gemini" / "config" / "plugins")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(ENV_PATH) if ENV_PATH.exists() else ".env",
@@ -88,6 +95,8 @@ class Settings(BaseSettings):
     dataset_file: str = Field(default_factory=lambda: str(Path(_resolve_default_storage_root()) / "dataset.jsonl"), description="Harvester dataset JSONL path")
     harvest_state_file: str = Field(default_factory=lambda: str(Path(_resolve_default_storage_root()) / "harvest_state.json"), description="Harvester state JSON path")
     uploads_dir: str = Field(default_factory=lambda: str(Path(_resolve_default_storage_root()) / "temp" / "uploads"), description="Temporary upload storage")
+    antigravity_plugins_dir: str = Field(default_factory=_resolve_default_agy_plugins_dir, description="Dynamic Antigravity plugins root directory")
+    default_engine_mode: str = Field(default="auto", description="Default brain router mode: auto | antigravity_agent | openrouter_free | offline_spark | cloud")
 
     # ------------------------------------------------------------------
     # Kimi K3 / Moonshot AI

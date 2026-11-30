@@ -450,6 +450,160 @@ async def generate_sentence_audio(
     return dur, words
 
 
+import re
+
+_WEAK_END_WORDS = {
+    "a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with",
+    "from", "into", "onto", "upon", "and", "or", "but", "nor", "so", "yet",
+    "is", "was", "are", "were", "be", "been", "my", "your", "his", "her",
+    "its", "our", "their", "this", "that", "these", "those", "no", "not",
+}
+_PUNCT_BREAK_RE = re.compile(r"[.!?;:—–,]$")
+
+
+def group_words_semantically(
+    all_words: List[Dict[str, Any]],
+    aspect_ratio: str = "9:16",
+    max_chars: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Upgrade #1 (Semantic Single-Line Karaoke Grouping):
+    Groups word-level timestamps into single-line grammatical phrases:
+    - Breaks on natural punctuation or breath pauses (>= 0.24s)
+    - Never strands weak articles/prepositions ("the", "of", "in", "to") at cue endings
+    - Keeps determiner+modifier+noun phrases intact and eliminates 1-word trailing orphans
+    - Delegates to synced Antigravity `qa_and_caption_gate.py` when present, with identical built-in logic.
+    """
+    if not all_words:
+        return []
+
+    normalized: List[Dict[str, Any]] = []
+    for idx, w in enumerate(all_words):
+        txt = str(w.get("text") or w.get("word") or "").strip()
+        if not txt:
+            continue
+        st = float(w.get("start", 0.0))
+        dur = float(w.get("duration", max(0.12, float(w.get("end", st + 0.2)) - st)))
+        normalized.append({
+            "word": txt,
+            "text": txt,
+            "start": round(st, 3),
+            "end": round(st + max(0.08, dur), 3),
+            "duration": round(max(0.08, dur), 3),
+            "_orig_idx": idx,
+        })
+
+    if not normalized:
+        return []
+
+    # Try synced Antigravity `qa_and_caption_gate` first if no custom max_chars override
+    try:
+        from backend.engine.skill_bridge import load_qa_gate_module
+        qa_mod = load_qa_gate_module()
+        if qa_mod is not None and hasattr(qa_mod, "group_semantic_captions"):
+            ext_cues = qa_mod.group_semantic_captions(
+                normalized,
+                ratio=aspect_ratio,
+                max_chars_override=max_chars,
+            )
+            if ext_cues:
+                return ext_cues
+    except Exception:
+        pass
+
+    limit = max_chars or (32 if aspect_ratio == "9:16" else 48)
+    cues: List[Dict[str, Any]] = []
+    buf: List[Dict[str, Any]] = []
+
+    def _flush(items: List[Dict[str, Any]]) -> None:
+        if not items:
+            return
+        line = " ".join(x["text"] for x in items if x["text"])
+        if not line:
+            return
+        cues.append({
+            "text": line,
+            "start": round(float(items[0]["start"]), 3),
+            "end": round(float(items[-1]["end"]), 3),
+            "words": items,
+        })
+
+    for w in normalized:
+        token = w["text"]
+        projected = (" ".join(x["text"] for x in buf) + " " + token).strip()
+        pause_before = float(w["start"]) - float(buf[-1]["end"]) if buf else 0.0
+
+        if buf and (pause_before >= 0.24 or len(projected) > limit):
+            last_clean = re.sub(r"[^\w']", "", buf[-1]["text"].lower())
+            prev_clean = re.sub(r"[^\w']", "", buf[-2]["text"].lower()) if len(buf) >= 2 else ""
+            if len(buf) >= 2 and last_clean in _WEAK_END_WORDS and not _PUNCT_BREAK_RE.search(buf[-1]["text"]):
+                carried = buf.pop()
+                _flush(buf)
+                buf = [carried, w]
+            elif (
+                pause_before < 0.24
+                and len(buf) >= 4
+                and prev_clean in _WEAK_END_WORDS
+                and not _PUNCT_BREAK_RE.search(buf[-2]["text"])
+            ):
+                carried_2 = buf[-2:]
+                del buf[-2:]
+                _flush(buf)
+                buf = [*carried_2, w]
+            else:
+                _flush(buf)
+                buf = [w]
+        else:
+            buf.append(w)
+
+        if buf and _PUNCT_BREAK_RE.search(token) and len(" ".join(x["text"] for x in buf)) >= 10:
+            _flush(buf)
+            buf = []
+
+    _flush(buf)
+
+    if len(cues) >= 2:
+        rebalanced: List[Dict[str, Any]] = [cues[0]]
+        for cue in cues[1:]:
+            prev = rebalanced[-1]
+            gap = float(cue["start"]) - float(prev["end"])
+            if (
+                len(cue["words"]) == 1
+                and gap < 0.24
+                and not _PUNCT_BREAK_RE.search(prev["words"][-1]["text"])
+                and len(prev["words"]) >= 3
+            ):
+                combined = prev["words"] + cue["words"]
+                combined_txt = " ".join(x["text"] for x in combined)
+                if len(combined_txt) <= limit + 4:
+                    rebalanced[-1] = {
+                        "text": combined_txt,
+                        "start": prev["start"],
+                        "end": cue["end"],
+                        "words": combined,
+                    }
+                else:
+                    split_at = max(2, len(combined) - 2)
+                    left, right = combined[:split_at], combined[split_at:]
+                    rebalanced[-1] = {
+                        "text": " ".join(x["text"] for x in left),
+                        "start": round(float(left[0]["start"]), 3),
+                        "end": round(float(left[-1]["end"]), 3),
+                        "words": left,
+                    }
+                    rebalanced.append({
+                        "text": " ".join(x["text"] for x in right),
+                        "start": round(float(right[0]["start"]), 3),
+                        "end": round(float(right[-1]["end"]), 3),
+                        "words": right,
+                    })
+            else:
+                rebalanced.append(cue)
+        cues = rebalanced
+
+    return cues
+
+
 def format_ass_time(seconds: float) -> str:
     """Formats float seconds to ASS timestamp H:MM:SS.cs"""
     seconds = max(0.0, float(seconds))
@@ -471,18 +625,16 @@ def build_ass_subtitles(
     font_size: int = 70
 ) -> str:
     """
-    Builds a trailer-grade active-word pop-in karaoke .ASS subtitle file.
-    - Uses bundled `Montserrat Black` typography (zero Arial).
-    - Groups words into 3-word phrases and emits per-word Dialogue events where the
-      currently spoken word pops in with a 100ms scale bounce
-      (`\\fscx88\\fscy88\\t(0,90,\\fscx106\\fscy106)\\t(90,150,\\fscx100\\fscy100)`)
-      and switches to high-contrast gold/cyan (`&H0000D4FF&`) while neighboring words stay crisp white.
+    Builds a trailer-grade single-line semantic active-word pop-in karaoke .ASS subtitle file.
+    - Uses bundled `Montserrat Black` typography (zero Arial) and `WrapStyle: 2` (`\\q2` single-line lock).
+    - Groups words via `group_words_semantically` so prepositions/articles never hang at line ends.
     """
+    aspect_ratio = "16:9" if play_res_x > play_res_y else "9:16"
     highlight_size = font_size + 4
     header = f"""[Script Info]
-Title: ContentFactory Studio Active-Word Captions
+Title: ContentFactory Studio Semantic Single-Line Captions
 ScriptType: v4.00+
-WrapStyle: 0
+WrapStyle: 2
 ScaledBorderAndShadow: yes
 YCbCr Matrix: TV.709
 PlayResX: {play_res_x}
@@ -497,17 +649,18 @@ Style: Highlight,Montserrat Black,{highlight_size},&H0000D4FF,&H00FFFFFF,&H00080
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events: List[str] = []
-    chunk_size = 3
-    pop_tag = r"\fscx88\fscy88\t(0,90,\fscx106\fscy106)\t(90,150,\fscx100\fscy100)"
+    pop_tag = r"\q2\fscx88\fscy88\t(0,90,\fscx106\fscy106)\t(90,150,\fscx100\fscy100)"
+    semantic_cues = group_words_semantically(all_words, aspect_ratio=aspect_ratio)
 
-    for i in range(0, len(all_words), chunk_size):
-        chunk = all_words[i:i + chunk_size]
+    for c_idx, cue in enumerate(semantic_cues):
+        chunk = cue.get("words") or []
         if not chunk:
             continue
 
-        chunk_end_t = chunk[-1]["start"] + max(0.18, chunk[-1]["duration"]) + 0.12
-        if i + chunk_size < len(all_words):
-            next_chunk_start = all_words[i + chunk_size]["start"]
+        last_dur = float(chunk[-1].get("duration") or max(0.18, float(chunk[-1].get("end", 0.0)) - float(chunk[-1].get("start", 0.0))))
+        chunk_end_t = float(chunk[-1]["start"]) + max(0.18, last_dur) + 0.12
+        if c_idx + 1 < len(semantic_cues):
+            next_chunk_start = float(semantic_cues[c_idx + 1]["start"])
             chunk_end_t = min(chunk_end_t, next_chunk_start)
 
         for active_idx, w in enumerate(chunk):
@@ -522,13 +675,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             rendered_tokens: List[str] = []
             for token_idx, token_obj in enumerate(chunk):
-                raw_word = str(token_obj["text"]).upper().replace("{", "").replace("}", "")
+                raw_word = str(token_obj.get("text") or token_obj.get("word") or "").upper().replace("{", "").replace("}", "")
                 if token_idx == active_idx:
                     rendered_tokens.append(
                         f"{{{pop_tag}\\c&H0000D4FF&}}{raw_word}{{\\c&H00FFFFFF&\\fscx100\\fscy100}}"
                     )
                 else:
-                    rendered_tokens.append(f"{{\\c&H00FFFFFF&}}{raw_word}")
+                    rendered_tokens.append(f"{{\\q2\\c&H00FFFFFF&}}{raw_word}")
 
             line_text = " ".join(rendered_tokens)
             events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{line_text}")

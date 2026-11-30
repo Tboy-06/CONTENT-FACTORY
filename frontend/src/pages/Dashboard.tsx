@@ -13,6 +13,7 @@ import {
   useOpenRouterCapabilities
 } from '../api/client';
 import { Button, ConfirmDialog, Progress, ProgressRing } from '../components/ui';
+import { matchesStyleFilter } from '../lib/directorStyles';
 import {
   Trash2,
   Search,
@@ -38,11 +39,12 @@ interface DashboardProps {
 
 const FILTER_PILLS = [
   { id: 'all', label: 'All Jobs' },
-  { id: 'crime_doc', label: 'Crime Doc' },
-  { id: 'viral_edu', label: 'Viral Edu' },
-  { id: 'movie_cinema', label: 'Movie Cinema' },
-  { id: 'action_hype', label: 'Action Hype' },
-  { id: 'comedy_skit', label: 'Comedy Skit' },
+  { id: 'u1_documentary', label: 'U1 Doc / Crime' },
+  { id: 'u3_motion_ui', label: 'U3 Motion / Edu' },
+  { id: 'u4_explainer_2d', label: 'U4 2D / Stickman' },
+  { id: 'u2_cinema', label: 'U2 Cinema' },
+  { id: 'u6_retro_thriller', label: 'U6 Retro / Hype' },
+  { id: 'u8_studio_presenter', label: 'U8 Skit' },
   { id: '9:16', label: '9:16 Shorts' },
   { id: '16:9', label: '16:9 Long-Form' },
   { id: 'ready', label: 'Ready to Publish' }
@@ -314,7 +316,10 @@ export default function Dashboard({ theme = 'light-glass', globalSearch = '' }: 
         j.status === 'COMPLETED'
       );
     }
-    return (cfg.genre || 'crime_doc') === activeFilter || (j.niche || '').toLowerCase().includes(activeFilter.replace('_', ' '));
+    return (
+      matchesStyleFilter(cfg.unified_style || cfg.genre || 'u1_documentary', activeFilter) ||
+      (j.niche || '').toLowerCase().includes(activeFilter.replace('_', ' '))
+    );
   });
 
   const latestExportableJob = recentJobs[0] || jobs[0];
@@ -598,7 +603,7 @@ export default function Dashboard({ theme = 'light-glass', globalSearch = '' }: 
               {(housesMap?.HOUSE_2_SCREENWRITER_ARC?.sub_rooms?.crime_doc?.count ?? 0).toLocaleString()} records · H2
             </span>
             <span className="px-3 py-0.5 rounded-lg bg-white text-slate-900 font-bold text-[11px] shadow-xs">
-              {jobs.filter((j: any) => (j.config?.genre || 'crime_doc') === 'crime_doc').length} Jobs
+              {jobs.filter((j: any) => matchesStyleFilter(j.config?.unified_style || j.config?.genre || 'u1_documentary', 'u1_documentary')).length} Jobs
             </span>
           </div>
         </div>

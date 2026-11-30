@@ -130,7 +130,7 @@ export function useDirectorChat() {
       prompt: string;
       jobId?: number;
       videoContext?: VideoContext | null;
-      engineMode?: 'auto' | 'offline_spark' | 'openrouter_free' | 'cloud';
+      engineMode?: 'auto' | 'antigravity_agent' | 'offline_spark' | 'openrouter_free' | 'cloud';
       history?: Array<{ role: string; content: string }>;
     }) => {
       const data = await api.post('/api/copilot/chat', {
@@ -185,7 +185,9 @@ export function useCreateInstantJob() {
       style_preset,
       aspect_ratio,
       duration,
-      genre
+      genre,
+      preview_sample = false,
+      engine_mode = 'auto'
     }: {
       topic: string;
       voice?: string;
@@ -193,6 +195,8 @@ export function useCreateInstantJob() {
       aspect_ratio?: string;
       duration?: string;
       genre?: string;
+      preview_sample?: boolean;
+      engine_mode?: string;
     }) => {
       const data = await api.post('/api/jobs/instant', {
         topic,
@@ -200,7 +204,9 @@ export function useCreateInstantJob() {
         style_preset,
         aspect_ratio,
         duration,
-        genre
+        genre,
+        preview_sample,
+        engine_mode
       });
       return data;
     }
@@ -665,6 +671,99 @@ export function useRollbackManifest() {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
       queryClient.invalidateQueries({ queryKey: ['manifest-history', String(variables.jobId)] });
+    },
+  });
+}
+
+export interface AntigravitySkillEntry {
+  name: string;
+  plugin: string;
+  description: string;
+  references: string[];
+  scripts: string[];
+  portable_path: string;
+}
+
+export interface AntigravitySkillsReport {
+  status: string;
+  mode: string;
+  plugins_root_label: string;
+  plugins_found: string[];
+  synced_skills_count: number;
+  synced_skills: AntigravitySkillEntry[];
+  qa_script_available: boolean;
+  sdk_installed: boolean;
+  ls_reachable: boolean;
+  agent_execution_backend: string;
+  unified_styles: Array<{
+    id: string;
+    code: string;
+    label: string;
+    short_label: string;
+    category: string;
+    cpm: string;
+    legacy_genre: string;
+    default_grade: string;
+    default_preset: string;
+    desc: string;
+  }>;
+}
+
+export function useAntigravitySkills() {
+  return useQuery({
+    queryKey: ['antigravity-skills'],
+    queryFn: async (): Promise<AntigravitySkillsReport> => {
+      return await api.get('/api/copilot/antigravity-skills');
+    },
+    refetchInterval: 30000,
+  });
+}
+
+export interface PublishingKitData {
+  topic: string;
+  style_id: string;
+  aspect_ratio: string;
+  thumbnail_concepts: Array<{
+    id: number;
+    angle: string;
+    poster_copy: string;
+    visual_concept: string;
+    thumb_16x9?: string | null;
+    thumb_9x16?: string | null;
+  }>;
+  ab_titles: string[];
+  chapters: Array<{ timestamp: string; seconds: number; title: string }>;
+  seo_description: string;
+  hashtags: string;
+  pinned_comment: string;
+  shorts_crosscut_plan: Array<{
+    cut_id: string;
+    format: string;
+    cold_open_hook: string;
+    climax_loop_bridge: string;
+    caption_rule: string;
+  }>;
+  checklist: Array<{ item: string; passed: boolean }>;
+}
+
+export function useJobPublishingKit(jobId?: string | number) {
+  return useQuery({
+    queryKey: ['job-publishing-kit', String(jobId ?? '')],
+    queryFn: async (): Promise<{ status: string; job_id: number; publishing_kit: PublishingKitData } | null> => {
+      if (!jobId) return null;
+      return await api.get(`/api/jobs/${jobId}/publishing-kit`);
+    },
+    enabled: Boolean(jobId),
+  });
+}
+
+export function useRenderFullDocumentary() {
+  return useMutation({
+    mutationFn: async (jobId: string | number) => {
+      return await api.post(`/api/jobs/${jobId}/render-full`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
     },
   });
 }

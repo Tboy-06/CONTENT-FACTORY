@@ -23,6 +23,8 @@ class InstantJobRequest(BaseModel):
     aspect_ratio: Optional[str] = "9:16"
     duration: Optional[str] = "45s"
     genre: Optional[str] = "auto"
+    preview_sample: bool = False
+    engine_mode: Optional[str] = "auto"
 
 class BrainstormRequest(BaseModel):
     topic: str
@@ -52,6 +54,9 @@ class JobCreateRequest(BaseModel):
     format: str = "9:16"
     voice: Optional[str] = "en-US-AriaNeural"
     style_preset: Optional[str] = "Dark Documentary"
+    genre: Optional[str] = "auto"
+    preview_sample: bool = False
+    engine_mode: Optional[str] = "auto"
     premium: bool = False
     manual_approval: bool = False
     pipelineMode: str = "Generate from Scratch"
@@ -138,6 +143,7 @@ async def get_jobs():
         })
     return formatted_jobs
 
+
 @router.get('/spend')
 async def get_spend():
     jobs = await repository.get_jobs(limit=1000)
@@ -155,15 +161,22 @@ async def create_instant_job(req: InstantJobRequest):
     duration = req.duration or "45s"
     platforms = ["YouTube Channel", "Vimeo"] if aspect_ratio == "16:9" else ["TikTok", "Instagram Reels", "YouTube Shorts"]
 
+    from backend.engine.skill_bridge import normalize_unified_style
+    unified_style = normalize_unified_style(req.genre or "auto", topic=req.topic, resolve_auto=False)
+
     config = {
         "format": aspect_ratio,
         "duration": duration,
         "platforms": platforms,
         "premium": False,
-        "mode": "Instant 1-Click",
+        "mode": "20s Sample Preview" if req.preview_sample else "Instant 1-Click",
         "voice": req.voice or "en-US-AriaNeural",
         "style_preset": req.style_preset or "Dark Documentary",
-        "genre": req.genre or "auto"
+        "genre": req.genre or "auto",
+        "unified_style": unified_style,
+        "preview_sample": bool(req.preview_sample),
+        "full_target_duration": duration,
+        "engine_mode": req.engine_mode or "auto",
     }
     job = await repository.create_job(niche=req.topic, config=config, priority=1)
     await repository.update_job_status(job.id, JobStatus.RUNNING, "SCRIPT")
@@ -176,7 +189,9 @@ async def create_instant_job(req: InstantJobRequest):
         req.style_preset or "Dark Documentary",
         aspect_ratio,
         duration,
-        genre=req.genre or "auto"
+        genre=req.genre or "auto",
+        preview_sample=bool(req.preview_sample),
+        engine_mode=req.engine_mode or "auto",
     ))
     
     return {
@@ -199,7 +214,10 @@ async def create_job(req: JobCreateRequest):
         "mode": req.pipelineMode,
         "referenceUrl": req.referenceUrl,
         "voice": req.voice,
-        "style_preset": req.style_preset
+        "style_preset": req.style_preset,
+        "genre": req.genre or "auto",
+        "preview_sample": bool(req.preview_sample),
+        "engine_mode": req.engine_mode or "auto",
     }
     
     job = await repository.create_job(niche=req.niche, config=config, priority=0)
@@ -213,7 +231,9 @@ async def create_job(req: JobCreateRequest):
         req.style_preset or "Dark Documentary",
         req.format or "9:16",
         req.duration or "60s",
-        genre="auto"
+        genre=req.genre or "auto",
+        preview_sample=bool(req.preview_sample),
+        engine_mode=req.engine_mode or "auto",
     ))
 
     return {
@@ -530,6 +550,78 @@ async def _rebuild_job_via_pass2(
 async def get_video_gen_engine_status():
     from backend.engine.video_gen import get_video_gen_status
     return get_video_gen_status()
+
+
+@router.get('/{job_id}')
+async def get_job_by_id(job_id: int):
+    j = await repository.get_job(job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail=f"Job #{job_id} not found")
+
+    stages = await repository.get_job_stages(j.id)
+    assets = await repository.get_job_assets(j.id)
+    approvals = await repository.get_pending_approvals()
+    approvals = [a for a in approvals if a.job_id == j.id]
+    costs = await repository.get_job_costs(j.id)
+
+    stages_data = [
+        {
+            "id": s.id,
+            "stage": s.stage_name,
+            "output": s.output_json,
+            "timestamp": s.started_at.isoformat() if s.started_at else s.completed_at.isoformat() if s.completed_at else None,
+        }
+        for s in stages
+    ]
+
+    assets_data = []
+    for a in assets:
+        meta = a.metadata_json if isinstance(a.metadata_json, dict) else {}
+        assets_data.append({
+            "id": a.id,
+            "type": (a.asset_type or "UNKNOWN").upper(),
+            "path": a.path,
+            "description": meta.get("description", a.asset_type),
+            "metadata": meta,
+        })
+
+    costs_data = [
+        {
+            "id": c.id,
+            "agent_name": c.provider,
+            "tokens": c.tokens_in + c.tokens_out,
+            "usd_estimate": c.usd_estimate,
+            "timestamp": c.created_at.isoformat() if c.created_at else None,
+        }
+        for c in costs
+    ]
+
+    approvals_data = [
+        {
+            "id": ap.id,
+            "stage": ap.stage,
+            "decision": ap.decision.name if ap.decision else "PENDING",
+            "timestamp": ap.resolved_at.isoformat() if ap.resolved_at else ap.requested_at.isoformat() if ap.requested_at else None,
+            "notes": ap.notes,
+        }
+        for ap in approvals
+    ]
+
+    return {
+        "id": j.id,
+        "niche": j.niche or "Unknown",
+        "status": j.status.value.upper() if j.status else "PENDING",
+        "current_stage": j.current_stage.upper() if j.current_stage else "IDEA",
+        "config": j.config_json or {},
+        "created_at": j.created_at.isoformat() if j.created_at else None,
+        "stages": stages_data,
+        "assets": assets_data,
+        "approvals": approvals_data,
+        "costs": costs_data,
+        "analytics": {
+            "views": 0, "likes": 0, "comments": 0, "shares": 0, "retention_rate": 0, "revenue": 0
+        },
+    }
 
 
 @router.post('/{job_id}/beats/{beat_id}/generate-video')
@@ -1105,11 +1197,18 @@ async def build_job_export_zip(job_id: int, job_dir_override: Optional[str] = No
         manifest.get("fact_dossier", {}).get("verification_status") if isinstance(manifest.get("fact_dossier"), dict) else "VERIFIED"
     )
 
+    from backend.engine.publishing_kit import generate_publishing_kit
+    pub_kit = meta.get("publishing_kit") or manifest.get("publishing_kit") or generate_publishing_kit(manifest, thumbnails_data=meta.get("thumbnails"))
+    titles_txt = "\n".join(f"  {i+1}. {t}" for i, t in enumerate(pub_kit.get("ab_titles") or [clean_title]))
+    chapters_txt = "\n".join(f"  {c['timestamp']} {c['title']}" for c in (pub_kit.get("chapters") or []))
+
     upload_copy = (
-        f"TITLE:\n{clean_title}\n\n"
+        f"PRIMARY TITLE:\n{clean_title}\n\n"
+        f"HIGH-CTR A/B TITLES:\n{titles_txt}\n\n"
         f"HOOK:\n{hook_line}\n\n"
-        f"DESCRIPTION:\n{hook_line}\n\n"
-        f"Investigative documentary breakdown on {clean_title}.\n\n"
+        f"SEO DESCRIPTION & CHAPTERS:\n{pub_kit.get('seo_description') or hook_line}\n\n"
+        f"CHAPTER TIMESTAMPS:\n{chapters_txt}\n\n"
+        f"PINNED ENGAGEMENT COMMENT:\n{pub_kit.get('pinned_comment', '')}\n\n"
         f"HASHTAGS:\n{hashtags}\n\n"
         f"VERIFICATION STATUS:\n{verification_state}\n"
     )
@@ -1132,6 +1231,7 @@ async def build_job_export_zip(job_id: int, job_dir_override: Optional[str] = No
         else:
             zf.writestr("captions.srt", f"1\n00:00:00,000 --> 00:00:03,000\n{hook_line}\n")
         zf.writestr("upload_copy.txt", upload_copy)
+        zf.writestr("publishing_kit.json", json.dumps(pub_kit, indent=2))
 
     return zip_path
 
@@ -1156,4 +1256,80 @@ async def create_job_export_pack(job_id: int):
         "export_zip_path": zip_path,
         "download_url": f"/api/jobs/{job_id}/export",
         "message": f"Publish-ready export bundle created at {zip_path}",
+    }
+
+
+@router.get('/{job_id}/publishing-kit')
+async def get_job_publishing_kit(job_id: int):
+    import json
+    from backend.engine.assembler import get_job_scratch_dir
+    from backend.engine.publishing_kit import generate_publishing_kit
+
+    job = await repository.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    assets = await repository.get_job_assets(job_id)
+    video_asset = next((a for a in assets if (a.asset_type or "").upper() == "VIDEO"), None)
+    meta = dict(video_asset.metadata_json or {}) if video_asset else {}
+
+    if meta.get("publishing_kit"):
+        return {"status": "success", "job_id": job_id, "publishing_kit": meta["publishing_kit"]}
+
+    job_dir = get_job_scratch_dir(job_id)
+    manifest: Dict[str, Any] = {}
+    manifest_path = os.path.join(job_dir, "manifest.json")
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                manifest = json.load(mf)
+        except Exception:
+            pass
+    if not manifest:
+        manifest = {
+            "topic": meta.get("title") or job.niche,
+            "aspect_ratio": meta.get("aspect_ratio") or (job.config_json or {}).get("format", "9:16"),
+            "genre": meta.get("genre") or (job.config_json or {}).get("genre", "u1_documentary"),
+            "fact_dossier": meta.get("fact_dossier") or {},
+        }
+
+    kit = generate_publishing_kit(manifest, thumbnails_data=meta.get("thumbnails"))
+    if video_asset:
+        meta["publishing_kit"] = kit
+        await repository.update_asset_metadata(video_asset.id, meta)
+    return {"status": "success", "job_id": job_id, "publishing_kit": kit}
+
+
+@router.post('/{job_id}/render-full')
+async def promote_preview_sample_to_full_render(job_id: int):
+    """
+    Promotes an approved 20-second Sample Preview job to its full target duration (`45s`, `60s`, `3m`, `5m`).
+    """
+    job = await repository.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    cfg = dict(job.config_json or {})
+    full_duration = str(cfg.get("full_target_duration") or cfg.get("duration") or "60s")
+    cfg["preview_sample"] = False
+    cfg["mode"] = "Full Production (Promoted from Sample)"
+    await repository.update_job_config(job_id, cfg)
+    await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
+
+    asyncio.create_task(run_instant_pipeline(
+        job_id=job_id,
+        topic=job.niche,
+        voice=str(cfg.get("voice") or "en-US-AndrewMultilingualNeural"),
+        style_preset=str(cfg.get("style_preset") or "Dark Documentary"),
+        aspect_ratio=str(cfg.get("format") or "9:16"),
+        duration=full_duration,
+        genre=str(cfg.get("genre") or "auto"),
+        preview_sample=False,
+        engine_mode=str(cfg.get("engine_mode") or "auto"),
+    ))
+    return {
+        "status": "RUNNING",
+        "job_id": job_id,
+        "full_duration": full_duration,
+        "message": f"Full {full_duration} documentary render started for Job #{job_id}",
     }

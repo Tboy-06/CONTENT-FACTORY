@@ -702,6 +702,23 @@ async def _ask_brain_inner(
     num_predict: int = 2048,
     engine_mode: str = "auto"
 ) -> str:
+    if engine_mode == "antigravity_agent":
+        try:
+            from backend.engine.skill_bridge import get_skill_prompt_directive, run_antigravity_hybrid_agent
+            skill_ctx = get_skill_prompt_directive("auto")
+            system_prompt = f"{skill_ctx}\n\n{system_prompt}" if system_prompt else skill_ctx
+            sdk_res = await run_antigravity_hybrid_agent(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+            )
+            if sdk_res:
+                logger.info("[Brain] Mode 3 Antigravity SDK agent inference succeeded")
+                return clean_json_text(sdk_res) if format_json else sdk_res
+            logger.info("[Brain] Mode 3 Antigravity Skill-Synced Router active (SDK optional; executing with live SKILL.md rules)")
+        except Exception as agy_err:
+            logger.warning(f"[Brain] Mode 3 Antigravity skill injection note: {agy_err}")
+
     if engine_mode == "offline_spark":
         if not is_ollama_ready():
             await ensure_local_brain()

@@ -25,15 +25,38 @@ from backend.engine.vault_graph import (
 )
 from backend.engine.researcher import research_fact_dossier
 from backend.engine.reflexion import audit_and_heal_beats
+from backend.engine.skill_bridge import (
+    UNIFIED_DIRECTOR_STYLES,
+    get_skill_prompt_directive,
+    get_unified_style_meta,
+    normalize_unified_style,
+)
 
 logger = logging.getLogger("engine.planner")
 
-GENRES = ["auto", "crime_doc", "comedy_skit", "action_hype", "movie_cinema", "viral_edu"]
+GENRES = [
+    "auto",
+    "crime_doc",
+    "comedy_skit",
+    "action_hype",
+    "movie_cinema",
+    "viral_edu",
+    *list(UNIFIED_DIRECTOR_STYLES.keys()),
+]
 
 
 def get_genre_rules(genre: str) -> str:
-    """Returns strict editorial and physics rules for the active genre."""
-    g = genre.lower()
+    """Returns strict editorial and physics rules for legacy genres and U1-U8 styles."""
+    g = (genre or "auto").lower()
+    if g in UNIFIED_DIRECTOR_STYLES and g != "auto":
+        meta = UNIFIED_DIRECTOR_STYLES[g]
+        return (
+            f"[UNIVERSAL STYLE PHYSICS: {meta['label']}]:\n"
+            f"- Style Anchor: {meta['style_anchor']}\n"
+            f"- Target Cut Cadence: {meta['cpm']}\n"
+            f"- Default Color Grade: \"{meta['default_grade']}\"\n"
+            f"- Sound Layering: 3-Layer Causal Audio + 0.40s pre-climax AUDIO CUT."
+        )
     if g == "comedy_skit":
         return """[GENRE EDITING PHYSICS: COMEDY / SKIT]:
 - Pacing: Rapid 25-35 CPM jump-cuts. Short punchy dialogue.
@@ -466,23 +489,29 @@ async def plan_documentary(
     aspect_ratio: str = "9:16",
     duration_target: float = 45.0,
     fact_dossier: Optional[Dict[str, Any]] = None,
-    genre: str = "auto"
+    genre: str = "auto",
+    engine_mode: str = "auto",
 ) -> Dict[str, Any]:
     """
-    Coordinates with brain.py to create the full documentary manifest across 5 genre archetypes:
-    ("crime_doc", "comedy_skit", "action_hype", "movie_cinema", "viral_edu").
-    Enforces distinct editing physics, camera movements, and color treatments for each genre.
-    Prepends [HOUSE: HOUSE_2_SCREENWRITER_ARC | GENRE: <GENRE>] to prevent cross-genre confusion.
+    Coordinates with brain.py and skill_bridge.py to create the full documentary/video manifest
+    across both legacy genres and the unified U1-U8 Universal Video Director catalog.
     """
-    resolved_genre = detect_genre(topic) if (not genre or genre == "auto") else genre.lower()
-    if resolved_genre not in GENRES:
-        resolved_genre = "crime_doc"
+    unified_style = normalize_unified_style(genre, topic=topic, resolve_auto=True)
+    style_meta = get_unified_style_meta(unified_style, topic=topic)
+    legacy_mapped = style_meta.get("legacy_genre", "crime_doc")
+    resolved_genre = (
+        genre.lower()
+        if (genre and genre.lower() in ("crime_doc", "comedy_skit", "action_hype", "movie_cinema", "viral_edu"))
+        else (detect_genre(topic) if (not genre or genre == "auto") else legacy_mapped)
+    )
 
-    genre_rules = get_genre_rules(resolved_genre)
-    namespace_header = f"[HOUSE: HOUSE_2_SCREENWRITER_ARC | GENRE: {resolved_genre.upper()}]"
+    genre_rules = get_genre_rules(unified_style if genre and genre.lower() in UNIFIED_DIRECTOR_STYLES else resolved_genre)
+    skill_directive = get_skill_prompt_directive(unified_style, aspect_ratio=aspect_ratio)
+    effective_system_prompt = f"{PLANNER_SYSTEM_PROMPT}\n\n{skill_directive}"
+    namespace_header = f"[HOUSE: HOUSE_2_SCREENWRITER_ARC | STYLE: {unified_style.upper()} | GENRE: {resolved_genre.upper()}]"
 
     format_label = "16:9 horizontal YouTube documentary" if aspect_ratio == "16:9" else "9:16 vertical documentary short"
-    logger.info(f"[Planner] Generating {format_label} ({duration_target}s) [{resolved_genre.upper()}] for: '{topic}' (Job #{job_id})")
+    logger.info(f"[Planner] Generating {format_label} ({duration_target}s) [{unified_style.upper()}] for: '{topic}' (Job #{job_id})")
 
     # 1. Fact Dossier Grounding Pre-Step (zero-key research)
     if not fact_dossier:
@@ -547,9 +576,10 @@ async def plan_documentary(
                 )
                 raw_act_json = await ask_brain(
                     prompt=act_prompt,
-                    system_prompt=PLANNER_SYSTEM_PROMPT,
+                    system_prompt=effective_system_prompt,
                     format_json=True,
-                    num_predict=1500
+                    num_predict=1500,
+                    engine_mode=engine_mode,
                 )
                 m = re.search(r'\{.*\}', raw_act_json, re.DOTALL)
                 if m:
@@ -581,6 +611,7 @@ async def plan_documentary(
                     "topic": topic,
                     "style": "editor-v1",
                     "genre": resolved_genre,
+                    "unified_style": unified_style,
                     "aspect_ratio": aspect_ratio,
                     "duration_target": duration_target,
                     "fact_dossier": fact_dossier,
@@ -596,7 +627,7 @@ async def plan_documentary(
     prompt = (
         f"{namespace_header}\n"
         f"Plan a {int(duration_target)}-second high-retention {format_label} on the topic: '{topic}'.\n"
-        f"Target Genre: {resolved_genre.upper()}\n"
+        f"Target Style: {unified_style.upper()} ({style_meta['label']})\n"
         f"{genre_rules}\n"
         f"{vault_context}\n"
         f"{fact_context}"
@@ -605,8 +636,9 @@ async def plan_documentary(
     try:
         raw_json_str = await ask_brain(
             prompt=prompt,
-            system_prompt=PLANNER_SYSTEM_PROMPT,
-            format_json=True
+            system_prompt=effective_system_prompt,
+            format_json=True,
+            engine_mode=engine_mode,
         )
 
         match = re.search(r'\{.*\}', raw_json_str, re.DOTALL)
@@ -617,16 +649,20 @@ async def plan_documentary(
                 parsed["topic"] = topic
                 parsed["style"] = "editor-v1"
                 parsed["genre"] = resolved_genre
+                parsed["unified_style"] = unified_style
                 parsed["aspect_ratio"] = aspect_ratio
                 parsed["duration_target"] = duration_target
                 parsed["fact_dossier"] = fact_dossier
 
-                # Tag all beats with aspect_ratio & genre & run Reflexion Auto-Critic
+                # Tag all beats with aspect_ratio, genre & unified_style & run Reflexion Auto-Critic
                 all_beats = []
                 for s in parsed.get("sentences", []):
                     for b in s.get("beats", []):
                         b["aspect_ratio"] = aspect_ratio
                         b["genre"] = resolved_genre
+                        b["unified_style"] = unified_style
+                        if unified_style == "u4_explainer_2d" and b.get("type") == "treated_image":
+                            b["type"] = "explainer_2d"
                         all_beats.append(b)
 
                 healed_beats, logged = audit_and_heal_beats(all_beats, topic)
@@ -656,13 +692,17 @@ async def plan_documentary(
     manifest["duration_target"] = duration_target
     manifest["fact_dossier"] = fact_dossier
     manifest["genre"] = resolved_genre
+    manifest["unified_style"] = unified_style
 
-    # Tag all beats with aspect_ratio & genre & run Reflexion Auto-Critic
+    # Tag all beats with aspect_ratio, genre & unified_style & run Reflexion Auto-Critic
     fb_beats = []
     for s in manifest.get("sentences", []):
-        for b in s.get("beats", []):
+        for b_i, b in enumerate(s.get("beats", [])):
             b["aspect_ratio"] = aspect_ratio
             b["genre"] = resolved_genre
+            b["unified_style"] = unified_style
+            if unified_style == "u4_explainer_2d" and b.get("type") in ("treated_image", "declassified_scan") and b_i == 0:
+                b["type"] = "explainer_2d"
             fb_beats.append(b)
 
     healed_fb, logged_fb = audit_and_heal_beats(fb_beats, topic)
@@ -741,6 +781,87 @@ def apply_three_act_pacing_curve(manifest: Dict[str, Any]) -> Dict[str, Any]:
             beat["transition"] = "fadeblack"
 
     manifest["beats"] = flat_beats
+    return spot_three_layer_sound(manifest)
+
+
+def spot_three_layer_sound(manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Upgrade #5 (`story-sound-director` 3-Layer Causal Sound Spotting & Climax AUDIO CUT):
+    Assigns every beat:
+      - Layer 1 (`ambience`): Continuous room tone / atmospheric bed matched to style
+      - Layer 2 (`foley_sfx`): Causal material-matched Foley cue synced to visual action
+      - Layer 3 (`bgm_curve` + `audio_cut_before_sec`): Sidechain-ducked BGM + a deliberate
+        0.40s pre-climax silence drop (`AUDIO CUT`) right before the twist/climax reveal beat.
+    """
+    style_key = normalize_unified_style(
+        manifest.get("unified_style") or manifest.get("genre"),
+        topic=str(manifest.get("topic") or ""),
+        resolve_auto=True,
+    )
+    ambience_map = {
+        "u1_documentary": "analog_archive_room_tone",
+        "u2_cinema": "cinema_noir_undertone",
+        "u3_motion_ui": "clean_studio_air",
+        "u4_explainer_2d": "warm_sketchpad_room_tone",
+        "u5_stylized_anime": "atmospheric_wind_bed",
+        "u6_retro_thriller": "crt_phosphor_tape_hum",
+        "u7_pixel_world": "retro_console_room_air",
+        "u8_studio_presenter": "broadcast_booth_room_tone",
+    }
+    base_ambience = ambience_map.get(style_key, "analog_archive_room_tone")
+
+    beats: List[Dict[str, Any]] = list(manifest.get("beats") or [])
+    if not beats:
+        for s in manifest.get("sentences", []):
+            beats.extend(s.get("beats", []))
+
+    if not beats:
+        return manifest
+
+    climax_idx = next((i for i, b in enumerate(beats) if b.get("is_climax_entry")), -1)
+    if climax_idx < 0 and len(beats) >= 3:
+        climax_idx = max(1, int(round(len(beats) * 0.72)))
+        beats[climax_idx]["is_climax_entry"] = True
+
+    for idx, b in enumerate(beats):
+        b_type = str(b.get("type") or "").lower()
+        headline_low = f"{b.get('headline', '')} {b.get('prompt', '')}".lower()
+
+        # Material / causal Foley selection
+        if idx == climax_idx:
+            foley = "riser.wav"
+        elif b_type in ("declassified_scan", "map_flyover") or any(w in headline_low for w in ("file", "memo", "code", "map", "radar", "data")):
+            foley = "click.wav"
+        elif b_type == "explainer_2d":
+            foley = "pop.wav" if idx % 2 == 1 else "click.wav"
+        elif b_type in ("evidence_board", "hero_hook") or idx == 0 or idx == len(beats) - 1:
+            foley = "thud.wav"
+        elif style_key == "u8_studio_presenter" and b.get("camera_movement") == "snap_zoom":
+            foley = "hit.wav"
+        else:
+            foley = str(b.get("sfx") or "whoosh.wav")
+
+        b["sfx"] = foley
+        is_cut = idx == climax_idx
+        cut_sec = 0.40 if is_cut else 0.0
+        if is_cut:
+            b["audio_cut_before_sec"] = cut_sec
+
+        b["sound_design"] = {
+            "ambience": base_ambience,
+            "foley_sfx": foley,
+            "bgm_curve": "pre_climax_audio_cut_0.40s" if is_cut else "sidechain_ducked_-14dB",
+            "audio_cut_before_sec": cut_sec,
+        }
+
+    manifest["beats"] = beats
+    manifest["sound_architecture"] = {
+        "layers": 3,
+        "ambience_bed": base_ambience,
+        "climax_audio_cut_sec": 0.40,
+        "climax_beat_index": climax_idx,
+        "target_lufs": -14.0,
+    }
     return manifest
 
 

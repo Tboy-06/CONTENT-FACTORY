@@ -564,14 +564,18 @@ async def execute_recut_genre(job_id: int, target_genre: str) -> Dict[str, Any]:
     - Updates camera movements (snap_zoom for comedy, camera_shake for action, anamorphic letterbox for cinema)
     - Re-renders beats and re-stitches master video instant_<job_id>.mp4
     """
-    from backend.engine.planner import detect_genre, GENRES
+    from backend.engine.planner import detect_genre, GENRES, spot_three_layer_sound
+    from backend.engine.skill_bridge import get_unified_style_meta, normalize_unified_style
     manifest = await get_or_create_manifest(job_id)
     save_manifest_history_snapshot(job_id, manifest, action_label=f"recut_genre:{target_genre}")
-    g = (target_genre or "crime_doc").lower().strip()
+    g = (target_genre or "u1_documentary").lower().strip()
     if g == "auto" or g not in GENRES:
         g = detect_genre(manifest.get("topic", ""))
 
+    unified_style = normalize_unified_style(g, topic=str(manifest.get("topic") or ""), resolve_auto=True)
+    style_meta = get_unified_style_meta(unified_style)
     manifest["genre"] = g
+    manifest["unified_style"] = unified_style
     beats = manifest.get("beats", [])
 
     grade_map = {
@@ -579,24 +583,27 @@ async def execute_recut_genre(job_id: int, target_genre: str) -> Dict[str, Any]:
         "action_hype": "action_crush",
         "movie_cinema": "cinema_scope",
         "viral_edu": "teal_split",
-        "crime_doc": "hard_bw"
+        "crime_doc": "hard_bw",
     }
-    target_grade = grade_map.get(g, "hard_bw")
+    target_grade = grade_map.get(g) or style_meta.get("default_grade", "teal_split")
 
     job_dir = get_job_scratch_dir(job_id)
     for i, b in enumerate(beats):
         b["genre"] = g
+        b["unified_style"] = unified_style
         b["grade"] = target_grade
         b["_force_reroll"] = True
+        b["anamorphic_bars"] = bool(style_meta.get("anamorphic_bars") or g == "movie_cinema")
 
-        if g == "comedy_skit" and i % 3 == 0:
+        if unified_style == "u4_explainer_2d" and i % 2 == 0:
+            b["type"] = "explainer_2d"
+        elif (g == "comedy_skit" or unified_style == "u8_studio_presenter") and i % 3 == 0:
             b["camera_movement"] = "snap_zoom"
             b["snap_zoom"] = True
-        elif g == "action_hype" and i % 2 == 0:
+        elif (g == "action_hype" or unified_style == "u6_retro_thriller") and i % 2 == 0:
             b["camera_movement"] = "camera_shake"
             b["camera_shake"] = True
-        elif g == "movie_cinema":
-            b["anamorphic_bars"] = True
+        elif g == "movie_cinema" or unified_style in ("u2_cinema", "u5_stylized_anime"):
             b["camera_movement"] = "orbital" if i % 2 == 0 else "rack_focus_bokeh"
 
         # Clear old plate to force re-render with new grade/physics
@@ -609,6 +616,8 @@ async def execute_recut_genre(job_id: int, target_genre: str) -> Dict[str, Any]:
                 pass
 
         await render_beat_pass1(b, job_dir)
+
+    spot_three_layer_sound(manifest)
 
     manifest_path = os.path.join(job_dir, "manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:
@@ -1566,3 +1575,13 @@ async def get_openrouter_capabilities(refresh: bool = False):
     """
     from backend.engine.openrouter_discovery import get_capabilities_report
     return await asyncio.to_thread(get_capabilities_report, force_refresh=refresh)
+
+
+@router.get("/antigravity-skills")
+async def get_antigravity_skills_endpoint():
+    """
+    Returns live Mode 3 Hybrid Antigravity Skill Bridge status, synced `SKILL.md` playbooks,
+    QA gate availability, and the unified `U1`-`U8` production style catalog.
+    """
+    from backend.engine.skill_bridge import discover_antigravity_skills
+    return await asyncio.to_thread(discover_antigravity_skills)

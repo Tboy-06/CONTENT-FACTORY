@@ -12,9 +12,6 @@ import {
   Upload,
   Image as ImageIcon,
   X,
-  ShieldAlert,
-  Smile,
-  Flame,
   Clapperboard,
   Cpu,
   Download,
@@ -24,7 +21,9 @@ import {
   Copy,
   Check,
   Palette,
-  Layers
+  Layers,
+  Clock,
+  Volume2
 } from 'lucide-react';
 import { Button, Badge, ConfirmDialog } from '../components/ui';
 import {
@@ -36,8 +35,15 @@ import {
   useUploadAnchor,
   useSpend,
   useVideoGenStatus,
+  useAntigravitySkills,
   api
 } from '../api/client';
+import {
+  UNIFIED_STYLES,
+  normalizeStyleId,
+  resolveStyleMeta,
+  formatClientFiveBlockPrompt
+} from '../lib/directorStyles';
 import DirectorChatDrawer from '../components/DirectorChatDrawer';
 
 const stylePresets = [
@@ -46,28 +52,32 @@ const stylePresets = [
     label: 'Dark Documentary',
     desc: 'Anamorphic shadows, cold cobalt contrast, 35mm grain',
     swatch: 'from-slate-950 via-blue-950 to-slate-900 border-sky-400/40',
-    monitorBg: 'radial-gradient(120% 90% at 80% 15%, rgba(56,189,248,0.28) 0%, transparent 55%), linear-gradient(160deg, #050b16 0%, #0f1f38 55%, #070d19 100%)'
+    monitorBg:
+      'radial-gradient(120% 90% at 80% 15%, rgba(56,189,248,0.28) 0%, transparent 55%), linear-gradient(160deg, #050b16 0%, #0f1f38 55%, #070d19 100%)'
   },
   {
     id: 'Vintage 35mm',
     label: 'Vintage 35mm',
     desc: 'Warm Kodak Portra halation, archival amber highlights',
     swatch: 'from-stone-900 via-amber-900 to-stone-950 border-amber-400/45',
-    monitorBg: 'radial-gradient(110% 90% at 80% 20%, rgba(251,191,36,0.32) 0%, transparent 58%), linear-gradient(160deg, #1c140d 0%, #422611 55%, #17110b 100%)'
+    monitorBg:
+      'radial-gradient(110% 90% at 80% 20%, rgba(251,191,36,0.32) 0%, transparent 58%), linear-gradient(160deg, #1c140d 0%, #422611 55%, #17110b 100%)'
   },
   {
     id: 'Cyberpunk Neo-Noir',
     label: 'Teal Split Noir',
     desc: 'Rain-slicked cyan rim lighting, deep obsidian blacks',
     swatch: 'from-slate-950 via-teal-900 to-cyan-950 border-teal-400/45',
-    monitorBg: 'radial-gradient(115% 90% at 85% 15%, rgba(20,184,166,0.35) 0%, transparent 58%), linear-gradient(160deg, #04131a 0%, #0d3b46 55%, #051017 100%)'
+    monitorBg:
+      'radial-gradient(115% 90% at 85% 15%, rgba(20,184,166,0.35) 0%, transparent 58%), linear-gradient(160deg, #04131a 0%, #0d3b46 55%, #051017 100%)'
   },
   {
     id: 'Minimalist Studio',
     label: 'Clean Editorial',
     desc: 'Neutral studio key light, crisp daylight contrast',
     swatch: 'from-slate-700 via-slate-600 to-slate-800 border-slate-300/50',
-    monitorBg: 'radial-gradient(120% 90% at 75% 15%, rgba(226,232,240,0.28) 0%, transparent 60%), linear-gradient(160deg, #1e293b 0%, #334155 55%, #0f172a 100%)'
+    monitorBg:
+      'radial-gradient(120% 90% at 75% 15%, rgba(226,232,240,0.28) 0%, transparent 60%), linear-gradient(160deg, #1e293b 0%, #334155 55%, #0f172a 100%)'
   }
 ];
 
@@ -98,51 +108,6 @@ const voices = [
   }
 ];
 
-const genres = [
-  {
-    id: 'auto',
-    label: 'Auto Detect',
-    Icon: Cpu,
-    desc: 'Matches cut cadence & color treatment to topic',
-    cpm: 'Dynamic'
-  },
-  {
-    id: 'crime_doc',
-    label: 'Crime / Doc',
-    Icon: ShieldAlert,
-    desc: 'Forensic dossiers, redacted highlights & radio EQ',
-    cpm: '18-24 cpm'
-  },
-  {
-    id: 'viral_edu',
-    label: 'Viral Edu',
-    Icon: Zap,
-    desc: 'Verified stat counters, workflow cards & focus zoom',
-    cpm: '28-38 cpm'
-  },
-  {
-    id: 'movie_cinema',
-    label: 'Movie / Cinema',
-    Icon: Clapperboard,
-    desc: '2.35:1 letterbox bars, 35mm grain & slow push-in',
-    cpm: '12-18 cpm'
-  },
-  {
-    id: 'action_hype',
-    label: 'Action / Hype',
-    Icon: Flame,
-    desc: 'Rapid impact cuts, kinetic shake & bold slam titles',
-    cpm: '40-55 cpm'
-  },
-  {
-    id: 'comedy_skit',
-    label: 'Comedy / Skit',
-    Icon: Smile,
-    desc: '1.35x punch-ins with tight 0.3s dead-air trimming',
-    cpm: '25-35 cpm'
-  }
-];
-
 const durations = [
   { id: '45s', label: '45s', sub: 'Fast Short' },
   { id: '60s', label: '60s', sub: 'Full Short' },
@@ -150,18 +115,32 @@ const durations = [
   { id: '5m', label: '5m', sub: 'Deep Dive' }
 ];
 
+const engineModes = [
+  { id: 'auto', label: 'Auto $0 Hybrid', desc: 'Synced SKILL.md + Free Cloud/Local' },
+  { id: 'antigravity_agent', label: 'Antigravity Mode 3', desc: 'SDK / Live Skill Playbook Lock' },
+  { id: 'openrouter_free', label: 'OpenRouter :free', desc: 'Strictly $0.00 Verified Catalog' },
+  { id: 'offline_spark', label: 'Offline Spark CPU', desc: '100% Private Local GGUF' }
+];
+
+const STYLE_CATEGORIES = [
+  'All Styles',
+  'Documentary & Cinema',
+  'Explainer & 2D',
+  'Stylized & Tech'
+] as const;
+
 const quickStarters = [
   'CIA Project Azorian',
   'The 1971 D.B. Cooper Hijacking',
-  'Operation Mincemeat Declassified',
+  'How Undersea Fiber Cables Work (2D Metaphor)',
   'Why Planes Avoid Tibet'
 ];
 
 const pipelineSteps = [
-  { id: 1, name: 'Research & Script', stage: 'SCRIPT' },
-  { id: 2, name: 'Voice & Karaoke ASS', stage: 'AUDIO' },
-  { id: 3, name: 'Archival & AI Plates', stage: 'PLATES' },
-  { id: 4, name: 'FFmpeg Pass 2 Render', stage: 'FFMPEG' }
+  { id: 1, name: 'Skill Plan & Dossier', stage: 'SCRIPT' },
+  { id: 2, name: 'Semantic Karaoke ASS', stage: 'AUDIO' },
+  { id: 3, name: 'Visual & U1-U8 Plates', stage: 'PLATES' },
+  { id: 4, name: 'Pass 2 + Freeze QA Gate', stage: 'FFMPEG' }
 ];
 
 export default function Create() {
@@ -172,25 +151,31 @@ export default function Create() {
   const [topic, setTopic] = useState(() => searchParams.get('topic') || '');
   const [topicError, setTopicError] = useState<string | null>(null);
   const [topicTouched, setTopicTouched] = useState(false);
-  const [genre, setGenre] = useState(() => {
-    const g = searchParams.get('genre');
-    return g && genres.some((item) => item.id === g) ? g : 'auto';
-  });
+  const [styleCategoryFilter, setStyleCategoryFilter] = useState<string>('All Styles');
+  const [genre, setGenre] = useState(() => normalizeStyleId(searchParams.get('genre')));
 
   useEffect(() => {
     const g = searchParams.get('genre');
-    if (g && genres.some((item) => item.id === g)) {
-      setGenre(g);
+    if (g) {
+      const norm = normalizeStyleId(g);
+      setGenre(norm);
+      const meta = resolveStyleMeta(norm);
+      if (meta.id !== 'auto') {
+        setStylePreset(meta.defaultPreset);
+      }
     }
     const t = searchParams.get('topic');
     if (t) {
       setTopic(t);
     }
   }, [searchParams]);
+
   const [stylePreset, setStylePreset] = useState('Dark Documentary');
   const [voice, setVoice] = useState('en-US-AndrewMultilingualNeural');
   const [aspectRatio, setAspectRatio] = useState('9:16');
   const [duration, setDuration] = useState('45s');
+  const [previewSample, setPreviewSample] = useState(false);
+  const [engineMode, setEngineMode] = useState('auto');
   const [anchorFile, setAnchorFile] = useState<File | null>(null);
   const [anchorPreview, setAnchorPreview] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -204,16 +189,31 @@ export default function Create() {
   const { data: recentJobs = [] } = useJobs();
   const { data: liveSpend } = useSpend();
   const { data: videoGenStatus } = useVideoGenStatus();
+  const { data: agySkills } = useAntigravitySkills();
   const instantMutation = useCreateInstantJob();
   const brainstormMutation = useBrainstormHooks();
   const deleteJobMutation = useDeleteJob();
   const clearAllMutation = useClearAllJobs();
   const uploadAnchorMutation = useUploadAnchor();
 
-  const selectedGenreObj = genres.find((g) => g.id === genre) || genres[0];
+  const selectedStyleMeta = resolveStyleMeta(genre);
   const selectedStyleObj = stylePresets.find((s) => s.id === stylePreset) || stylePresets[0];
   const selectedVoiceObj = voices.find((v) => v.id === voice) || voices[0];
   const spentAmount = typeof liveSpend === 'number' ? liveSpend : 0;
+  const syncedSkillCount = agySkills?.synced_skills_count ?? 4;
+
+  const visibleUnifiedStyles = UNIFIED_STYLES.filter((s) => {
+    if (styleCategoryFilter === 'All Styles') return true;
+    return s.category === styleCategoryFilter || s.id === 'auto';
+  });
+
+  const handleSelectUnifiedStyle = (nextId: string) => {
+    setGenre(nextId);
+    const meta = resolveStyleMeta(nextId);
+    if (meta.id !== 'auto') {
+      setStylePreset(meta.defaultPreset);
+    }
+  };
 
   const handleBrainstorm = async () => {
     const query = topic.trim() || 'Declassified Cold War Operations';
@@ -230,7 +230,7 @@ export default function Create() {
     const finalTopic = (targetTopic ?? topic).trim();
     if (!finalTopic) {
       setTopicTouched(true);
-      setTopicError('Enter a documentary topic, historical event, or hook before launching.');
+      setTopicError('Enter a video topic, historical event, or explainer hook before launching.');
       topicInputRef.current?.focus();
       return;
     }
@@ -255,7 +255,9 @@ export default function Create() {
         style_preset: stylePreset,
         aspect_ratio: aspectRatio,
         duration,
-        genre
+        genre,
+        preview_sample: previewSample,
+        engine_mode: engineMode
       });
 
       const jobId = res.id;
@@ -280,9 +282,14 @@ export default function Create() {
               setActiveStepIndex(stageMap[currentJob.current_stage]);
             }
 
-            const hasVideo = currentJob.assets?.some((a: any) => a.type === 'VIDEO' || a.type === 'video');
+            const hasVideo = currentJob.assets?.some(
+              (a: any) => a.type === 'VIDEO' || a.type === 'video'
+            );
 
-            if ((currentJob.current_stage === 'QC1' || currentJob.status === 'COMPLETED') && hasVideo) {
+            if (
+              (currentJob.current_stage === 'QC1' || currentJob.status === 'COMPLETED') &&
+              hasVideo
+            ) {
               clearInterval(interval);
               setActiveStepIndex(4);
               setTimeout(() => navigate(`/qc1/${jobId}`), 400);
@@ -321,10 +328,11 @@ export default function Create() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-[var(--tx)]">Production Deck</h1>
             <Badge variant="success">$0 Strictly Free</Badge>
-            <Badge variant="info">2-Pass SHA-256 Engine</Badge>
+            <Badge variant="info">Antigravity Mode 3 ({syncedSkillCount} Skills Synced)</Badge>
+            <Badge variant="neutral">U1-U8 Universal Director</Badge>
           </div>
           <p className="text-xs text-[var(--mu)] mt-0.5">
-            Grounded Wikipedia &amp; Wikimedia dossier, Pexels HD B-roll, 2.5D parallax plates, and -14 LUFS broadcast audio.
+            Synced to `universal-video-director`: semantic single-line captions, 3-layer sound + 0.4s climax audio cut, top-72% freeze QA &amp; 5-part launch kit.
           </p>
         </div>
 
@@ -363,18 +371,20 @@ export default function Create() {
           }}
           className="xl:col-span-8 flex flex-col gap-5 min-w-0"
         >
-          {/* PANEL A: Investigation Brief & Viral Hook Lab */}
+          {/* PANEL A: Subject Brief & Viral Hook Lab */}
           <div className="glass-panel p-5 space-y-3.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <label
                 htmlFor="studio-topic-input"
                 className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-2"
               >
-                <span>Documentary Subject or Investigation Hook</span>
-                <span className="text-red-500" aria-hidden="true">*</span>
+                <span>Video Topic, Script Brief or Investigation Hook</span>
+                <span className="text-red-500" aria-hidden="true">
+                  *
+                </span>
               </label>
               <span id="topic-helper-msg" className="text-[11px] text-[var(--mu)]">
-                Real historical cases, science mysteries, or verified explainers
+                Documentaries, 2D/stickman explainers, cinema stories, or tech breakdowns
               </span>
             </div>
 
@@ -388,7 +398,7 @@ export default function Create() {
                 enterKeyHint="go"
                 aria-invalid={Boolean(topicError)}
                 aria-describedby={topicError ? 'topic-error-msg' : 'topic-helper-msg'}
-                placeholder='e.g. "CIA Project Azorian" or "How the 1971 D.B. Cooper hijacking unfolded"'
+                placeholder='e.g. "CIA Project Azorian" or "How submarine fiber cables carry 99% of the internet"'
                 value={topic}
                 onChange={(e) => {
                   setTopic(e.target.value);
@@ -450,6 +460,9 @@ export default function Create() {
                   onClick={() => {
                     setTopic(presetTopic);
                     setTopicError(null);
+                    if (presetTopic.toLowerCase().includes('2d metaphor')) {
+                      handleSelectUnifiedStyle('u4_explainer_2d');
+                    }
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
                     topic === presetTopic
@@ -513,32 +526,52 @@ export default function Create() {
             )}
           </div>
 
-          {/* PANEL B: Editing Physics & Cut Cadence (Accessible Radio Card Grid) */}
+          {/* PANEL B: Unified U1-U8 Production Style & Pacing Selector (<legend> first child per forms guide) */}
           <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
+            <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] p-0 mb-2.5">
+              Unified U1–U8 Production Style &amp; Pacing Selector
+            </legend>
+
             <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
-              <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] p-0">
-                Editing Physics &amp; Pacing Profile
-              </legend>
+              <div className="pill-row-balance items-center gap-1.5">
+                {STYLE_CATEGORIES.map((cat) => {
+                  const isCat = styleCategoryFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setStyleCategoryFilter(cat)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        isCat
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-[var(--gl2)] border-[var(--ln-subtle)] text-[var(--mu)] hover:text-[var(--tx)]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
               <span className="text-[11px] font-mono font-semibold text-blue-600 dark:text-blue-400">
-                Active: {selectedGenreObj.label} ({selectedGenreObj.cpm})
+                Active: {selectedStyleMeta.shortLabel} ({selectedStyleMeta.cpm})
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {genres.map((g) => {
-                const active = genre === g.id;
-                const GenreIcon = g.Icon;
-                const inputId = `genre-radio-${g.id}`;
+              {visibleUnifiedStyles.map((s) => {
+                const active = genre === s.id;
+                const StyleIcon = s.Icon;
+                const inputId = `unified-style-radio-${s.id}`;
                 return (
-                  <div key={g.id} className="relative">
+                  <div key={s.id} className="relative">
                     <input
                       id={inputId}
                       type="radio"
                       name="genre"
-                      value={g.id}
+                      value={s.id}
                       checked={active}
                       disabled={isGenerating}
-                      onChange={() => setGenre(g.id)}
+                      onChange={() => handleSelectUnifiedStyle(s.id)}
                       className="visually-hidden-input"
                     />
                     <label
@@ -558,15 +591,17 @@ export default function Create() {
                                 : 'bg-[var(--input-bg)] text-[var(--mu)] border-[var(--input-border)]'
                             }`}
                           >
-                            <GenreIcon size={14} />
+                            <StyleIcon size={14} />
                           </div>
-                          <span className="text-xs font-bold text-[var(--tx)] truncate">{g.label}</span>
+                          <span className="text-xs font-bold text-[var(--tx)] truncate">
+                            {s.shortLabel}
+                          </span>
                         </div>
                         <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-[var(--input-bg)] border border-[var(--ln-subtle)] text-[var(--mu)] shrink-0">
-                          {g.cpm}
+                          {s.cpm}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--mu)] leading-snug">{g.desc}</p>
+                      <p className="text-[11px] text-[var(--mu)] leading-snug">{s.desc}</p>
                     </label>
                   </div>
                 );
@@ -574,17 +609,14 @@ export default function Create() {
             </div>
           </fieldset>
 
-          {/* PANEL C: Optical Color Grade & Narrator Studio (Side-by-Side Radio Card Decks) */}
+          {/* PANEL C: Optical Color Grade & Narrator Studio */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Optical Color Grade (4 choices -> visible radio cards) */}
+            {/* Optical Color Grade */}
             <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5 p-0">
-                  <Palette size={14} className="text-blue-600 dark:text-blue-400" />
-                  <span>Optical Color Grade</span>
-                </legend>
-                <span className="text-[10px] font-mono text-[var(--mu)]">35mm LUT</span>
-              </div>
+              <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5 p-0 mb-3">
+                <Palette size={14} className="text-blue-600 dark:text-blue-400" />
+                <span>Optical Color Grade (35mm LUT)</span>
+              </legend>
 
               <div className="grid grid-cols-1 gap-2">
                 {stylePresets.map((p) => {
@@ -615,8 +647,15 @@ export default function Create() {
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[var(--tx)] truncate">{p.label}</span>
-                            {active && <CheckCircle2 size={13} className="text-blue-600 dark:text-blue-400 shrink-0" />}
+                            <span className="text-xs font-bold text-[var(--tx)] truncate">
+                              {p.label}
+                            </span>
+                            {active && (
+                              <CheckCircle2
+                                size={13}
+                                className="text-blue-600 dark:text-blue-400 shrink-0"
+                              />
+                            )}
                           </div>
                           <p className="text-[11px] text-[var(--mu)] truncate mt-0.5">{p.desc}</p>
                         </div>
@@ -627,17 +666,12 @@ export default function Create() {
               </div>
             </fieldset>
 
-            {/* Voice Narration Stack (4 choices -> visible radio cards) */}
+            {/* Voice Narration Stack */}
             <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5 p-0">
-                  <Mic size={14} className="text-emerald-600 dark:text-emerald-400" />
-                  <span>Narrator Voice</span>
-                </legend>
-                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                  -14 LUFS Mastered
-                </span>
-              </div>
+              <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5 p-0 mb-3">
+                <Mic size={14} className="text-emerald-600 dark:text-emerald-400" />
+                <span>Narrator Voice (-14 LUFS Mastered)</span>
+              </legend>
 
               <div className="grid grid-cols-1 gap-2">
                 {voices.map((v) => {
@@ -688,10 +722,10 @@ export default function Create() {
             </fieldset>
           </div>
 
-          {/* PANEL D: Frame Geometry, Duration & Visual Reference Anchor */}
+          {/* PANEL D: Frame Geometry, Runtime, 20s Sample Gate, Mode 3 Engine & Visual Anchor */}
           <div className="glass-panel p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Format & Aspect Ratio (2 choices -> radio cards) */}
+              {/* Format & Aspect Ratio */}
               <fieldset className="border-0 m-0 p-0 min-w-0">
                 <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] mb-2.5 p-0">
                   Frame Geometry
@@ -752,7 +786,7 @@ export default function Create() {
                 </div>
               </fieldset>
 
-              {/* Target Duration (4 choices -> radio pills) */}
+              {/* Target Duration */}
               <fieldset className="border-0 m-0 p-0 min-w-0">
                 <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] mb-2.5 p-0">
                   Target Runtime
@@ -789,6 +823,74 @@ export default function Create() {
                           >
                             {d.sub}
                           </span>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
+
+            {/* Upgrade #3: 20-Second Opening Sample Preview Binary Toggle + Mode 3 Brain Router */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-[var(--ln-subtle)]">
+              <div className="glass-subcard p-3.5 flex items-center justify-between gap-3">
+                <input
+                  id="preview-sample-checkbox"
+                  name="preview_sample"
+                  type="checkbox"
+                  checked={previewSample}
+                  disabled={isGenerating}
+                  onChange={(e) => setPreviewSample(e.target.checked)}
+                  className="w-4 h-4 accent-blue-600 rounded cursor-pointer shrink-0"
+                />
+                <label
+                  htmlFor="preview-sample-checkbox"
+                  className="flex-1 min-w-0 cursor-pointer select-none"
+                >
+                  <span className="text-xs font-bold text-[var(--tx)] flex items-center gap-1.5">
+                    <Clock size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>20s Opening Sample Preview First</span>
+                    {(duration === '3m' || duration === '5m') && (
+                      <Badge variant="warning">Recommended</Badge>
+                    )}
+                  </span>
+                  <span className="text-[11px] text-[var(--mu)] block mt-0.5 leading-snug">
+                    Renders the first ~20s in ~18s on CPU so you can approve hook &amp; voice before full {duration} encode.
+                  </span>
+                </label>
+              </div>
+
+              <fieldset className="border-0 m-0 p-0 min-w-0">
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)] mb-1.5 p-0 flex items-center gap-1.5">
+                  <Cpu size={12} className="text-blue-600 dark:text-blue-400" />
+                  <span>Director Brain Router (Mode 3 Hybrid)</span>
+                </legend>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {engineModes.map((em) => {
+                    const active = engineMode === em.id;
+                    const id = `create-engine-${em.id}`;
+                    return (
+                      <div key={em.id} className="relative">
+                        <input
+                          id={id}
+                          type="radio"
+                          name="engine_mode"
+                          value={em.id}
+                          checked={active}
+                          disabled={isGenerating}
+                          onChange={() => setEngineMode(em.id)}
+                          className="visually-hidden-input"
+                        />
+                        <label
+                          htmlFor={id}
+                          title={em.desc}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold block text-center truncate cursor-pointer transition-all ${
+                            active
+                              ? 'bg-blue-600 text-white border-blue-500'
+                              : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
+                          }`}
+                        >
+                          {em.label}
                         </label>
                       </div>
                     );
@@ -843,7 +945,7 @@ export default function Create() {
                 >
                   <Upload size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
                   <span className="text-xs font-medium">
-                    Attach reference frame (.png, .jpg, .webp) to anchor documentary mood &amp; Image-to-Video
+                    Attach reference frame (.png, .jpg, .webp) to anchor style mood &amp; Image-to-Video continuity
                   </span>
                   <input
                     id="anchor-file-upload"
@@ -877,7 +979,8 @@ export default function Create() {
                 </span>
               </div>
               <span className="font-mono text-[11px] text-cyan-300">
-                {aspectRatio === '16:9' ? '1920x1080' : '1080x1920'} · {duration}
+                {aspectRatio === '16:9' ? '1920x1080' : '1080x1920'} ·{' '}
+                {previewSample ? `20s Sample -> ${duration}` : duration}
               </span>
             </div>
 
@@ -886,9 +989,7 @@ export default function Create() {
               <div
                 style={{ background: selectedStyleObj.monitorBg }}
                 className={`relative overflow-hidden rounded-2xl border border-white/20 shadow-2xl flex flex-col justify-between p-3.5 transition-all duration-300 ${
-                  aspectRatio === '16:9'
-                    ? 'w-full aspect-video'
-                    : 'w-[196px] aspect-[9/16]'
+                  aspectRatio === '16:9' ? 'w-full aspect-video' : 'w-[196px] aspect-[9/16]'
                 }`}
               >
                 {anchorPreview && (
@@ -900,7 +1001,7 @@ export default function Create() {
                 )}
 
                 {/* Optional 2.35:1 Cinema Letterbox Bars */}
-                {genre === 'movie_cinema' && (
+                {selectedStyleMeta.anamorphic && (
                   <>
                     <div className="absolute inset-x-0 top-0 h-3.5 bg-black/90 z-10" />
                     <div className="absolute inset-x-0 bottom-0 h-3.5 bg-black/90 z-10" />
@@ -909,11 +1010,11 @@ export default function Create() {
 
                 {/* Top Camera HUD */}
                 <div className="relative z-20 flex items-center justify-between gap-1.5 text-[9px] font-mono">
-                  <span className="px-1.5 py-0.5 rounded bg-black/55 text-sky-300 border border-white/15 font-bold uppercase">
-                    {selectedGenreObj.label}
+                  <span className="px-1.5 py-0.5 rounded bg-black/60 text-sky-300 border border-white/15 font-bold uppercase">
+                    {selectedStyleMeta.code} · {selectedStyleMeta.shortLabel}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-black/55 text-amber-300 border border-white/15 font-bold">
-                    {selectedGenreObj.cpm}
+                  <span className="px-1.5 py-0.5 rounded bg-black/60 text-amber-300 border border-white/15 font-bold">
+                    {selectedStyleMeta.cpm}
                   </span>
                 </div>
 
@@ -923,14 +1024,14 @@ export default function Create() {
                     {selectedStyleObj.label}
                   </span>
                   <p className="text-xs font-extrabold tracking-tight text-white uppercase leading-snug line-clamp-3 drop-shadow">
-                    {topic.trim() || 'DECLASSIFIED ARCHIVE READY FOR PRODUCTION'}
+                    {topic.trim() || 'UNIVERSAL DIRECTOR READY FOR PRODUCTION'}
                   </p>
                 </div>
 
-                {/* Simulated Montserrat-Black Karaoke Safe-Zone Pill */}
+                {/* Simulated Single-Line Semantic Karaoke Safe-Zone Pill */}
                 <div className="relative z-20 flex flex-col items-center gap-1 pb-1">
-                  <div className="px-2.5 py-1 rounded-md bg-black/80 border border-amber-400/50 text-[10px] font-black tracking-wide uppercase text-white text-center shadow">
-                    <span className="text-amber-300">BEAT 01</span> · KINETIC ASS CAPTIONS
+                  <div className="px-2.5 py-1 rounded-md bg-black/80 border border-amber-400/50 text-[9px] font-black tracking-wide uppercase text-white text-center shadow">
+                    <span className="text-amber-300">SINGLE-LINE</span> · SEMANTIC ASS
                   </div>
                 </div>
               </div>
@@ -939,9 +1040,12 @@ export default function Create() {
             {/* Container-Aware Spec Grid */}
             <div className="studio-monitor-meta grid grid-cols-1 gap-2 text-[11px] pt-1">
               <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/12 flex items-center justify-between">
-                <span className="text-slate-400">Voice</span>
+                <span className="text-slate-400 flex items-center gap-1">
+                  <Volume2 size={12} />
+                  <span>Sound</span>
+                </span>
                 <span className="font-semibold text-white truncate ml-2">
-                  {selectedVoiceObj.shortLabel}
+                  3-Layer + 0.4s Audio Cut
                 </span>
               </div>
               <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/12 flex items-center justify-between">
@@ -959,15 +1063,13 @@ export default function Create() {
               disabled={isGenerating}
               className="w-full py-3.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30 transition-all cursor-pointer"
             >
-              {isGenerating ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Zap size={16} />
-              )}
+              {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
               <span>
                 {isGenerating
-                  ? 'Rendering Documentary Pipeline...'
-                  : `Launch ${aspectRatio === '16:9' ? '16:9 Documentary' : '9:16 Short'} (${duration})`}
+                  ? 'Rendering Universal Pipeline...'
+                  : previewSample
+                  ? `Render 20s Sample Preview (${aspectRatio})`
+                  : `Launch ${selectedStyleMeta.code} ${aspectRatio === '16:9' ? 'Cinema' : 'Short'} (${duration})`}
               </span>
             </button>
 
@@ -1033,34 +1135,42 @@ export default function Create() {
             )}
           </div>
 
-          {/* CARD 2: Generative Video & Asset Readiness */}
+          {/* CARD 2: 5-Block Standalone Shot Contract & ZeroGPU Readiness */}
           <div className="glass-panel p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[var(--tx)] flex items-center gap-1.5">
                 <Layers size={14} className="text-amber-600 dark:text-amber-400" />
-                <span>Visual &amp; Motion Stack</span>
+                <span>5-Block Shot Contract &amp; QA Gate</span>
               </span>
               <Badge variant={videoGenStatus?.hf_token_configured ? 'success' : 'info'}>
                 {videoGenStatus?.primary_space || 'Lightricks/LTX-2.5'}
               </Badge>
             </div>
             <p className="text-[11px] text-[var(--mu)] leading-relaxed">
-              Combines Wikimedia Commons archival photography, Pexels HD B-roll, 2.5D depth parallax, and ZeroGPU Image-to-Video on Hero beats.
+              Repeats verbatim style anchors across every shot, enforces top-72% freeze QA (&le;2.5s), and generates a 5-part launch kit at QC1.
             </p>
             <Button
               type="button"
               variant="secondary"
               onClick={() => {
-                const promptText = `Cinematic 35mm documentary shot, ${stylePreset}, ${topic.trim() || 'Declassified historical investigation'}, volumetric lighting, natural camera push-in${anchorFile ? ` (Reference Image: ${anchorFile.name})` : ''}`;
+                const promptText = formatClientFiveBlockPrompt({
+                  topic,
+                  styleId: genre,
+                  stylePreset,
+                  aspectRatio,
+                  anchorName: anchorFile?.name
+                });
                 navigator.clipboard.writeText(promptText);
                 setFlowCopied(true);
                 setTimeout(() => setFlowCopied(false), 2500);
               }}
               className="w-full !py-2 text-xs justify-center"
-              title="Copy cinematic prompt specification for Google Flow"
+              title="Copy standalone 5-block prompt specification for Google Flow"
             >
               {flowCopied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-              <span>{flowCopied ? 'Prompt Copied for Google Flow' : 'Copy Prompt for Google Flow'}</span>
+              <span>
+                {flowCopied ? '5-Block Prompt Copied for Google Flow' : 'Copy 5-Block Prompt for Flow'}
+              </span>
             </Button>
           </div>
 
@@ -1084,8 +1194,13 @@ export default function Create() {
 
               <div className="space-y-2">
                 {recentJobs.slice(0, 5).map((j: any) => {
-                  const videoAsset = j.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video');
+                  const videoAsset = j.assets?.find(
+                    (a: any) => a.type === 'VIDEO' || a.type === 'video'
+                  );
                   const hasVideo = !!videoAsset;
+                  const sMeta = resolveStyleMeta(
+                    videoAsset?.metadata?.unified_style || j.config?.unified_style || j.config?.genre
+                  );
                   return (
                     <div
                       key={j.id}
@@ -1101,7 +1216,8 @@ export default function Create() {
                             {j.niche}
                           </div>
                           <div className="text-[10px] text-[var(--mu)] font-mono">
-                            #{j.id} · {j.config?.format || '9:16'} · {j.current_stage || j.status}
+                            #{j.id} · {sMeta.code} · {j.config?.format || '9:16'} ·{' '}
+                            {j.current_stage || j.status}
                           </div>
                         </div>
                       </div>

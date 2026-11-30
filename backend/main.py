@@ -92,15 +92,18 @@ app.add_api_route("/api/system/cache/clear", clear_cache, methods=["POST"], tags
 import shutil
 
 JOBS_SCRATCH_ROOT = settings.jobs_scratch_dir
-os.makedirs("output", exist_ok=True)
-os.makedirs("temp", exist_ok=True)
+OUTPUT_ROOT = str(settings.output_dir)
+TEMP_ROOT = str(settings.temp_dir)
+os.makedirs(OUTPUT_ROOT, exist_ok=True)
+os.makedirs(TEMP_ROOT, exist_ok=True)
 os.makedirs(JOBS_SCRATCH_ROOT, exist_ok=True)
 
 # Migrate any legacy local jobs/<id> folders into configured scratch storage
-if os.path.exists("jobs"):
+legacy_jobs_dir = str(settings.output_dir.parent / "jobs")
+if os.path.exists(legacy_jobs_dir):
     try:
-        for entry in os.listdir("jobs"):
-            src_j = os.path.join("jobs", entry)
+        for entry in os.listdir(legacy_jobs_dir):
+            src_j = os.path.join(legacy_jobs_dir, entry)
             dst_j = os.path.join(JOBS_SCRATCH_ROOT, entry)
             if os.path.isdir(src_j):
                 if not os.path.exists(dst_j):
@@ -111,8 +114,8 @@ if os.path.exists("jobs"):
     except Exception as _mig_err:
         logger.warning(f"Could not migrate legacy jobs folder: {_mig_err}")
 
-app.mount("/output", StaticFiles(directory="output"), name="output")
-app.mount("/temp", StaticFiles(directory="temp"), name="temp")
+app.mount("/output", StaticFiles(directory=OUTPUT_ROOT), name="output")
+app.mount("/temp", StaticFiles(directory=TEMP_ROOT), name="temp")
 app.mount("/jobs", StaticFiles(directory=JOBS_SCRATCH_ROOT), name="jobs")
 
 @app.get("/health")
@@ -138,11 +141,11 @@ async def api_health_check() -> JSONResponse:
 @app.get("/api/capabilities")
 async def get_capabilities() -> JSONResponse:
     return JSONResponse([
-        {"stage": "Research", "offline": "Cached", "free": "Web", "premium": "Web"},
-        {"stage": "Script", "offline": "Local Llama3", "free": "Gemini Flash", "premium": "GPT-4o"},
-        {"stage": "Visuals", "offline": "Local stock", "free": "Pexels", "premium": "DALL-E 3"},
-        {"stage": "Voice", "offline": "Local TTS", "free": "Free TTS", "premium": "ElevenLabs"},
-        {"stage": "Render", "offline": "FFmpeg", "free": "FFmpeg", "premium": "Cloud render"}
+        {"stage": "Research", "offline": "Cached Vault Dossier", "free": "Wikipedia + Wikimedia REST ($0)", "premium": "Locked Off ($0 Rule)"},
+        {"stage": "Script & Style", "offline": f"Local {settings.ollama_model}", "free": "Antigravity Mode 3 + Gemini / OpenRouter :free", "premium": "Locked Off ($0 Rule)"},
+        {"stage": "Visuals (U1-U8)", "offline": "Pillow Forensic & U4 2D Canvas", "free": "Pexels HD + Flux + LTX-2.5 ZeroGPU", "premium": "Locked Off ($0 Rule)"},
+        {"stage": "Voice & Subs", "offline": "Kokoro-82M int8 ONNX", "free": "Edge-TTS Neural + Semantic Single-Line ASS", "premium": "Locked Off ($0 Rule)"},
+        {"stage": "Render & QA", "offline": "2-Pass FFmpeg (-threads 4)", "free": "Top-72% Freeze QA + 5-Part Publishing Kit", "premium": "Locked Off ($0 Rule)"}
     ])
 
 

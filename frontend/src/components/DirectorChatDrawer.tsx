@@ -33,6 +33,7 @@ import {
   DirectorChatResponse 
 } from '../api/client';
 import { useNavigate } from 'react-router-dom';
+import { UNIFIED_STYLES } from '../lib/directorStyles';
 
 interface Message {
   id: string;
@@ -59,7 +60,7 @@ export default function DirectorChatDrawer({
   onVideoUpdated
 }: DirectorChatDrawerProps) {
   const navigate = useNavigate();
-  const [engineMode, setEngineMode] = useState<'auto' | 'offline_spark' | 'openrouter_free' | 'cloud'>('auto');
+  const [engineMode, setEngineMode] = useState<'auto' | 'antigravity_agent' | 'offline_spark' | 'openrouter_free' | 'cloud'>('auto');
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [videoContext, setVideoContext] = useState<VideoContext | null>(null);
@@ -330,6 +331,19 @@ export default function DirectorChatDrawer({
           >
             <span className="w-1.5 h-1.5 rounded-sm bg-sky-300"></span>
             Auto Hybrid
+          </button>
+
+          <button
+            onClick={() => setEngineMode('antigravity_agent')}
+            className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+              engineMode === 'antigravity_agent'
+                ? 'bg-indigo-600 text-white shadow-xs preserve-white'
+                : 'text-[var(--mu)] hover:text-[var(--tx)]'
+            }`}
+            title="Mode 3 Antigravity Hybrid Agent (Live SKILL.md Sync + Optional SDK)"
+          >
+            <span className="w-1.5 h-1.5 rounded-sm bg-indigo-300"></span>
+            Antigravity
           </button>
 
           <button
@@ -683,21 +697,15 @@ export default function DirectorChatDrawer({
         );
       })()}
 
-      {/* 5-Genre Re-Cut Action Bar */}
+      {/* Unified U1-U8 Re-Cut Action Bar */}
       {jobId && (
         <div className="px-4 py-2 border-b border-[var(--ln-subtle)] bg-[var(--gl)] flex items-center justify-between gap-1.5 text-xs">
           <span className="text-[11px] font-semibold text-[var(--mu)] flex items-center gap-1 shrink-0">
             <Film size={12} className="text-amber-500" />
-            <span>Re-Cut Genre:</span>
+            <span>Re-Cut Style:</span>
           </span>
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
-            {[
-              { id: 'crime_doc', label: 'Crime' },
-              { id: 'comedy_skit', label: 'Comedy' },
-              { id: 'action_hype', label: 'Action' },
-              { id: 'movie_cinema', label: 'Cinema' },
-              { id: 'viral_edu', label: 'Viral Edu' },
-            ].map(g => (
+            {UNIFIED_STYLES.filter((s) => s.id !== 'auto').map((g) => (
               <button
                 key={g.id}
                 type="button"
@@ -706,7 +714,7 @@ export default function DirectorChatDrawer({
                 className="px-2.5 py-0.5 rounded-md bg-[var(--gl2)] border border-[var(--input-border)] hover:border-amber-500/60 text-[var(--tx)] text-[10px] font-semibold transition-all flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
                 title={`Re-cut Job #${jobId} with ${g.label} editing physics`}
               >
-                <span>{g.label}</span>
+                <span>{g.shortLabel}</span>
               </button>
             ))}
           </div>

@@ -152,9 +152,9 @@ export const Tabs = ({
                 activateAt(tabs.length - 1);
               }
             }}
-            className={`studio-tab px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 ${
+            className={`studio-tab relative px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 ${
               isActive
-                ? 'bg-blue-600 text-white shadow-sm'
+                ? 'bg-blue-600 text-white shadow-sm after:content-[""] after:absolute after:inset-x-2.5 after:bottom-0 after:border-b-2 after:border-white'
                 : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)]'
             }`}
           >

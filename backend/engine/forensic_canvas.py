@@ -310,3 +310,107 @@ def render_geopolitical_map(
     img.save(output_path, "JPEG", quality=92)
     logger.info(f"[forensic_canvas] Rendered geopolitical map plate -> {output_path}")
     return output_path
+
+
+def render_2d_explainer_metaphor(
+    headline: str,
+    caption: str,
+    output_path: str,
+    width: int = 1080,
+    height: int = 1920,
+) -> str:
+    """
+    U4 (2D Illustrated / Stickman Visual Metaphor Canvas):
+    Renders an expressive zero-VRAM CPU 2D sketchpad metaphor scene keeping all diagrams
+    and character silhouettes inside the upper 68% portrait safe zone (leaving bottom 25%
+    clean for single-line karaoke captions).
+    """
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    font_stamp, font_title, font_body, font_bold, font_mono = _get_fonts()
+
+    img = Image.new("RGB", (width, height), color=(246, 242, 233))
+    draw = ImageDraw.Draw(img)
+
+    # Subtle notebook dot-grid in upper safe zone
+    safe_bottom = int(height * 0.70)
+    for gx in range(80, width - 60, 90):
+        for gy in range(90, safe_bottom, 90):
+            draw.ellipse([gx - 2, gy - 2, gx + 2, gy + 2], fill=(214, 206, 192))
+
+    margin = 52
+    draw.rounded_rectangle(
+        [margin, margin, width - margin, safe_bottom],
+        radius=28,
+        outline=(30, 41, 59),
+        width=5,
+    )
+
+    # Top Studio Tag Pill
+    draw.rounded_rectangle([margin + 28, margin + 26, margin + 360, margin + 84], radius=14, fill=(30, 41, 59))
+    draw.text((margin + 48, margin + 40), "U4 // VISUAL METAPHOR", fill=(250, 204, 21), font=font_mono)
+
+    # Bold Upper Headline
+    clean_head = (headline or "KEY MECHANISM").upper()[:28]
+    draw.text((margin + 32, margin + 112), clean_head, fill=(15, 23, 42), font=font_stamp)
+
+    # Expressive 2D Stickman Presenter (Left-Center) + Causal Concept Card (Right-Center)
+    stage_cy = int(height * 0.39)
+    stick_cx = int(width * 0.27)
+    ink = (20, 27, 41)
+
+    # Head
+    head_r = 46
+    draw.ellipse(
+        [stick_cx - head_r, stage_cy - 150 - head_r, stick_cx + head_r, stage_cy - 150 + head_r],
+        fill=(255, 255, 255),
+        outline=ink,
+        width=7,
+    )
+    # Eyes (focused expression)
+    draw.ellipse([stick_cx + 4, stage_cy - 162, stick_cx + 16, stage_cy - 150], fill=ink)
+    draw.ellipse([stick_cx + 24, stage_cy - 162, stick_cx + 36, stage_cy - 150], fill=ink)
+    # Torso & legs
+    draw.line([(stick_cx, stage_cy - 104), (stick_cx, stage_cy + 55)], fill=ink, width=8)
+    draw.line([(stick_cx, stage_cy + 55), (stick_cx - 52, stage_cy + 165)], fill=ink, width=8)
+    draw.line([(stick_cx, stage_cy + 55), (stick_cx + 52, stage_cy + 165)], fill=ink, width=8)
+    # Pointing arm toward causal insight card
+    draw.line([(stick_cx, stage_cy - 58), (stick_cx - 56, stage_cy + 8)], fill=ink, width=7)
+    draw.line([(stick_cx, stage_cy - 58), (stick_cx + 118, stage_cy - 86)], fill=ink, width=8)
+
+    # Causal Diagram Card on Right
+    box_x0 = int(width * 0.44)
+    box_x1 = width - margin - 34
+    box_y0 = stage_cy - 160
+    box_y1 = stage_cy + 140
+    draw.rounded_rectangle([box_x0 + 8, box_y0 + 8, box_x1 + 8, box_y1 + 8], radius=22, fill=(203, 213, 225))
+    draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=22, fill=(255, 255, 255), outline=ink, width=5)
+
+    # Highlighted yellow callout bar inside diagram
+    draw.rounded_rectangle([box_x0 + 22, box_y0 + 22, box_x1 - 22, box_y0 + 84], radius=12, fill=(254, 240, 138), outline=(234, 179, 8), width=3)
+    draw.text((box_x0 + 36, box_y0 + 36), clean_head[:20], fill=(15, 23, 42), font=font_bold)
+
+    # Wrapped caption lines inside diagram box
+    words = (caption or headline or "Core causal breakdown").split()
+    lines: List[str] = []
+    cur: List[str] = []
+    for w in words:
+        if sum(len(x) + 1 for x in cur) + len(w) > 22:
+            lines.append(" ".join(cur))
+            cur = [w]
+        else:
+            cur.append(w)
+    if cur:
+        lines.append(" ".join(cur))
+
+    ly = box_y0 + 108
+    for ln in lines[:3]:
+        draw.text((box_x0 + 28, ly), ln, fill=(51, 65, 85), font=font_body)
+        ly += 52
+
+    ext = os.path.splitext(output_path)[1].lower()
+    if ext == ".png":
+        img.save(output_path, "PNG")
+    else:
+        img.save(output_path, "JPEG", quality=93)
+    logger.info(f"[forensic_canvas] Rendered U4 2D explainer metaphor plate -> {output_path}")
+    return output_path

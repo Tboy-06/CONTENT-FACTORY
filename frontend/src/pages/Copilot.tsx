@@ -14,19 +14,13 @@ import {
 import { Button, Badge } from '../components/ui';
 import { useConnectivity } from '../lib/connectivity';
 import { useChat, useScoreNiche, useCreateJob, useCapabilities } from '../api/client';
+import { UNIFIED_STYLES, resolveStyleMeta } from '../lib/directorStyles';
 
 const VOICE_OPTIONS = [
   { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew Multilingual (Trailer Male)' },
   { id: 'en-US-AvaMultilingualNeural', label: 'Ava Multilingual (Doc Female)' },
   { id: 'en-US-BrianMultilingualNeural', label: 'Brian Multilingual (Editorial Male)' },
   { id: 'am_michael', label: 'Kokoro-82M Michael (Local Offline CPU)' }
-];
-
-const STYLE_OPTIONS = [
-  'Dark Documentary',
-  'Vintage 35mm',
-  'Cyberpunk Neo-Noir',
-  'Minimalist Studio'
 ];
 
 const SAMPLE_PROMPTS = [
@@ -57,6 +51,8 @@ export default function Copilot() {
     platforms: ['YouTube', 'TikTok'],
     voice: 'en-US-AndrewMultilingualNeural',
     visualStyle: 'Dark Documentary',
+    unifiedStyle: 'u1_documentary',
+    previewSample: false,
     quality: '1080p',
     referenceUrl: ''
   });
@@ -107,13 +103,16 @@ export default function Copilot() {
   const handleGenerate = async () => {
     const lastUserMessage = [...messages].reverse().find((m) => m.role === 'user')?.text;
     const niche = lastUserMessage || input.trim() || 'Declassified Historical Investigation';
+    const styleMeta = resolveStyleMeta(jobConfig.unifiedStyle);
     await createMutation.mutateAsync({
       niche,
       referenceUrl: jobConfig.referenceUrl,
       duration: jobConfig.duration,
       format: jobConfig.format,
       voice: jobConfig.voice,
-      style_preset: jobConfig.visualStyle,
+      style_preset: styleMeta.defaultPreset || jobConfig.visualStyle,
+      genre: jobConfig.unifiedStyle,
+      preview_sample: jobConfig.previewSample,
       premium: false,
       manual_approval: true,
       pipelineMode: mode,
@@ -338,24 +337,30 @@ export default function Copilot() {
               </fieldset>
             </div>
 
-            {/* Visual Style Radio Pills */}
+            {/* Unified U1-U8 Production Style Selector */}
             <fieldset className="border-0 m-0 p-0">
               <legend className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)] mb-1.5 p-0">
-                Visual Aesthetic
+                Unified U1–U8 Production Style
               </legend>
-              <div className="grid grid-cols-2 gap-2">
-                {STYLE_OPTIONS.map((st) => {
-                  const active = jobConfig.visualStyle === st;
-                  const id = `copilot-style-${st.replace(/\s+/g, '-').toLowerCase()}`;
+              <div className="grid grid-cols-2 gap-1.5">
+                {UNIFIED_STYLES.filter((s) => s.id !== 'auto').map((st) => {
+                  const active = jobConfig.unifiedStyle === st.id;
+                  const id = `copilot-style-${st.id}`;
                   return (
-                    <div key={st} className="relative">
+                    <div key={st.id} className="relative">
                       <input
                         id={id}
                         type="radio"
                         name="copilot_style"
-                        value={st}
+                        value={st.id}
                         checked={active}
-                        onChange={() => setJobConfig({ ...jobConfig, visualStyle: st })}
+                        onChange={() =>
+                          setJobConfig({
+                            ...jobConfig,
+                            unifiedStyle: st.id,
+                            visualStyle: st.defaultPreset
+                          })
+                        }
                         className="visually-hidden-input"
                       />
                       <label
@@ -366,7 +371,7 @@ export default function Copilot() {
                             : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--mu)] hover:text-[var(--tx)]'
                         }`}
                       >
-                        <span className="truncate">{st}</span>
+                        <span className="truncate">{st.shortLabel}</span>
                         {active && <CheckCircle2 size={12} className="text-blue-600 dark:text-blue-400 shrink-0" />}
                       </label>
                     </div>

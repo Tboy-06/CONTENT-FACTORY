@@ -21,7 +21,8 @@ import {
   api,
   useOpenRouterCapabilities,
   useHouseQuotas,
-  useVideoGenStatus
+  useVideoGenStatus,
+  useAntigravitySkills
 } from '../api/client';
 
 const STAGE_ORDER = ['text', 'vision', 'image', 'speech', 'audio', 'video'];
@@ -39,6 +40,7 @@ export default function Agents() {
   const { data: caps, refetch: refetchCaps, isLoading: isCapsLoading } = useOpenRouterCapabilities();
   const { data: houseQuotas } = useHouseQuotas();
   const { data: videoGenStatus } = useVideoGenStatus();
+  const { data: agySkills } = useAntigravitySkills();
 
   const textModel = caps?.stages?.text?.primary_free_model || 'Gemini Free / Spark-X2.5-4B';
   const visionModel = caps?.stages?.vision?.primary_free_model || 'FFmpeg + Faster-Whisper CPU';
@@ -74,54 +76,54 @@ export default function Agents() {
     },
     {
       step: '03',
-      name: 'Documentary Planner',
-      role: 'Beat & Pacing Architect',
+      name: 'Universal Director Planner',
+      role: 'U1-U8 Beat & Sound Architect',
       stageKey: 'text',
       primaryEngine: textModel,
-      fallbackEngine: 'Spark-X2.5-4B + 5-House BM25 Vault',
+      fallbackEngine: 'Spark-X2.5-4B + Antigravity SKILL.md Sync',
       ramProfile: 'Auto-sleeps after 75s idle',
-      ioContract: 'Fact Dossier + Reflexion Rules -> 14-16 Timed Beat Manifest',
-      guardrail: 'Injects active Reflexion learned rules into system prompt',
-      desc: 'Structures 2.5s-4.0s visual beats, camera motion vectors, SFX cues, and Act transitions.',
+      ioContract: 'Fact Dossier + U1-U8 Style -> 3-Layer Sound & Beat Manifest',
+      guardrail: 'Injects synced universal-video-director SKILL.md + Reflexion rules',
+      desc: 'Structures U1-U8 visual beats, 5-block standalone prompts, material Foley cues, and 0.40s climax audio cuts.',
       icon: Cpu
     },
     {
       step: '04',
-      name: 'Visual & Depth Cortex',
-      role: 'B-Roll, 2.5D Parallax & ZeroGPU',
+      name: 'Visual & U4 2D Cortex',
+      role: 'B-Roll, 2D Metaphor & ZeroGPU',
       stageKey: 'image',
       primaryEngine: `${videoGenStatus?.primary_space || 'Lightricks/LTX-2.5'} + Pexels HD`,
       fallbackEngine: imageModel,
-      ramProfile: 'Cloud ZeroGPU + Pillow 60fps CPU',
-      ioContract: 'Beat Prompt -> 1080p Archival Parallax / Moving MP4 Clip',
-      guardrail: '300 MB LRU cache cap on external scratch storage',
-      desc: 'Synthesizes 2-layer foreground/background parallax, forensic document cards, and $0 ZeroGPU hero clips.',
+      ramProfile: 'Cloud ZeroGPU + Pillow 2D Metaphor CPU',
+      ioContract: '5-Block Prompt -> 1080p Parallax / U4 Stickman / Moving MP4',
+      guardrail: '300 MB LRU cache cap + last-frame continuity handoff',
+      desc: 'Synthesizes 2-layer archival parallax, U4 2D stickman metaphors, forensic dossiers, and $0 ZeroGPU hero clips.',
       icon: Layers
     },
     {
       step: '05',
-      name: 'Voice & Karaoke ASS',
-      role: 'Broadcast Audio & Subtitles',
+      name: 'Voice & Semantic ASS',
+      role: '3-Layer Audio & Single-Line Subs',
       stageKey: 'speech',
       primaryEngine: speechModel,
       fallbackEngine: 'Kokoro-82M int8 ONNX (Local Offline)',
       ramProfile: '~88 MB ONNX Weights on CPU',
-      ioContract: 'Beat Sentences -> -14 LUFS Master WAV + Millisecond .ASS',
-      guardrail: 'Sidechain BGM ducking (-14 dB) + Montserrat-Black pills',
-      desc: 'Generates neural narration with automatic offline Kokoro failover and word-accurate karaoke captions.',
+      ioContract: 'Sentences -> -14 LUFS WAV + Semantic Single-Line .ASS',
+      guardrail: 'Zero weak trailing prepositions/orphans + 0.40s pre-climax Audio Cut',
+      desc: 'Generates neural narration with noun-phrase-aware single-line karaoke captions (WrapStyle: 2).',
       icon: Volume2
     },
     {
       step: '06',
-      name: '2-Pass FFmpeg & Critic',
-      role: 'Thermal-Safe Encoder & QA',
+      name: 'Pass 2, QA Gate & Kit',
+      role: 'Freeze Self-Heal & 5-Part Kit',
       stageKey: 'video',
       primaryEngine: `FFmpeg H.264 (-threads 4) + ${visionModel}`,
-      fallbackEngine: 'Manifest History vN Snapshot Rollback',
+      fallbackEngine: 'Single-Beat Orbital Re-Render Self-Repair',
       ramProfile: 'Unloads LLM before Pass 2 (~3.2 GB freed)',
-      ioContract: 'Cached Beat Clips + Audio + ASS -> Master MP4 + .ZIP',
-      guardrail: 'Single-worker semaphore + pause signal to harvester',
-      desc: 'Unloads local LLM weights before encoding, stitches SHA-256 cached beats, and versions manifests for 1-click undo.',
+      ioContract: 'Beats + Audio -> Top-72% Freeze Audit + MP4 + 5-Part Kit',
+      guardrail: 'Audits principal picture freezes (>2.5s) & auto-heals before QC1',
+      desc: 'Audits encoded MP4s via qa_and_caption_gate, auto-repairs frozen beats, and packages the 5-part launch kit.',
       icon: Film
     }
   ];
@@ -352,6 +354,48 @@ export default function Agents() {
             );
           })}
         </div>
+      </div>
+
+      {/* Antigravity Mode 3 Hybrid Skill Bridge Live Telemetry */}
+      <div className="glass-panel p-5 space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-2">
+              <span>Antigravity Mode 3 Hybrid Skill Bridge</span>
+              <Badge variant="success">
+                {agySkills?.synced_skills_count ?? 4} Skills Live
+              </Badge>
+              {agySkills?.qa_script_available && (
+                <Badge variant="info">qa_and_caption_gate.py Active</Badge>
+              )}
+            </h2>
+            <p className="text-[11px] text-[var(--mu)] mt-0.5">
+              Dynamically reads installed `SKILL.md` playbooks from `{agySkills?.plugins_root_label || '~/.gemini/config/plugins'}` at $0 quota cost ({agySkills?.agent_execution_backend || 'skill_synced_zero_cost_router'}).
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+            {agySkills?.unified_styles?.length ?? 9} Unified Styles (AUTO + U1–U8)
+          </span>
+        </div>
+
+        {agySkills?.synced_skills && agySkills.synced_skills.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {agySkills.synced_skills.map((sk) => (
+              <div key={`${sk.plugin}-${sk.name}`} className="glass-subcard p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--tx)] truncate">{sk.name}</span>
+                  <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                </div>
+                <div className="text-[10px] font-mono text-blue-600 dark:text-blue-400 truncate">
+                  {sk.plugin}
+                </div>
+                <p className="text-[11px] text-[var(--mu)] line-clamp-2 leading-snug">
+                  {sk.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Main 2-Column Workspace: 7/12 Agent Deep-Dive & Live Benchmark | 5/12 6-Modality Router Cards */}

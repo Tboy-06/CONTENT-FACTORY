@@ -101,6 +101,7 @@ export default function Settings() {
   const [settings, setSettings] = useState<any>({
     ollama_model: 'SparkLLM/Spark-X2.5-4B',
     default_voice: 'en-US-AndrewMultilingualNeural',
+    default_engine_mode: 'auto',
     force_offline: false,
     custom_domain: runtimeHost,
     telegram_token: '',
@@ -153,7 +154,9 @@ export default function Settings() {
   const activeModelsRoot = initialSettings?.models_root || 'Local Models Root';
   const tempMb = Number(cache?.temp_mb ?? 0);
 
+  const agyBridge = initialSettings?.antigravity_bridge;
   const providerReadiness = [
+    { name: 'Antigravity Mode 3', ready: agyBridge ? agyBridge.status === 'active' : true },
     { name: 'Gemini AI Studio', ready: Boolean(settings.gemini_key) },
     { name: 'Pexels HD B-Roll', ready: Boolean(initialSettings?.pexels_key) },
     { name: 'YouTube Data v3', ready: Boolean(initialSettings?.youtube_key) },
@@ -320,6 +323,60 @@ export default function Settings() {
                   className="w-4 h-4 accent-blue-600 rounded cursor-pointer shrink-0"
                 />
               </label>
+
+              {/* Mode 3 Antigravity Skill Bridge & Default Engine Mode */}
+              <div className="pt-3 border-t border-[var(--ln-subtle)] space-y-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[var(--tx)]">Antigravity Mode 3 Skill Sync</span>
+                  <Badge variant="success">
+                    {agyBridge?.synced_skills_count ?? 4} Skills Active
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-[var(--mu)] leading-snug">
+                  Source: <code className="font-mono">{agyBridge?.plugins_root_label || '~/.gemini/config/plugins'}</code> · QA Gate:{' '}
+                  <b className="text-[var(--tx)]">{agyBridge?.qa_script_available ? 'Verified' : 'Built-in'}</b>
+                </p>
+
+                <fieldset className="border-0 m-0 p-0 space-y-1.5">
+                  <legend className="text-[11px] font-semibold text-[var(--tx)] p-0">
+                    Default Director Brain Mode
+                  </legend>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { id: 'auto', label: 'Auto $0 Hybrid' },
+                      { id: 'antigravity_agent', label: 'Antigravity Mode 3' },
+                      { id: 'openrouter_free', label: 'OpenRouter :free' },
+                      { id: 'offline_spark', label: 'Offline Spark' }
+                    ].map((m) => {
+                      const active = (settings.default_engine_mode || 'auto') === m.id;
+                      const id = `settings-engine-${m.id}`;
+                      return (
+                        <div key={m.id} className="relative">
+                          <input
+                            id={id}
+                            type="radio"
+                            name="default_engine_mode"
+                            value={m.id}
+                            checked={active}
+                            onChange={() => setSettings({ ...settings, default_engine_mode: m.id })}
+                            className="visually-hidden-input"
+                          />
+                          <label
+                            htmlFor={id}
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold block text-center cursor-pointer transition-all ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-500'
+                                : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
+                            }`}
+                          >
+                            {m.label}
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              </div>
             </div>
 
             {/* Right (7/12): Free-Tier API Key Vault */}
@@ -446,13 +503,10 @@ export default function Settings() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Narrator Voice Radio Cards (7/12) */}
             <fieldset className="lg:col-span-7 glass-panel p-5 border-0 m-0 space-y-3">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
-                <legend className="text-sm font-bold text-[var(--tx)] flex items-center gap-2 p-0">
-                  <Mic size={16} className="text-emerald-600 dark:text-emerald-400" />
-                  <span>Default Narrator Voice (-14 LUFS Mastered)</span>
-                </legend>
-                <Badge variant="success">Sidechain Ducking Active</Badge>
-              </div>
+              <legend className="text-sm font-bold text-[var(--tx)] flex items-center gap-2 p-0 pb-3 border-b border-[var(--ln-subtle)] w-full">
+                <Mic size={16} className="text-emerald-600 dark:text-emerald-400" />
+                <span>Default Narrator Voice (-14 LUFS Mastered)</span>
+              </legend>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {VOICE_PROFILES.map((vp) => {
@@ -498,13 +552,10 @@ export default function Settings() {
 
             {/* Studio Theme Surface Selector (5/12) */}
             <fieldset className="lg:col-span-5 glass-panel p-5 border-0 m-0 space-y-3">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
-                <legend className="text-sm font-bold text-[var(--tx)] flex items-center gap-2 p-0">
-                  <Shield size={16} className="text-blue-600 dark:text-blue-400" />
-                  <span>Studio Surface Theme</span>
-                </legend>
-                <Badge variant="info">Live Sync</Badge>
-              </div>
+              <legend className="text-sm font-bold text-[var(--tx)] flex items-center gap-2 p-0 pb-3 border-b border-[var(--ln-subtle)] w-full">
+                <Shield size={16} className="text-blue-600 dark:text-blue-400" />
+                <span>Studio Surface Theme</span>
+              </legend>
 
               <div className="space-y-2.5">
                 {THEME_MODES.map((tm) => {

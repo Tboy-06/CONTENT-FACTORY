@@ -42,6 +42,7 @@ def _is_masked_placeholder(val: Optional[str]) -> bool:
 class SettingsUpdate(BaseModel):
     ollama_model: Optional[str] = None
     default_voice: Optional[str] = None
+    default_engine_mode: Optional[str] = None
     force_offline: Optional[bool] = None
     custom_domain: Optional[str] = None
     telegram_token: Optional[str] = None
@@ -77,14 +78,27 @@ async def get_settings():
     }
     normalized_voice = raw_voice if raw_voice in valid_voices else "en-US-AndrewMultilingualNeural"
 
+    from backend.engine.skill_bridge import discover_antigravity_skills
+    agy_bridge = discover_antigravity_skills()
+
     return {
         "ollama_model": os.environ.get("OLLAMA_MODEL", "SparkLLM/Spark-X2.5-4B"),
         "default_voice": normalized_voice,
+        "default_engine_mode": os.environ.get("DEFAULT_ENGINE_MODE") or getattr(settings, "default_engine_mode", "auto"),
         "force_offline": os.environ.get("FORCE_OFFLINE", "false").lower() == "true",
         "custom_domain": os.environ.get("CUSTOM_DOMAIN") or settings.custom_domain,
         "api_host": api_host,
         "storage_root": str(settings.storage_root_path),
         "models_root": str(settings.models_root_path),
+        "antigravity_bridge": {
+            "status": agy_bridge["status"],
+            "mode": agy_bridge["mode"],
+            "plugins_root_label": agy_bridge["plugins_root_label"],
+            "synced_skills_count": agy_bridge["synced_skills_count"],
+            "qa_script_available": agy_bridge["qa_script_available"],
+            "sdk_installed": agy_bridge["sdk_installed"],
+            "agent_execution_backend": agy_bridge["agent_execution_backend"],
+        },
         "openai_key": mask_secret(gemini_val),
         "gemini_key": mask_secret(gemini_val),
         "moonshot_api_key": mask_secret(moonshot_val),
@@ -110,6 +124,10 @@ async def update_settings(req: SettingsUpdate):
     if req.default_voice:
         settings.tts_voice = req.default_voice
         env_updates["TTS_VOICE"] = req.default_voice
+    if req.default_engine_mode:
+        os.environ["DEFAULT_ENGINE_MODE"] = req.default_engine_mode
+        settings.default_engine_mode = req.default_engine_mode
+        env_updates["DEFAULT_ENGINE_MODE"] = req.default_engine_mode
     if req.force_offline is not None:
         val = "true" if req.force_offline else "false"
         os.environ["FORCE_OFFLINE"] = val

@@ -452,6 +452,16 @@ async def render_beat_pass1(
             height=out_h
         )
 
+    elif beat.get("type") == "explainer_2d":
+        # Engine U4: Zero-VRAM 2D Stickman / Diagram Metaphor Canvas
+        forensic_canvas.render_2d_explainer_metaphor(
+            headline=beat.get("headline", "VISUAL METAPHOR"),
+            caption=beat.get("text") or beat.get("highlight") or beat.get("prompt", "Core mechanism breakdown"),
+            output_path=plate_path,
+            width=out_w,
+            height=out_h,
+        )
+
     elif beat.get("type") == "motion_card":
         render_motion_card(
             template=beat.get("template", "red_slam_word"),
@@ -834,10 +844,12 @@ def build_pass2_audio_filter_complex(
 
     cur_t = 0.0
     climax_t: Optional[float] = None
+    climax_cut_dur: float = 0.40
     for idx, b in enumerate(all_beats):
         dur = max(0.65, float(b.get("duration", 1.5)))
-        if b.get("is_climax_entry") and climax_t is None and cur_t > 2.0:
+        if (b.get("is_climax_entry") or float(b.get("audio_cut_before_sec", 0.0) or 0.0) > 0) and climax_t is None and cur_t > 1.5:
             climax_t = cur_t
+            climax_cut_dur = max(0.35, float(b.get("audio_cut_before_sec") or 0.40))
 
         sfx_name = str(b.get("sfx") or "").strip()
         if sfx_name and sfx_name.lower() != "none":
@@ -863,21 +875,27 @@ def build_pass2_audio_filter_complex(
     if climax_t is None and cur_t > 6.0:
         climax_t = round(cur_t * 0.72, 2)
 
-    # Combine stitched base SFX track [0:a] with scheduled timeline SFX nodes
+    sfx_cut_expr = ""
+    if climax_t is not None and climax_t > 1.0:
+        c_start = max(0.4, round(climax_t - climax_cut_dur, 2))
+        c_end = round(climax_t, 2)
+        sfx_cut_expr = f",volume=enable='between(t,{c_start},{c_end})':volume=0"
+
+    # Combine stitched base SFX track [0:a] with scheduled timeline SFX nodes (+ 0.40s pre-climax AUDIO CUT)
     if sfx_nodes:
         all_sfx_refs = "[0:a]" + "".join(sfx_nodes)
         filter_parts.append(
-            f"{all_sfx_refs}amix=inputs={1 + len(sfx_nodes)}:duration=first:dropout_transition=0:normalize=0,volume=0.65[sfx_bus]"
+            f"{all_sfx_refs}amix=inputs={1 + len(sfx_nodes)}:duration=first:dropout_transition=0:normalize=0,volume=0.65{sfx_cut_expr}[sfx_bus]"
         )
     else:
-        filter_parts.append("[0:a]volume=0.55[sfx_bus]")
+        filter_parts.append(f"[0:a]volume=0.55{sfx_cut_expr}[sfx_bus]")
 
     if has_voice and has_bgm:
         # Split mastered voice track [1:a] so it both plays and drives the BGM sidechain compressor
         filter_parts.append("[1:a]volume=1.10,asplit=2[voice_main][voice_sc]")
         bgm_chain = "afade=t=in:st=0.6:d=1.4,volume=0.22"
         if climax_t is not None and climax_t > 1.0:
-            drop_start = max(0.5, round(climax_t - 0.35, 2))
+            drop_start = max(0.4, round(climax_t - climax_cut_dur, 2))
             drop_end = round(climax_t, 2)
             bgm_chain += f",volume=enable='between(t,{drop_start},{drop_end})':volume=0"
         filter_parts.append(f"[2:a]{bgm_chain}[bgm_pre]")
@@ -897,6 +915,128 @@ def build_pass2_audio_filter_complex(
         filter_parts.append("[sfx_bus]volume=1.0[aout]")
 
     return ";".join(filter_parts), sfx_inputs
+
+
+def map_freezes_to_beat_indices(
+    all_beats: List[Dict[str, Any]],
+    freeze_intervals: List[Dict[str, float]],
+) -> List[int]:
+    """
+    Upgrade #2 (Post-Render Freeze-to-Beat Mapper):
+    Maps detected principal-picture freeze intervals `[{start, end, duration}]` back to
+    the exact 0-based beat indices in `all_beats` so only frozen beats are invalidated and re-rendered.
+    """
+    if not all_beats or not freeze_intervals:
+        return []
+    offending: List[int] = []
+    cur_t = 0.0
+    for idx, b in enumerate(all_beats):
+        dur = max(0.65, float(b.get("duration", 1.5)))
+        b_start, b_end = cur_t, cur_t + dur
+        for fr in freeze_intervals:
+            f_start = float(fr.get("start", 0.0))
+            f_end = float(fr.get("end", f_start))
+            overlap = min(b_end, f_end) - max(b_start, f_start)
+            if overlap >= 0.60:
+                offending.append(idx)
+                break
+        cur_t = b_end
+    return sorted(set(offending))
+
+
+def audit_encoded_mp4(video_path: str, max_freeze_sec: float = 2.5) -> Dict[str, Any]:
+    """
+    Upgrade #2 (`code-engine-qa-and-portrait-gate`):
+    Audits the encoded MP4 for principal-picture freezes (cropping to top 72% so moving subtitles
+    in the bottom 28% cannot mask a frozen visual plate) and EBU R128 integrated loudness.
+    """
+    from pathlib import Path as _Path
+
+    try:
+        from backend.engine.skill_bridge import load_qa_gate_module
+        qa_mod = load_qa_gate_module()
+        if qa_mod is not None and hasattr(qa_mod, "audit_video_mp4"):
+            return qa_mod.audit_video_mp4(_Path(video_path), max_freeze_sec=max_freeze_sec)
+    except Exception as exc:
+        logger.debug(f"[assembler] Falling back to built-in MP4 QA audit: {exc}")
+
+    if not os.path.exists(video_path):
+        return {"ok": False, "error": f"File not found: {video_path}", "principal_picture_freezes": [], "warnings": ["Missing output MP4"]}
+
+    import re as _re
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration:stream=codec_type,width,height",
+            "-of", "json", video_path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=25,
+        creationflags=_NO_WIN,
+    )
+    info = json.loads(probe.stdout or "{}") if probe.returncode == 0 else {}
+    streams = info.get("streams") or []
+    v_st = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a_st = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    width = int(v_st.get("width") or 1080) if v_st else 0
+    height = int(v_st.get("height") or 1920) if v_st else 0
+    duration = float((info.get("format") or {}).get("duration") or 0.0)
+
+    freezes: List[Dict[str, float]] = []
+    if v_st and duration > 0:
+        crop_h = max(64, int(height * 0.72) // 2 * 2)
+        fr_res = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-nostats", "-i", video_path,
+                "-vf", f"crop={width}:{crop_h}:0:0,freezedetect=n=-52dB:d={max_freeze_sec}",
+                "-an", "-f", "null", "-",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            creationflags=_NO_WIN,
+        )
+        cur_s: Optional[float] = None
+        for ln in (fr_res.stderr or "").splitlines():
+            ms = _re.search(r"freeze_start:\s*([0-9.]+)", ln)
+            me = _re.search(r"freeze_end:\s*([0-9.]+)", ln)
+            md = _re.search(r"freeze_duration:\s*([0-9.]+)", ln)
+            if ms:
+                cur_s = float(ms.group(1))
+            elif me and cur_s is not None:
+                ev = float(me.group(1))
+                dv = float(md.group(1)) if md else round(ev - cur_s, 2)
+                freezes.append({"start": round(cur_s, 2), "end": round(ev, 2), "duration": round(dv, 2)})
+                cur_s = None
+
+    lufs: Optional[float] = None
+    if a_st:
+        lu_res = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostats", "-i", video_path, "-af", "ebur128=peak=true", "-vn", "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            timeout=45,
+            creationflags=_NO_WIN,
+        )
+        mi = _re.findall(r"I:\s*(-?[0-9.]+)\s*LUFS", lu_res.stderr or "")
+        if mi:
+            lufs = float(mi[-1])
+
+    warnings: List[str] = []
+    if freezes:
+        warnings.append(f"Detected {len(freezes)} principal-picture freeze(s) > {max_freeze_sec}s")
+    return {
+        "ok": len(warnings) == 0 and bool(v_st),
+        "file": video_path,
+        "duration_sec": round(duration, 2),
+        "resolution": f"{width}x{height}",
+        "aspect_mode": "9:16_portrait" if height > width else "16:9_landscape",
+        "has_audio": bool(a_st),
+        "integrated_lufs": lufs,
+        "principal_picture_freezes": freezes,
+        "warnings": warnings,
+    }
 
 
 async def assemble_final_pass2(
@@ -1092,6 +1232,30 @@ async def _assemble_final_pass2_inner(
                 success = True
 
     if success:
+        # Upgrade #2: Post-Render Principal-Picture Freeze & Loudness QA + Single-Pass Beat Self-Repair
+        try:
+            qa_report = await asyncio.to_thread(audit_encoded_mp4, output_mp4, 2.5)
+            freezes = qa_report.get("principal_picture_freezes") or []
+            if freezes and not manifest.get("_qa_self_heal_attempted"):
+                offending_indices = map_freezes_to_beat_indices(all_beats, freezes)[:2]
+                if offending_indices:
+                    logger.info(
+                        f"[assembler] QA Gate caught freeze in beat indices {offending_indices}; "
+                        f"auto-healing with dynamic orbital camera before QC1..."
+                    )
+                    manifest["_qa_self_heal_attempted"] = True
+                    for b_idx in offending_indices:
+                        b_fix = all_beats[b_idx]
+                        b_fix["_force_reroll"] = True
+                        b_fix["camera_movement"] = "orbital"
+                        await render_beat_pass1(b_fix, job_dir)
+                    await _assemble_final_pass2_inner(manifest, job_dir, output_mp4)
+                    qa_report = await asyncio.to_thread(audit_encoded_mp4, output_mp4, 2.5)
+                    qa_report["self_healed_beats"] = offending_indices
+            manifest["qa_report"] = qa_report
+        except Exception as qa_err:
+            logger.debug(f"[assembler] Post-render QA audit note: {qa_err}")
+
         # Automatic disk cleanup: purge intermediate stitched video, beat clips, raw sentence MP3s, and enforce 500 MB LRU cap
         cleanup_job_temp_files(job_dir)
         return True

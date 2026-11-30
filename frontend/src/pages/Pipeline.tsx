@@ -19,8 +19,9 @@ import {
   RefreshCw,
   ArrowRight
 } from 'lucide-react';
-import { useJobs, useDeleteJob, useClearAllJobs, useCacheStatus, useClearCache } from '../api/client';
+import { useJobs, useDeleteJob, useClearAllJobs, useCacheStatus, useClearCache, useRenderFullDocumentary } from '../api/client';
 import { Tabs, Badge, Button, ConfirmDialog, Progress, EmptyState } from '../components/ui';
+import { resolveStyleMeta } from '../lib/directorStyles';
 
 const STAGE_LANES = [
   {
@@ -88,6 +89,7 @@ export default function Pipeline() {
   const clearCacheMutation = useClearCache();
   const deleteJobMutation = useDeleteJob();
   const clearAllMutation = useClearAllJobs();
+  const renderFullMutation = useRenderFullDocumentary();
 
   const laneBuckets = useMemo(() => {
     const active = jobs.filter(
@@ -359,7 +361,9 @@ export default function Pipeline() {
                             const hasVideo = Boolean(resolveVideoUrl(job));
                             const progressVal = getJobProgress(job);
                             const thumbSrc = `/output/thumb_${job.id}_v1_16x9.jpg`;
-                            const genre = String(job.config?.genre || 'crime_doc');
+                            const vidMeta = job.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata;
+                            const styleInfo = resolveStyleMeta(vidMeta?.unified_style || job.config?.unified_style || job.config?.genre);
+                            const isSample = Boolean(vidMeta?.is_preview_sample || job.config?.preview_sample);
 
                             return (
                               <div
@@ -385,7 +389,7 @@ export default function Pipeline() {
                                     #{job.id} · {job.config?.format || '9:16'}
                                   </span>
                                   <span className="preserve-white absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 text-[10px] font-mono text-sky-200 uppercase">
-                                    {genre.replace('_', ' ')}
+                                    {isSample ? `20s · ${styleInfo.code}` : styleInfo.shortLabel}
                                   </span>
                                 </div>
 
@@ -511,7 +515,7 @@ export default function Pipeline() {
                               {job.niche}
                             </h3>
                             <p className="text-[11px] text-[var(--mu)] font-mono mt-0.5">
-                              {formatVoiceShort(job.config?.voice)} · {(job.config?.genre || 'crime_doc').replace('_', ' ')}
+                              {formatVoiceShort(job.config?.voice)} · {resolveStyleMeta(job.config?.unified_style || job.config?.genre).shortLabel}
                             </p>
                           </div>
 
@@ -627,7 +631,7 @@ export default function Pipeline() {
                             )}
                           </td>
                           <td className="p-3.5 text-[var(--mu)] font-mono whitespace-nowrap">
-                            {job.config?.format || '9:16'} · {(job.config?.genre || 'crime_doc').replace('_', ' ')}
+                            {job.config?.format || '9:16'} · {resolveStyleMeta(job.config?.unified_style || job.config?.genre).shortLabel}
                           </td>
                           <td className="p-3.5 whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
@@ -733,10 +737,24 @@ export default function Pipeline() {
                   <div className="flex items-center gap-2 flex-wrap mt-1.5 text-[11px] font-mono text-slate-300">
                     <span>{inspectedJob.config?.format || '9:16'}</span>
                     <span>·</span>
+                    <span>{resolveStyleMeta(inspectedJob.config?.unified_style || inspectedJob.config?.genre).shortLabel}</span>
+                    <span>·</span>
                     <span>{formatVoiceShort(inspectedJob.config?.voice)}</span>
                     <span>·</span>
                     <span>{inspectedJob.current_stage || inspectedJob.status}</span>
                   </div>
+                  {Boolean(inspectedJob.config?.preview_sample) && (
+                    <button
+                      type="button"
+                      disabled={renderFullMutation.isPending}
+                      onClick={() => renderFullMutation.mutate(inspectedJob.id)}
+                      className="mt-2 w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                    >
+                      {renderFullMutation.isPending
+                        ? 'Promoting to Full Render...'
+                        : `Approve 20s Sample -> Render Full (${inspectedJob.config?.full_target_duration || inspectedJob.config?.duration || '60s'})`}
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">

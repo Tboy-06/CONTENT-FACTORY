@@ -29,6 +29,7 @@ import shutil
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+import subprocess
 from backend.config import get_settings
 
 logger = logging.getLogger("engine.video_gen")
@@ -82,6 +83,72 @@ def _wrap_file_for_gradio(file_path: str) -> Any:
         return file_path
 
 
+def build_five_block_shot_prompt(
+    beat: Dict[str, Any],
+    style_id: str = "u1_documentary",
+    aspect_ratio: str = "9:16",
+    topic: str = "",
+) -> str:
+    """
+    Upgrade #4 (`model-engine-prompt-contract`):
+    Formats a self-contained 5-block standalone video generation prompt so every shot
+    sent to ZeroGPU `LTX-2.5` / `Wan 2.2` or copied to Google Flow carries full style continuity:
+      1. [STYLE ANCHOR]
+      2. [FIRST FRAME]
+      3. [TIMED ACTION]
+      4. [SFX & AMBIENCE]
+      5. [STRICTLY FORBIDDEN]
+    """
+    from backend.engine.skill_bridge import get_unified_style_meta
+
+    meta = get_unified_style_meta(style_id, topic=topic)
+    dur = round(max(1.5, float(beat.get("duration") or 4.0)), 1)
+    mid = round(dur * 0.5, 1)
+    cam = str(beat.get("camera_movement") or "slow_push_in").replace("_", " ")
+    raw_visual = (
+        str(beat.get("visual_prompt") or beat.get("prompt") or beat.get("headline") or topic or "Atmospheric documentary subject")
+        .strip()
+    )
+    framing = "9:16 vertical portrait safe-zone framing (primary subject in upper-middle 65%)" if aspect_ratio == "9:16" else "16:9 widescreen cinema framing with foreground-background depth"
+    sd = beat.get("sound_design") if isinstance(beat.get("sound_design"), dict) else {}
+    sfx_cue = sd.get("foley_sfx") or beat.get("sfx") or "subtle room tone"
+    amb_cue = sd.get("ambience") or "natural room ambience"
+
+    return (
+        f"[STYLE ANCHOR]: {meta['style_anchor']}; {framing}.\n"
+        f"[FIRST FRAME]: Crisp opening keyframe showing {raw_visual}, grounded lighting and clear silhouette separation.\n"
+        f"[TIMED ACTION]: [0.0s-{mid}s] Subject establishes physical motion in scene; [{mid}s-{dur}s] Camera executes {cam} revealing the focal detail.\n"
+        f"[SFX & AMBIENCE]: Causal Foley ({sfx_cue}) layered over {amb_cue}.\n"
+        f"[STRICTLY FORBIDDEN]: No garbled text overlays, no subtitles, no watermarks, no UI chrome, no deformed hands or morphing anatomy."
+    )
+
+
+def extract_last_frame_anchor(video_path: str, output_image_path: str) -> Optional[str]:
+    """
+    Upgrade #4 (Last-Frame Continuity Handoff):
+    Extracts the final crisp frame of Beat `N`'s rendered video clip so continuous Beat `N+1`
+    can use it as an Image-to-Video starting reference frame.
+    """
+    if not video_path or not os.path.exists(video_path):
+        return None
+    os.makedirs(os.path.dirname(os.path.abspath(output_image_path)), exist_ok=True)
+    cmd = [
+        "ffmpeg", "-y",
+        "-sseof", "-0.12",
+        "-i", video_path,
+        "-frames:v", "1",
+        "-q:v", "2",
+        output_image_path,
+    ]
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+        if res.returncode == 0 and os.path.exists(output_image_path) and os.path.getsize(output_image_path) > 500:
+            return output_image_path
+    except Exception as exc:
+        logger.debug(f"[video_gen] Last-frame extraction skipped: {exc}")
+    return None
+
+
 def build_google_flow_handoff(
     prompt: str,
     image_path: Optional[str] = None,
@@ -98,7 +165,7 @@ def build_google_flow_handoff(
         "flow_url": GOOGLE_FLOW_URL,
         "instructions": (
             "1. Open Google Flow (50 free credits/day). "
-            "2. Paste the copied cinematic prompt and attach the reference image. "
+            "2. Paste the copied 5-block standalone prompt and attach the reference image. "
             "3. Download the generated .mp4 clip and drop it into this beat's Upload Clip slot."
         ),
     }
@@ -281,7 +348,7 @@ def generate_ai_video_clip(
     - Tier 3: Returns `status="quota_exhausted"` + `flow_handoff` when ZeroGPU quota is full.
     """
     os.makedirs(AI_CLIPS_DIR, exist_ok=True)
-    clean_prompt = (prompt or "Cinematic 35mm documentary shot, volumetric lighting").strip()[:280]
+    clean_prompt = (prompt or "Cinematic 35mm documentary shot, volumetric lighting").strip()[:950]
     cfg = get_settings()
     handoff = build_google_flow_handoff(clean_prompt, image_path=image_path, duration=duration)
 

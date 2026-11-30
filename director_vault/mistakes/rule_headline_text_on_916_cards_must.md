@@ -1,32 +1,32 @@
 ---
 category: typography_overflow
-occurrences: 2
+occurrences: 4
 created_at: 2026-11-14T20:31:28.557788Z
-last_updated: 2026-11-14T20:37:31.294005Z
-context_topic: Glomar Explorer Salvage
+last_updated: 2026-11-26T22:10:48.028787Z
+context_topic: stickman
 ---
 # Mistake Rule: Headline text on 9:16 cards must not exceed 28 characters to avoid layout edge clipping.
 
 ## Category & Frequency
 - **Category:** `#typography_overflow`
-- **Occurrences Caught:** 2
-- **Last Encountered Topic:** [[topics/glomar_explorer_salvage|Glomar Explorer Salvage]]
+- **Occurrences Caught:** 4
+- **Last Encountered Topic:** [[topics/stickman|stickman]]
 
 ## Bad Pattern (Mistake Caught)
 ```json
 {
-  "beat_id": "beat_01",
-  "headline": "MASSIVE EXTREMELY LONG HEADLINE THAT CLIPS 9:16 LAYOUT ENTIRELY",
-  "length": 63
+  "beat_id": "beat_04",
+  "headline": "DEPOSITED RECORD // UNVERIFIED DATE",
+  "length": 35
 }
 ```
 
 ## Corrected State (Optimal Heuristic)
 ```json
 {
-  "beat_id": "beat_01",
-  "healed_headline": "MASSIVE EXTREMELY LONG",
-  "length": 22
+  "beat_id": "beat_04",
+  "healed_headline": "DEPOSITED RECORD //",
+  "length": 19
 }
 ```
 

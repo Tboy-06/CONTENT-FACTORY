@@ -5,7 +5,9 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT || process.env.FRONTEND_PORT || 3000);
+const HOST = process.env.FRONTEND_BIND_HOST || "0.0.0.0";
+const BACKEND_PORT = process.env.BACKEND_PORT || "8000";
 
 async function startServer() {
   const app = express();
@@ -25,9 +27,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`CONTENT-FACTORY Server running on http://0.0.0.0:${PORT}`);
-    console.log(`Vite is proxying /api requests to FastAPI backend on port 8000.`);
+  app.listen(PORT, HOST, () => {
+    console.log(`CONTENT-FACTORY Server running on http://${HOST}:${PORT}`);
+    console.log(`Vite is proxying /api requests to FastAPI backend on port ${BACKEND_PORT}.`);
   });
 }
 

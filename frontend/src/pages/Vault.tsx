@@ -16,7 +16,9 @@ import {
   ExternalLink,
   CheckCircle2,
   X,
-  FileText
+  FileText,
+  Copy,
+  Check
 } from 'lucide-react';
 import {
   useJobs,
@@ -35,6 +37,7 @@ import {
   Progress,
   ProgressRing
 } from '../components/ui';
+import { resolveStyleMeta } from '../lib/directorStyles';
 
 const STATUS_FILTERS = [
   { id: 'All', label: 'All Masters' },
@@ -67,6 +70,7 @@ export default function Vault() {
   const [ruleCategoryFilter, setRuleCategoryFilter] = useState('ALL');
   const [ruleSearch, setRuleSearch] = useState('');
   const [selectedVaultJobId, setSelectedVaultJobId] = useState<number | null>(null);
+  const [copiedVaultField, setCopiedVaultField] = useState<string | null>(null);
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
   const [jobPendingDelete, setJobPendingDelete] = useState<any | null>(null);
 
@@ -443,7 +447,7 @@ export default function Vault() {
                                   : job.current_stage || 'Ready'}
                               </Badge>
                               <span className="font-mono text-[10px] text-[var(--mu)] uppercase">
-                                {genre.replace('_', ' ')}
+                                {resolveStyleMeta(videoMeta.unified_style || genre).shortLabel}
                               </span>
                             </div>
                           </div>
@@ -549,6 +553,50 @@ export default function Vault() {
                               'Mastered at -14 LUFS with burned-in Montserrat-Black karaoke captions.'}
                           </p>
                         </div>
+
+                        {(() => {
+                          const sMeta = screenedJob.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata || {};
+                          const sKit = sMeta.publishing_kit;
+                          const freezes = Array.isArray(sMeta.qa_report?.principal_picture_freezes)
+                            ? sMeta.qa_report.principal_picture_freezes.length
+                            : 0;
+                          return (
+                            <div className="space-y-2 pt-1">
+                              <div className="flex items-center justify-between text-[10px] font-mono text-emerald-300 bg-white/8 border border-white/12 rounded-lg px-2.5 py-1.5">
+                                <span>{resolveStyleMeta(sMeta.unified_style || screenedJob.config?.genre).shortLabel}</span>
+                                <span>{freezes === 0 ? 'QA Passed · 0 Freezes' : `${freezes} Freeze Note`}</span>
+                              </div>
+                              {sKit && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(sKit.seo_description || '');
+                                      setCopiedVaultField('seo');
+                                      setTimeout(() => setCopiedVaultField(null), 2000);
+                                    }}
+                                    className="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    {copiedVaultField === 'seo' ? <Check size={11} /> : <Copy size={11} />}
+                                    <span>{copiedVaultField === 'seo' ? 'Copied SEO' : 'Copy Chapters'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(sKit.pinned_comment || '');
+                                      setCopiedVaultField('pin');
+                                      setTimeout(() => setCopiedVaultField(null), 2000);
+                                    }}
+                                    className="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+                                  >
+                                    {copiedVaultField === 'pin' ? <Check size={11} /> : <Copy size={11} />}
+                                    <span>{copiedVaultField === 'pin' ? 'Copied Pin' : 'Pinned Comment'}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         <div className="grid grid-cols-2 gap-2 pt-1">
                           <button
