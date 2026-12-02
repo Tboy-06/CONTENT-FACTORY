@@ -69,6 +69,7 @@ class ScoreNicheRequest(BaseModel):
 
 class RejectRequest(BaseModel):
     reason: str
+    auto_redo: bool = True
 
 class ApproveRequest(BaseModel):
     notes: Optional[str] = None
@@ -289,22 +290,60 @@ async def reject_job(job_id: int, req: RejectRequest):
     job = await repository.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-        
+
     approvals = await repository.get_pending_approvals()
     job_approvals = [a for a in approvals if a.job_id == job_id]
-    
+
     for a in job_approvals:
         await repository.resolve_approval(a.id, ApprovalDecision.REJECTED, "User", req.reason)
-        
-    # Revert to previous stage based on current stage logic
+
+    # Permanently learn from the user's rejection feedback so this mistake is never repeated
+    learned_memory = None
+    try:
+        from backend.engine.reflexion import learn_from_user_correction
+        learned_memory = learn_from_user_correction(
+            source="qc1_reject",
+            user_feedback=req.reason,
+            context_topic=job.niche or "Documentary",
+            before_state={"job_id": job_id, "stage": job.current_stage},
+            after_state={"action": "rejected_and_redone_with_rule"},
+        )
+    except Exception as learn_err:
+        logger.warning(f"[jobs] Could not log rejection lesson: {learn_err}")
+
     prev_stage = "SCRIPT"
     if job.current_stage == "QC2":
         prev_stage = "VIDEO"
-        
+
     await repository.update_job_status(job_id, JobStatus.RUNNING, prev_stage)
-    await repository.log_event("INFO", "User", f"Job {job_id} rejected, reverted to {prev_stage}. Reason: {req.reason}")
-    
-    return {"status": "success"}
+    await repository.log_event("INFO", "User", f"Job {job_id} rejected, learned rule & reverting to {prev_stage}. Reason: {req.reason}")
+
+    # Automatically re-generate the video with the newly learned preference applied
+    if req.auto_redo:
+        cfg_json = job.config_json or {}
+
+        async def _redo_bg():
+            from backend.tools.instant_pipeline import run_instant_pipeline
+            await run_instant_pipeline(
+                job_id=job_id,
+                topic=job.niche or "Documentary",
+                voice=cfg_json.get("voice", "en-US-AndrewMultilingualNeural"),
+                style_preset=cfg_json.get("style_preset", "Dark Documentary"),
+                aspect_ratio=cfg_json.get("format", "9:16"),
+                duration=cfg_json.get("duration", "45s"),
+                genre=cfg_json.get("unified_style") or cfg_json.get("genre") or "auto",
+                preview_sample=bool(cfg_json.get("preview_sample", False)),
+                engine_mode=cfg_json.get("engine_mode", "auto"),
+                resume_checkpoint=False,
+            )
+
+        asyncio.create_task(_redo_bg())
+
+    return {
+        "status": "success",
+        "auto_redo_started": req.auto_redo,
+        "learned_memory": learned_memory,
+    }
 
 @router.post('/{job_id}/upload-premium')
 async def upload_premium(job_id: int):
@@ -867,6 +906,17 @@ async def regenerate_audio(job_id: int, req: RegenerateAudioRequest):
     meta["voice"] = voice
     meta["video_url"] = video_url
     await repository.update_asset_metadata(video_asset.id, meta)
+
+    try:
+        from backend.engine.reflexion import learn_from_user_correction
+        learn_from_user_correction(
+            source="voice_override",
+            user_feedback=f"User switched narrator voice to {voice} for '{job.niche}'",
+            context_topic=job.niche or "Documentary",
+            after_state={"voice": voice},
+        )
+    except Exception:
+        pass
 
     return {"status": "success", "duration": total_audio_duration, "video_url": video_url, "scenes": scenes}
 

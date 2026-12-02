@@ -10,7 +10,8 @@ import {
   useLearnedRules,
   useCreateInstantJob,
   useSpend,
-  useOpenRouterCapabilities
+  useOpenRouterCapabilities,
+  useFailsafeStatus
 } from '../api/client';
 import { Button, ConfirmDialog, Progress, ProgressRing } from '../components/ui';
 import { matchesStyleFilter } from '../lib/directorStyles';
@@ -58,6 +59,7 @@ export default function Dashboard({ theme = 'light-glass', globalSearch = '' }: 
   const { data: learnedRulesData } = useLearnedRules();
   const { data: liveSpend } = useSpend();
   const { data: openRouterCaps } = useOpenRouterCapabilities();
+  const { data: failsafeStatus } = useFailsafeStatus();
   const clearCacheMutation = useClearCache();
   const deleteJobMutation = useDeleteJob();
   const createInstantMutation = useCreateInstantJob();
@@ -358,9 +360,20 @@ export default function Dashboard({ theme = 'light-glass', globalSearch = '' }: 
 
   return (
     <div className="animate-in fade-in flex flex-col gap-5 pb-4">
-      {/* 02 | SEGMENTED FILTER PILL BAR */}
+      {/* 02 | SEGMENTED FILTER PILL BAR + AC FAIL-SAFE SHIELD */}
       <search aria-label="Filter pipeline jobs" className="flex items-center justify-between flex-wrap gap-2.5">
         <div className="pill-row-balance items-center gap-2">
+          <span
+            title="AC-Direct Power-Outage Protection: SQLite WAL+FULL fsync, atomic .bak state mirrors, and automatic checkpoint job resume on reboot"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35"
+          >
+            <ShieldCheck size={13} />
+            <span>
+              {failsafeStatus?.sqlite_wal_full_sync !== false
+                ? `AC Power-Safe · ${learnedRules.length} Learned Rules`
+                : 'Fail-Safe Checking'}
+            </span>
+          </span>
           {FILTER_PILLS.map((pill) => {
             const isSelected = activeFilter === pill.id;
             return (

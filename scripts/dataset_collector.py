@@ -618,40 +618,43 @@ def load_harvest_state() -> Dict[str, Any]:
             }
         }
 
-    if os.path.exists(STATE_PATH):
-        try:
-            with open(STATE_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if "houses" in data:
-                    default_state["houses"] = data["houses"]
-                if "total_records" in data:
-                    default_state["total_records"] = data["total_records"]
-                    default_state["counts"]["total"] = data["total_records"]
-                if "target_total" in data:
-                    default_state["target_total"] = max(int(data["target_total"]), TOTAL_CAP)
-                if "milestone_step" in data:
-                    default_state["milestone_step"] = int(data["milestone_step"])
-                if "current_milestone_cap" in data:
-                    default_state["current_milestone_cap"] = int(data["current_milestone_cap"])
-                if "milestone_status" in data:
-                    default_state["milestone_status"] = data["milestone_status"]
-                if "last_harvested_item" in data:
-                    default_state["last_harvested_item"] = data["last_harvested_item"]
-                if "synced_reflexion_keys" in data:
-                    default_state["synced_reflexion_keys"] = data["synced_reflexion_keys"]
-                if "processed_ids" in data:
-                    for task in ("editing", "hooks", "storytelling", "visual_audio"):
-                        task_ids = data.get("processed_ids", {}).get(task, [])
-                        default_state["processed_ids"][task] = set(task_ids)
-                if "counts" in data:
-                    default_state["counts"].update(data["counts"])
-                if "query_indices" in data:
-                    default_state["query_indices"].update(data["query_indices"])
-                if "hf_offsets" in data:
-                    default_state["hf_offsets"].update(data["hf_offsets"])
-                return default_state
-        except Exception as e:
-            print(f"[WARN] Error loading state file ({e}).")
+    for candidate_state in (STATE_PATH, f"{STATE_PATH}.bak"):
+        if os.path.exists(candidate_state):
+            try:
+                with open(candidate_state, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if "houses" in data:
+                        default_state["houses"] = data["houses"]
+                    if "total_records" in data:
+                        default_state["total_records"] = data["total_records"]
+                        default_state["counts"]["total"] = data["total_records"]
+                    if "target_total" in data:
+                        default_state["target_total"] = max(int(data["target_total"]), TOTAL_CAP)
+                    if "milestone_step" in data:
+                        default_state["milestone_step"] = int(data["milestone_step"])
+                    if "current_milestone_cap" in data:
+                        default_state["current_milestone_cap"] = int(data["current_milestone_cap"])
+                    if "milestone_status" in data:
+                        default_state["milestone_status"] = data["milestone_status"]
+                    if "last_harvested_item" in data:
+                        default_state["last_harvested_item"] = data["last_harvested_item"]
+                    if "synced_reflexion_keys" in data:
+                        default_state["synced_reflexion_keys"] = data["synced_reflexion_keys"]
+                    if "processed_ids" in data:
+                        for task in ("editing", "hooks", "storytelling", "visual_audio"):
+                            task_ids = data.get("processed_ids", {}).get(task, [])
+                            default_state["processed_ids"][task] = set(task_ids)
+                    if "counts" in data:
+                        default_state["counts"].update(data["counts"])
+                    if "query_indices" in data:
+                        default_state["query_indices"].update(data["query_indices"])
+                    if "hf_offsets" in data:
+                        default_state["hf_offsets"].update(data["hf_offsets"])
+                    if candidate_state.endswith(".bak"):
+                        print(f"[FAILSAFE] Self-healed {STATE_PATH} from {candidate_state} after power interruption!")
+                    return default_state
+            except Exception as e:
+                print(f"[WARN] Error loading {candidate_state} ({e}); trying fallback...")
 
     return default_state
 
@@ -687,8 +690,25 @@ def save_harvest_state(state: Dict[str, Any]):
         "last_updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }
     try:
-        with open(STATE_PATH, "w", encoding="utf-8") as f:
+        import shutil
+        os.makedirs(os.path.dirname(os.path.abspath(STATE_PATH)), exist_ok=True)
+        bak_path = f"{STATE_PATH}.bak"
+        tmp_path = f"{STATE_PATH}.tmp.{os.getpid()}"
+        if os.path.exists(STATE_PATH) and os.path.getsize(STATE_PATH) > 10:
+            try:
+                shutil.copy2(STATE_PATH, bak_path)
+            except Exception:
+                pass
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(save_data, f, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, STATE_PATH)
+        if not os.path.exists(bak_path):
+            shutil.copy2(STATE_PATH, bak_path)
     except Exception as e:
         print(f"[WARN] Failed writing harvest state: {e}")
 
@@ -734,9 +754,14 @@ def record_to_house_quota(
     record["sub_room"] = sub_room
     record["genre"] = genre
 
-    # Append to dataset.jsonl (0 MB temp bloat)
+    # Append to dataset.jsonl with hardware fsync (power-cut safe, 0 MB temp bloat)
     with open(DATASET_PATH, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
 
     # Update counts
     s_data["count"] = s_data.get("count", 0) + 1

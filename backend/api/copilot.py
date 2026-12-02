@@ -534,8 +534,29 @@ async def rollback_job_manifest(
     restored_manifest = snap_data.get("manifest") or snap_data
 
     manifest_path = os.path.join(job_dir, "manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(restored_manifest, f, indent=2)
+    from backend.engine.failsafe import atomic_write_json
+    from backend.engine.reflexion import learn_from_user_correction
+
+    prev_manifest = None
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as pf:
+                prev_manifest = json.load(pf)
+        except Exception:
+            pass
+
+    atomic_write_json(manifest_path, restored_manifest)
+
+    try:
+        learn_from_user_correction(
+            source="timeline_undo",
+            user_feedback=f"User reverted previous edit back to snapshot v{target_ver}; preserve cleaner prior timeline pacing.",
+            context_topic=str(restored_manifest.get("topic") or f"Job #{job_id}"),
+            before_state={"reverted_beats_count": len((prev_manifest or {}).get("beats", []))},
+            after_state={"restored_version": target_ver},
+        )
+    except Exception:
+        pass
 
     video_url = f"/output/instant_{job_id}.mp4?t={int(time.time())}"
     if re_render:
@@ -1362,13 +1383,38 @@ If the user is simply chatting or asking for advice, set "actions": []. Output s
             updated_video_url = res.get("video_url")
             message = f"Timeline successfully re-cut with {target_g.upper()} editing physics and color grading."
 
+    # Self-Learning Memory Hook: persist user corrections, redo instructions, and preferences automatically
+    learned_memory = None
+    try:
+        from backend.engine.reflexion import learn_from_user_correction, should_learn_from_prompt
+        has_timeline_edits = any(
+            isinstance(ea, dict) and ea.get("status") != "error"
+            for ea in executed_actions
+        )
+        if should_learn_from_prompt(req.prompt, has_executed_edits=has_timeline_edits):
+            topic_ctx = "Documentary"
+            if current_job_id and job_manifest_context:
+                m_t = re.search(r'Topic:\s*"([^"]+)"', job_manifest_context)
+                if m_t:
+                    topic_ctx = m_t.group(1)
+            learned_memory = learn_from_user_correction(
+                source="copilot_chat",
+                user_feedback=req.prompt,
+                context_topic=topic_ctx,
+                before_state={"job_id": current_job_id},
+                after_state={"actions": actions},
+            )
+    except Exception as learn_err:
+        logger.debug(f"[copilot] Self-learning hook note: {learn_err}")
+
     return {
         "status": "success",
         "message": message,
         "actions": actions,
         "executed_actions": executed_actions,
         "video_url": updated_video_url,
-        "job_id": target_job_id
+        "job_id": target_job_id,
+        "learned_memory": learned_memory,
     }
 
 
@@ -1383,28 +1429,42 @@ class LogMistakeRequest(BaseModel):
 @router.get("/learned-rules")
 async def get_learned_rules_endpoint(topic: Optional[str] = None, limit: int = 25):
     """
-    Returns active learned editorial rules and mistake patterns from director_vault/mistakes/
+    Returns active learned editorial rules, mistake patterns, and structured user preferences
     powered by Reflexion Reinforcement Learning.
     """
+    from backend.engine.reflexion import load_user_preferences
     rules = get_learned_mistakes(query_topic=topic or "", limit=limit)
+    prefs = load_user_preferences()
     return {
         "status": "success",
         "total_rules": len(rules),
-        "rules": rules
+        "rules": rules,
+        "preferences": prefs,
     }
 
 
 @router.post("/log-mistake")
 async def log_mistake_endpoint(req: LogMistakeRequest):
-    """Logs an editorial mistake into director_vault/mistakes/ and dataset.jsonl."""
-    res = log_editorial_mistake(
-        category=req.category,
+    """Teaches a permanent rule into director_vault/mistakes/, user_preferences.json, and dataset.jsonl."""
+    from backend.engine.reflexion import learn_from_user_correction
+    learned = learn_from_user_correction(
+        source=req.category or "manual_rule",
+        user_feedback=req.lesson_rule,
         context_topic=req.context_topic,
-        bad_state=req.bad_state,
-        fixed_state=req.fixed_state,
-        lesson_rule=req.lesson_rule
+        before_state=req.bad_state,
+        after_state=req.fixed_state,
     )
-    return {"status": "success", "mistake": res}
+    return {"status": "success", "mistake": learned}
+
+
+@router.delete("/learned-rules/{rule_file}")
+async def delete_learned_rule_endpoint(rule_file: str):
+    """Removes a learned rule from director_vault/mistakes/."""
+    from backend.engine.reflexion import delete_learned_mistake
+    removed = delete_learned_mistake(rule_file)
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"Rule '{rule_file}' not found")
+    return {"status": "success", "deleted": rule_file}
 
 
 class RecutGenreRequest(BaseModel):

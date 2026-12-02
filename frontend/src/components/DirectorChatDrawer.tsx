@@ -226,10 +226,14 @@ export default function DirectorChatDrawer({
         history: historyPayload
       });
 
+      const learnedNote = res.learned_memory?.learned
+        ? `\n\n---\n**Saved to Self-Learning Memory:** \`${res.learned_memory.lesson || text}\``
+        : '';
+
       const directorMsg: Message = {
         id: String(Date.now() + 1),
         role: 'director',
-        content: res.message || 'Operation executed.',
+        content: (res.message || 'Operation executed.') + learnedNote,
         actions: res.actions,
         executedActions: res.executed_actions,
         videoUrl: res.video_url,

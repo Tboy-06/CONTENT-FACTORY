@@ -38,7 +38,8 @@ import {
   useManifestHistory,
   useRollbackManifest,
   useJobPublishingKit,
-  useRenderFullDocumentary
+  useRenderFullDocumentary,
+  useRejectAndRedoJob
 } from '../api/client';
 import { Button, Badge, Card, Tabs } from '../components/ui';
 import { resolveStyleMeta, formatClientFiveBlockPrompt } from '../lib/directorStyles';
@@ -78,6 +79,10 @@ export default function QC1() {
   const { data: thumbnailData, isLoading: isThumbLoading } = useJobThumbnails(id);
   const { data: pubKitResp } = useJobPublishingKit(id);
   const renderFullMutation = useRenderFullDocumentary();
+  const rejectRedoMutation = useRejectAndRedoJob();
+  const [showRedoDrawer, setShowRedoDrawer] = useState(false);
+  const [redoFeedback, setRedoFeedback] = useState('');
+  const [redoSuccessMsg, setRedoSuccessMsg] = useState<string | null>(null);
   const regenerateThumbsMutation = useRegenerateThumbnails();
   const generateBeatVideoMutation = useGenerateBeatVideo();
   const { data: manifestHistoryData } = useManifestHistory(id);
@@ -417,6 +422,16 @@ export default function QC1() {
             </a>
           )}
 
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setShowRedoDrawer((prev) => !prev)}
+            title="Tell the studio what to fix — saves permanently to memory and re-renders"
+          >
+            <RotateCcw size={14} />
+            <span>Learn &amp; Redo</span>
+          </Button>
+
           <Button type="button" variant="secondary" onClick={() => setIsStudioOpen(true)}>
             <ExternalLink size={14} />
             <span>Studio Inspector</span>
@@ -427,6 +442,53 @@ export default function QC1() {
           </Button>
         </div>
       </div>
+
+      {showRedoDrawer && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const txt = redoFeedback.trim();
+            if (!txt || !id || rejectRedoMutation.isPending) return;
+            rejectRedoMutation.mutate(
+              { jobId: id, reason: txt, auto_redo: true },
+              {
+                onSuccess: () => {
+                  setRedoSuccessMsg(`Learned rule ("${txt}") saved permanently to memory! Re-rendering Job #${id} now...`);
+                  setRedoFeedback('');
+                  setShowRedoDrawer(false);
+                },
+              }
+            );
+          }}
+          className="glass-panel p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 border border-amber-500/40"
+        >
+          <div className="flex-1 space-y-1">
+            <div className="text-xs font-bold text-[var(--tx)]">
+              Teach Self-Learning Memory &amp; Redo Video
+            </div>
+            <input
+              type="text"
+              value={redoFeedback}
+              onChange={(e) => setRedoFeedback(e.target.value)}
+              placeholder="Explain what to fix & remember forever (e.g. 'Keep headlines max 3 words, faster cuts under 2.2s, use teal_split grade')..."
+              className="w-full px-3 py-2 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] text-xs text-[var(--tx)] placeholder:text-[var(--mu)] outline-none"
+            />
+          </div>
+          <Button type="submit" disabled={!redoFeedback.trim() || rejectRedoMutation.isPending}>
+            <RotateCw size={13} className={rejectRedoMutation.isPending ? 'animate-spin' : ''} />
+            <span>{rejectRedoMutation.isPending ? 'Saving & Redoing...' : 'Save Rule & Redo'}</span>
+          </Button>
+        </form>
+      )}
+
+      {redoSuccessMsg && (
+        <div className="glass-panel px-4 py-2.5 border border-emerald-500/40 text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-2">
+          <span>{redoSuccessMsg}</span>
+          <button type="button" onClick={() => setRedoSuccessMsg(null)} className="text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Upgrade #3: 20-Second Sample Preview Promotion Banner */}
       {isPreviewSample && (

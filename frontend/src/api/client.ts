@@ -104,6 +104,14 @@ export interface DirectorChatResponse {
   executed_actions: any[];
   video_url?: string;
   job_id?: number;
+  learned_memory?: {
+    learned: boolean;
+    source?: string;
+    rule_file?: string;
+    lesson?: string;
+    occurrences?: number;
+    active_preferences?: Record<string, any>;
+  } | null;
 }
 
 export function useAnalyzeVideo() {
@@ -145,6 +153,9 @@ export function useDirectorChat() {
     onSuccess: (data) => {
       if (data.executed_actions && data.executed_actions.length > 0) {
         queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      }
+      if (data.learned_memory?.learned) {
+        queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
       }
     }
   });
@@ -476,6 +487,15 @@ export interface LearnedRulesResponse {
   status: string;
   total_rules: number;
   rules: LearnedRule[];
+  preferences?: {
+    max_headline_words?: number | null;
+    max_beat_duration?: number | null;
+    preferred_grade?: string | null;
+    preferred_voice?: string | null;
+    banned_templates?: string[];
+    custom_directives?: string[];
+    updated_at?: string | null;
+  };
 }
 
 export function useLearnedRules(topic?: string) {
@@ -764,6 +784,83 @@ export function useRenderFullDocumentary() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+}
+
+export interface FailsafeStatus {
+  status: string;
+  ac_direct_mode: boolean;
+  sqlite_wal_full_sync: boolean;
+  atomic_json_backups: boolean;
+  stage_checkpoint_resume?: boolean;
+  harvest_state_backup_ready?: boolean;
+  render_lock_active?: boolean;
+  last_boot_check?: string | null;
+  repaired_files?: string[];
+  resumed_jobs?: number[];
+}
+
+export function useFailsafeStatus() {
+  return useQuery({
+    queryKey: ['failsafe-status'],
+    queryFn: async (): Promise<FailsafeStatus> => {
+      return await api.get('/api/system/failsafe');
+    },
+    refetchInterval: 20000,
+  });
+}
+
+export function useTeachDirectorRule() {
+  return useMutation({
+    mutationFn: async ({
+      lesson_rule,
+      context_topic = 'Global Studio Preference',
+      category = 'user_preference',
+    }: {
+      lesson_rule: string;
+      context_topic?: string;
+      category?: string;
+    }) => {
+      return await api.post('/api/copilot/log-mistake', {
+        lesson_rule,
+        context_topic,
+        category,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export function useDeleteLearnedRule() {
+  return useMutation({
+    mutationFn: async (ruleFile: string) => {
+      return await api.delete(`/api/copilot/learned-rules/${encodeURIComponent(ruleFile)}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export function useRejectAndRedoJob() {
+  return useMutation({
+    mutationFn: async ({
+      jobId,
+      reason,
+      auto_redo = true,
+    }: {
+      jobId: string | number;
+      reason: string;
+      auto_redo?: boolean;
+    }) => {
+      return await api.post(`/api/jobs/${jobId}/reject`, { reason, auto_redo });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
     },
   });
 }

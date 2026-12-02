@@ -1,0 +1,11 @@
+{
+  "max_headline_words": null,
+  "max_beat_duration": null,
+  "preferred_grade": null,
+  "preferred_voice": null,
+  "banned_templates": [],
+  "custom_directives": [
+    "User reverted previous edit back to snapshot v1; preserve cleaner prior timeline pacing."
+  ],
+  "updated_at": "2026-12-02T17:27:08.811279Z"
+}

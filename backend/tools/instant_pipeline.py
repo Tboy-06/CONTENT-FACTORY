@@ -314,6 +314,7 @@ async def run_instant_pipeline(
     genre: str = "auto",
     preview_sample: bool = False,
     engine_mode: str = "auto",
+    resume_checkpoint: bool = False,
 ) -> Dict[str, Any]:
     """
     Unified Documentary Engine Pipeline:
@@ -343,44 +344,65 @@ async def run_instant_pipeline(
 
     set_active_render_lock(job_id, stage="SCRIPT")
     try:
-        # -------------------------------------------------------------
-        # STEP 1: DOCUMENTARY SCRIPT & BEAT PLANNING
-        # -------------------------------------------------------------
-        await repository.create_stage(job_id, "SCRIPT")
-        await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
-        manifest = await generate_documentary_plan(
-            topic=topic,
-            job_id=job_id,
-            aspect_ratio=aspect_ratio,
-            duration_target=duration_target,
-            genre=genre,
-            engine_mode=engine_mode,
-        )
-        unified_style = normalize_unified_style(genre, topic=topic, resolve_auto=True)
-        manifest["unified_style"] = manifest.get("unified_style") or unified_style
-        manifest["full_target_duration"] = duration
-        if preview_sample:
-            manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
-        save_manifest(manifest, job_dir)
-        # Explicitly unload Spark-X2.5-4B (~3.2 GB) after script planning so audio & FFmpeg never collide in RAM
-        unload_local_brain()
+        from backend.engine.failsafe import is_valid_media_file, safe_load_json
 
         # -------------------------------------------------------------
-        # STEP 2: AUDIO SYNTHESIS & KARAOKE SUBTITLES
+        # STEP 1: DOCUMENTARY SCRIPT & BEAT PLANNING (WITH POWER-CUT CHECKPOINT RESUME)
+        # -------------------------------------------------------------
+        manifest_file = os.path.join(job_dir, "manifest.json")
+        cached_manifest = safe_load_json(manifest_file, default=None) if resume_checkpoint else None
+
+        if cached_manifest and isinstance(cached_manifest, dict) and cached_manifest.get("sentences"):
+            logger.info(f"[Instant Pipeline] Fail-Safe Resume: Reusing saved SCRIPT manifest checkpoint for Job #{job_id}")
+            manifest = cached_manifest
+            unified_style = manifest.get("unified_style") or normalize_unified_style(genre, topic=topic, resolve_auto=True)
+        else:
+            await repository.create_stage(job_id, "SCRIPT")
+            await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
+            manifest = await generate_documentary_plan(
+                topic=topic,
+                job_id=job_id,
+                aspect_ratio=aspect_ratio,
+                duration_target=duration_target,
+                genre=genre,
+                engine_mode=engine_mode,
+            )
+            unified_style = normalize_unified_style(genre, topic=topic, resolve_auto=True)
+            manifest["unified_style"] = manifest.get("unified_style") or unified_style
+            manifest["full_target_duration"] = duration
+            if preview_sample:
+                manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
+            save_manifest(manifest, job_dir)
+            unload_local_brain()
+
+        # -------------------------------------------------------------
+        # STEP 2: AUDIO SYNTHESIS & KARAOKE SUBTITLES (WITH POWER-CUT CHECKPOINT RESUME)
         # -------------------------------------------------------------
         set_active_render_lock(job_id, stage="AUDIO")
-        await repository.create_stage(job_id, "AUDIO")
-        await repository.update_job_status(job_id, JobStatus.RUNNING, "AUDIO")
-        manifest = await synthesize_documentary_audio_and_subs(manifest, job_dir, voice=voice)
+        existing_voice = manifest.get("voice_master_path") or os.path.join(job_dir, "voice_master.mp3")
+        existing_ass = manifest.get("captions_ass_path") or os.path.join(job_dir, "captions.ass")
 
-        voice_path = manifest.get("voice_master_path", f"{job_dir}/voice_master.mp3")
-        total_audio_duration = float(manifest.get("actual_duration") or 45.0)
-
-        await repository.add_asset(job_id, "AUDIO", voice_path, {
-            "voice": voice,
-            "duration": total_audio_duration,
-            "captions_ass": manifest.get("captions_ass_path")
-        })
+        if (
+            resume_checkpoint
+            and is_valid_media_file(existing_voice, min_bytes=4096)
+            and os.path.exists(existing_ass)
+            and os.path.getsize(existing_ass) > 64
+        ):
+            logger.info(f"[Instant Pipeline] Fail-Safe Resume: Reusing verified AUDIO & ASS checkpoint for Job #{job_id}")
+            voice_path = existing_voice
+            total_audio_duration = float(manifest.get("actual_duration") or duration_target)
+        else:
+            await repository.create_stage(job_id, "AUDIO")
+            await repository.update_job_status(job_id, JobStatus.RUNNING, "AUDIO")
+            manifest = await synthesize_documentary_audio_and_subs(manifest, job_dir, voice=voice)
+            save_manifest(manifest, job_dir)
+            voice_path = manifest.get("voice_master_path", f"{job_dir}/voice_master.mp3")
+            total_audio_duration = float(manifest.get("actual_duration") or 45.0)
+            await repository.add_asset(job_id, "AUDIO", voice_path, {
+                "voice": voice,
+                "duration": total_audio_duration,
+                "captions_ass": manifest.get("captions_ass_path"),
+            })
 
         # -------------------------------------------------------------
         # STEP 3: RENDER 16 RAPID VISUAL BEATS (PASS 1)

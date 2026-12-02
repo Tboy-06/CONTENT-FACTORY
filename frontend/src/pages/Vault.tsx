@@ -26,7 +26,9 @@ import {
   useClearAllJobs,
   useHouseQuotas,
   useContinueHarvesterMilestone,
-  useLearnedRules
+  useLearnedRules,
+  useTeachDirectorRule,
+  useDeleteLearnedRule
 } from '../api/client';
 import {
   Button,
@@ -62,6 +64,9 @@ export default function Vault() {
   const deleteJobMutation = useDeleteJob();
   const clearAllMutation = useClearAllJobs();
   const continueMilestoneMutation = useContinueHarvesterMilestone();
+  const teachRuleMutation = useTeachDirectorRule();
+  const deleteRuleMutation = useDeleteLearnedRule();
+  const [newRuleInput, setNewRuleInput] = useState('');
 
   const [activeTab, setActiveTab] = useState('Master Media Archive');
   const [search, setSearch] = useState('');
@@ -688,15 +693,59 @@ export default function Vault() {
                     <Brain size={16} className="text-emerald-600 dark:text-emerald-400" />
                     <div>
                       <h2 className="text-sm font-bold text-[var(--tx)]">
-                        Self-Healing Reflexion Guardrails
+                        Self-Healing Reflexion &amp; User Memory
                       </h2>
                       <p className="text-[11px] text-[var(--mu)]">
-                        Mistakes caught in QC1 or Auto-Critic are permanently injected into future planner prompts
+                        Corrections from Copilot chat, QC1 redos, or manual rules below are permanently enforced on future videos
                       </p>
                     </div>
                   </div>
                   <Badge variant="success">{filteredRules.length} Rules</Badge>
                 </div>
+
+                {/* Teach Permanent Rule Input */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = newRuleInput.trim();
+                    if (!trimmed || teachRuleMutation.isPending) return;
+                    teachRuleMutation.mutate(
+                      { lesson_rule: trimmed },
+                      { onSuccess: () => setNewRuleInput('') }
+                    );
+                  }}
+                  className="flex items-center gap-2 p-2 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)]"
+                >
+                  <input
+                    type="text"
+                    value={newRuleInput}
+                    onChange={(e) => setNewRuleInput(e.target.value)}
+                    placeholder="Teach permanent rule (e.g. 'Keep headlines max 3 words and prefer teal_split grade')..."
+                    className="flex-1 bg-transparent text-xs outline-none text-[var(--tx)] placeholder:text-[var(--mu)] px-2"
+                  />
+                  <Button type="submit" disabled={!newRuleInput.trim() || teachRuleMutation.isPending}>
+                    <Plus size={13} />
+                    <span>Teach Memory</span>
+                  </Button>
+                </form>
+
+                {/* Active Structured Preferences Summary */}
+                {learnedRulesData?.preferences && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                    {learnedRulesData.preferences.max_headline_words && (
+                      <Badge variant="info">Max Headline: {learnedRulesData.preferences.max_headline_words}w</Badge>
+                    )}
+                    {learnedRulesData.preferences.max_beat_duration && (
+                      <Badge variant="info">Max Cut: {learnedRulesData.preferences.max_beat_duration}s</Badge>
+                    )}
+                    {learnedRulesData.preferences.preferred_grade && (
+                      <Badge variant="success">Grade: {learnedRulesData.preferences.preferred_grade}</Badge>
+                    )}
+                    {learnedRulesData.preferences.preferred_voice && (
+                      <Badge variant="neutral">Voice: {learnedRulesData.preferences.preferred_voice}</Badge>
+                    )}
+                  </div>
+                )}
 
                 {filteredRules.length === 0 ? (
                   <div className="p-8 text-center text-xs text-[var(--mu)]">
@@ -713,9 +762,21 @@ export default function Vault() {
                             </span>
                             <Badge variant="info">#{rule.category}</Badge>
                           </div>
-                          <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
-                            Prevented {rule.occurrences}x
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                              Applied {rule.occurrences}x
+                            </span>
+                            {rule.file && (
+                              <button
+                                type="button"
+                                onClick={() => deleteRuleMutation.mutate(rule.file)}
+                                title="Forget / delete this learned rule"
+                                className="p-1 rounded-lg text-[var(--mu)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <p className="text-xs text-[var(--tx)] font-medium leading-relaxed">

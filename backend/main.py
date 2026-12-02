@@ -38,6 +38,17 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting CONTENT-FACTORY backend...")
 
+    # AC Power-Outage Fail-Safe Boot Check & Interrupted Job Auto-Resume
+    try:
+        from backend.engine.failsafe import run_startup_failsafe_recovery
+        fs_report = await run_startup_failsafe_recovery()
+        logger.info(
+            f"[FailSafe] AC-Direct protection active (resumed_jobs={fs_report.get('resumed_jobs')}, "
+            f"repaired_files={len(fs_report.get('repaired_files', []))})"
+        )
+    except Exception as fs_err:
+        logger.warning(f"[FailSafe] Startup recovery warning: {fs_err}")
+
     # Initialize scheduler
     await init_scheduler()
 
@@ -88,6 +99,12 @@ app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 
 app.add_api_route("/api/system/cache", get_cache_status, methods=["GET"], tags=["system"])
 app.add_api_route("/api/system/cache/clear", clear_cache, methods=["POST"], tags=["system"])
+
+
+@app.get("/api/system/failsafe", tags=["system"])
+async def get_system_failsafe_status() -> JSONResponse:
+    from backend.engine.failsafe import get_failsafe_status
+    return JSONResponse(get_failsafe_status())
 
 import shutil
 

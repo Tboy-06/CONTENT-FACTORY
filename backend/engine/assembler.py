@@ -124,37 +124,29 @@ def resolve_local_media_path(url_or_path: Optional[str]) -> Optional[str]:
 
 
 def set_active_render_lock(job_id: int | str, stage: str = "FFMPEG") -> None:
-    """Signals the background dataset harvester to auto-pause while a video render job is active."""
-    try:
-        os.makedirs(os.path.dirname(ACTIVE_RENDER_LOCK_FILE), exist_ok=True)
-        with open(ACTIVE_RENDER_LOCK_FILE, "w", encoding="utf-8") as f:
-            json.dump({"job_id": str(job_id), "stage": stage, "timestamp": os.path.getmtime(os.path.dirname(ACTIVE_RENDER_LOCK_FILE))}, f)
-    except Exception:
-        pass
+    """Signals the background dataset harvester to auto-pause while a video render job is active (PID-stamped)."""
+    from backend.engine.failsafe import write_render_lock
+    write_render_lock(ACTIVE_RENDER_LOCK_FILE, job_id=job_id, stage=stage)
 
 
 def clear_active_render_lock() -> None:
-    """Clears the active render lock so the background dataset harvester can resume."""
-    try:
-        if os.path.exists(ACTIVE_RENDER_LOCK_FILE):
-            os.remove(ACTIVE_RENDER_LOCK_FILE)
-    except Exception:
-        pass
+    """Clears the active render lock (and its .bak) so the background dataset harvester can resume."""
+    for p in (ACTIVE_RENDER_LOCK_FILE, f"{ACTIVE_RENDER_LOCK_FILE}.bak"):
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except Exception:
+            pass
 
 
 def is_render_job_active(max_stale_seconds: float = 900.0) -> bool:
-    """Returns True if a video render is currently active (lock file present and younger than 15 minutes)."""
+    """Returns True if a video render is currently active; auto-clears dead-PID locks after power loss."""
+    from backend.engine.failsafe import cleanup_stale_render_lock
     if not os.path.exists(ACTIVE_RENDER_LOCK_FILE):
         return False
-    try:
-        import time
-        age = time.time() - os.path.getmtime(ACTIVE_RENDER_LOCK_FILE)
-        if age > max_stale_seconds:
-            os.remove(ACTIVE_RENDER_LOCK_FILE)
-            return False
-        return True
-    except Exception:
+    if cleanup_stale_render_lock(ACTIVE_RENDER_LOCK_FILE, max_stale_seconds=max_stale_seconds):
         return False
+    return os.path.exists(ACTIVE_RENDER_LOCK_FILE)
 
 
 def get_optimal_h264_encoder_args() -> List[str]:

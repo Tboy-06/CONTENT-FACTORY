@@ -871,10 +871,10 @@ generate_documentary_plan = plan_documentary
 
 
 def save_manifest(manifest: Dict[str, Any], job_dir: str) -> str:
-    """Saves the manifest.json inside the job directory."""
+    """Atomically saves manifest.json (with .bak power-cut protection) inside the job directory."""
+    from backend.engine.failsafe import atomic_write_json
     os.makedirs(job_dir, exist_ok=True)
     manifest_path = os.path.join(job_dir, "manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    logger.info(f"[Planner] Manifest saved successfully: {manifest_path}")
+    atomic_write_json(manifest_path, manifest)
+    logger.info(f"[Planner] Manifest saved atomically: {manifest_path}")
     return manifest_path
