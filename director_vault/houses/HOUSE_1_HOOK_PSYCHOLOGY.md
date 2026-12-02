@@ -3,7 +3,7 @@ title: House 1 - Hook Psychology
 house: HOUSE_1_HOOK_PSYCHOLOGY
 type: moc_house
 target_quota: 20000
-current_quota: 2544
+current_quota: 2591
 tags: [house-1, hooks, retention, second-brain]
 ---
 
@@ -16,11 +16,11 @@ House 1 specializes in the first 3 seconds of video execution. Viewers make a su
 ## 📊 Sub-Room Quota Allocation (4,000 records each)
 | Sub-Room | Focus | Quota | Status |
 |---|---|---|---|
-| `curiosity_gap` | Incomplete information gap forcing viewer closure | `641 / 4,000` | OPEN |
-| `negative_bias` | Loss aversion and existential warning openings | `476 / 4,000` | OPEN |
-| `counter_intuitive` | Challenging common sense with shocking facts | `499 / 4,000` | OPEN |
-| `visual_shock` | Bold visual anomaly shown before any speech | `456 / 4,000` | OPEN |
-| `title_thumbnail_ab` | High-CTR headline packaging and curiosity pairings | `472 / 4,000` | OPEN |
+| `curiosity_gap` | Incomplete information gap forcing viewer closure | `647 / 4,000` | OPEN |
+| `negative_bias` | Loss aversion and existential warning openings | `490 / 4,000` | OPEN |
+| `counter_intuitive` | Challenging common sense with shocking facts | `509 / 4,000` | OPEN |
+| `visual_shock` | Bold visual anomaly shown before any speech | `466 / 4,000` | OPEN |
+| `title_thumbnail_ab` | High-CTR headline packaging and curiosity pairings | `479 / 4,000` | OPEN |
 
 ## 📜 Curated Directing Rules
 - **Rule 1.1:** Never start with "In this video..." or greeting the audience.

@@ -420,12 +420,17 @@ async def generate_job_thumbnails(
     output_dir: str = "output"
 ) -> Dict[str, Any]:
     """
-    Generates 3 High-CTR Thumbnail Variants in 16:9 and 9:16:
-    - Variant 1: Curiosity Shock (Yellow/White bold stroke, red badge)
-    - Variant 2: Forensic Classified (Dossier, redacted bars, yellow highlighter)
-    - Variant 3: Cinematic Neon Object (Cutout with glowing cyan rim)
-    Plus 3 A/B Title variations derived from the Fact Dossier.
+    Generates 3 High-CTR Thumbnail Variants in 16:9 and 9:16 off the main asyncio event loop.
     """
+    return await asyncio.to_thread(_generate_job_thumbnails_sync, job_id, manifest, job_dir, output_dir)
+
+
+def _generate_job_thumbnails_sync(
+    job_id: int,
+    manifest: Optional[Dict[str, Any]] = None,
+    job_dir: Optional[str] = None,
+    output_dir: str = "output"
+) -> Dict[str, Any]:
     os.makedirs(output_dir, exist_ok=True)
     m = manifest or {}
     topic = m.get("topic") or f"Job {job_id}"

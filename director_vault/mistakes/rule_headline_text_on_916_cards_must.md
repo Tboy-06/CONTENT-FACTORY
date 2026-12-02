@@ -1,16 +1,16 @@
 ---
 category: typography_overflow
-occurrences: 4
+occurrences: 6
 created_at: 2026-11-14T20:31:28.557788Z
-last_updated: 2026-11-26T22:10:48.028787Z
-context_topic: stickman
+last_updated: 2026-12-01T05:55:24.463976Z
+context_topic: racing
 ---
 # Mistake Rule: Headline text on 9:16 cards must not exceed 28 characters to avoid layout edge clipping.
 
 ## Category & Frequency
 - **Category:** `#typography_overflow`
-- **Occurrences Caught:** 4
-- **Last Encountered Topic:** [[topics/stickman|stickman]]
+- **Occurrences Caught:** 6
+- **Last Encountered Topic:** [[topics/racing|racing]]
 
 ## Bad Pattern (Mistake Caught)
 ```json

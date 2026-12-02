@@ -278,63 +278,74 @@ _last_dataset_mtime: float = -1.0
 
 
 def get_vault_corpus() -> BM25Corpus:
-    """Builds or returns cached BM25 index over director_vault and dataset.jsonl (reloads only when mtime changes)."""
+    """Builds or returns cached BM25 index over director_vault and recent dataset.jsonl slice (< 50ms)."""
     global _cached_corpus, _last_build_time, _last_dataset_mtime
     import time
     now = time.time()
     current_ds_mtime = os.path.getmtime(DATASET_FILE) if os.path.exists(DATASET_FILE) else -1.0
-    if _cached_corpus is not None:
-        if (now - _last_build_time) < 60.0:
-            return _cached_corpus
-        if current_ds_mtime == _last_dataset_mtime and (now - _last_build_time) < 600.0:
-            return _cached_corpus
+    if _cached_corpus is not None and (now - _last_build_time) < 600.0:
+        return _cached_corpus
 
     corpus = BM25Corpus()
 
-    # 1. Ingest Markdown notes from curated director_vault/ and harvested cache directory
+    # 1. Ingest curated Markdown notes from director_vault/ and O(1) scandir sample of harvested cache
+    import itertools
     for root_vault in (VAULT_DIR, HARVEST_VAULT_CACHE_DIR):
         if not os.path.exists(root_vault):
             continue
+        is_cache = (root_vault == HARVEST_VAULT_CACHE_DIR)
         for sub in ["houses", "hooks", "techniques", "styles", "sfx", "mistakes"]:
             sub_dir = os.path.join(root_vault, sub)
             if not os.path.exists(sub_dir):
                 continue
-            for f in os.listdir(sub_dir):
-                if f.endswith(".md"):
-                    fp = os.path.join(sub_dir, f)
-                    try:
-                        with open(fp, "r", encoding="utf-8", errors="ignore") as n_f:
-                            content = n_f.read()
-
-                        m_title = re.search(r"^#\s*(.+)$", content, re.MULTILINE)
-                        title = m_title.group(1).strip() if m_title else f.replace(".md", "").replace("_", " ")
-
-                        # Extract frontmatter genre / house if present
-                        m_genre = re.search(r"genre:\s*([a-zA-Z0-9_-]+)", content, re.IGNORECASE)
-                        doc_genre = m_genre.group(1).lower() if m_genre else detect_genre(content[:300])
-
-                        m_house = re.search(r"house:\s*([a-zA-Z0-9_-]+)", content, re.IGNORECASE)
-                        doc_house = m_house.group(1).upper() if m_house else None
-
-                        corpus.add_doc(
-                            doc_id=f"{sub}/{f}",
-                            category=sub,
-                            title=title,
-                            text=content,
-                            metadata={
-                                "file": f,
-                                "source": "vault",
-                                "genre": doc_genre,
-                                "house": doc_house
-                            }
+            try:
+                with os.scandir(sub_dir) as it:
+                    md_files = [
+                        entry.path for entry in itertools.islice(
+                            (e for e in it if e.name.endswith(".md")),
+                            25 if is_cache else 200
                         )
-                    except Exception:
-                        pass
+                    ]
+            except Exception:
+                md_files = []
+            for fp in md_files:
+                f = os.path.basename(fp)
+                try:
+                    with open(fp, "r", encoding="utf-8", errors="ignore") as n_f:
+                        content = n_f.read(8192)
 
-    # 2. Ingest structured records from configured dataset.jsonl
+                    m_title = re.search(r"^#\s*(.+)$", content, re.MULTILINE)
+                    title = m_title.group(1).strip() if m_title else f.replace(".md", "").replace("_", " ")
+
+                    m_genre = re.search(r"genre:\s*([a-zA-Z0-9_-]+)", content, re.IGNORECASE)
+                    doc_genre = m_genre.group(1).lower() if m_genre else detect_genre(content[:300])
+
+                    m_house = re.search(r"house:\s*([a-zA-Z0-9_-]+)", content, re.IGNORECASE)
+                    doc_house = m_house.group(1).upper() if m_house else None
+
+                    corpus.add_doc(
+                        doc_id=f"{sub}/{f}",
+                        category=sub,
+                        title=title,
+                        text=content,
+                        metadata={
+                            "file": f,
+                            "source": "vault",
+                            "genre": doc_genre,
+                            "house": doc_house
+                        }
+                    )
+                except Exception:
+                    pass
+
+    # 2. Ingest bounded recent tail (~512 KB / ~350 records) from dataset.jsonl so 20MB-180MB files never stall
     if os.path.exists(DATASET_FILE):
         try:
+            fsize = os.path.getsize(DATASET_FILE)
             with open(DATASET_FILE, "r", encoding="utf-8", errors="ignore") as d_f:
+                if fsize > 524288:
+                    d_f.seek(fsize - 524288)
+                    d_f.readline()  # discard partial first line after seek
                 for line_idx, line in enumerate(d_f):
                     line_s = line.strip()
                     if not line_s:
@@ -343,7 +354,7 @@ def get_vault_corpus() -> BM25Corpus:
                         rec = json.loads(line_s)
                         resp_str = str(rec.get("output") or rec.get("response") or "")
                         prompt_str = str(rec.get("instruction") or rec.get("input") or rec.get("prompt") or "")
-                        
+
                         rec_house = rec.get("house")
                         rec_genre = rec.get("genre") or "auto"
                         rec_sub = rec.get("sub_room")

@@ -545,8 +545,9 @@ async def plan_documentary(
             f"4. Any 'evidence_board' beat MUST list the Key Entities above in 'nodes'.\n"
         )
 
-    # 2. Retrieve connected 5-House directing principles from Obsidian Second Brain & Harvester Dataset via BM25
-    vault_context = query_director_vault(topic, genre=resolved_genre, house="ALL")
+    # 2. Retrieve connected 5-House directing principles from Obsidian Second Brain & Harvester Dataset via BM25 (off event loop)
+    import asyncio
+    vault_context = await asyncio.to_thread(query_director_vault, topic, resolved_genre, "ALL")
 
     # -------------------------------------------------------------
     # CASE A: LONG-FORM DOCUMENTARY (>60s) - 4 SEQUENTIAL ACTS

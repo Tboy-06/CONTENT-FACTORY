@@ -115,20 +115,27 @@ def fetch_wikimedia_commons_image(
     return False
 
 
+_POLLINATIONS_402_COOLDOWN_UNTIL: float = 0.0
+
+
 def fetch_pollinations_flux(
     prompt: str,
     output_path: str,
     width: int = 1080,
     height: int = 1920,
     seed: Optional[int] = None,
-    timeout: float = 18.0
+    timeout: float = 12.0
 ) -> bool:
     """
     Tier 1: Fetches 1080x1920 photorealistic plate from Pollinations Flux API.
-    Zero API keys required. Completely free.
+    Zero API keys required. Completely free (omits paid enhance=true flag).
     """
+    global _POLLINATIONS_402_COOLDOWN_UNTIL
+    import time
+    if time.time() < _POLLINATIONS_402_COOLDOWN_UNTIL:
+        return False
+
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    # Inject authentic photojournalism directives so plates look like real documentary footage, not CGI/AI art
     clean_base = prompt.strip()[:190]
     if "photojournalism" not in clean_base.lower() and "archival" not in clean_base.lower():
         clean_prompt = f"{clean_base}, authentic 35mm documentary photojournalism, natural optical lighting, realistic film texture, no CGI, no watermark"
@@ -137,11 +144,11 @@ def fetch_pollinations_flux(
     encoded_prompt = urllib.parse.quote(clean_prompt)
     computed_seed = seed if seed is not None else (abs(hash(clean_base)) % 900000 + 10000)
     seed_param = f"&seed={computed_seed}"
-    url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true&enhance=true{seed_param}"
+    url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={width}&height={height}&model=flux&nologo=true{seed_param}"
 
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -152,6 +159,9 @@ def fetch_pollinations_flux(
                 logger.info(f"[visual_cortex] Fetched Pollinations Flux plate -> {output_path} ({len(data)} bytes)")
                 return True
     except Exception as e:
+        err_s = str(e)
+        if "402" in err_s or "429" in err_s:
+            _POLLINATIONS_402_COOLDOWN_UNTIL = time.time() + 180.0
         logger.warning(f"[visual_cortex] Pollinations Flux fetch failed ({e}) for prompt: {prompt[:60]}")
     return False
 
@@ -197,9 +207,10 @@ def fetch_pexels_broll(
     clean_query = urllib.parse.quote(effective_query)
     search_url = f"https://api.pexels.com/videos/search?query={clean_query}&per_page=6&orientation={orientation}"
 
+    browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     req = urllib.request.Request(
         search_url,
-        headers={"Authorization": key, "User-Agent": "ContentFactory/2.0"}
+        headers={"Authorization": key, "User-Agent": browser_ua, "Accept": "application/json"}
     )
 
     try:
@@ -227,7 +238,8 @@ def fetch_pexels_broll(
                 return False
 
             raw_temp = output_path + ".raw.mp4"
-            with urllib.request.urlopen(target_file_url, timeout=timeout) as v_resp, open(raw_temp, "wb") as f:
+            dl_req = urllib.request.Request(target_file_url, headers={"User-Agent": browser_ua})
+            with urllib.request.urlopen(dl_req, timeout=timeout) as v_resp, open(raw_temp, "wb") as f:
                 f.write(v_resp.read())
 
             target_w, target_h = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)

@@ -255,7 +255,7 @@ async def call_ollama(
     model: str = DEFAULT_OLLAMA_MODEL,
     format_json: bool = True,
     num_predict: int = 2048,
-    timeout: float = 60.0
+    timeout: float = 95.0
 ) -> Optional[str]:
     """Queries local brain instance (llama-server /v1/chat/completions or Ollama /api/chat)."""
     if not is_ollama_ready():
@@ -683,6 +683,7 @@ async def ask_brain(
     - "cloud": Forces cloud waterfall (Kimi K3 -> Gemini AI Studio -> OpenRouter :free -> Pollinations Free).
     - "auto": Online Cloud priority (Gemini AI Studio -> OpenRouter :free -> Pollinations Free) with automatic Ollama offline fallback.
     """
+    effective_deadline = 120.0 if engine_mode == "offline_spark" else MAX_BRAIN_DEADLINE_SECS
     return await asyncio.wait_for(
         _ask_brain_inner(
             prompt=prompt,
@@ -691,7 +692,7 @@ async def ask_brain(
             num_predict=num_predict,
             engine_mode=engine_mode,
         ),
-        timeout=MAX_BRAIN_DEADLINE_SECS,
+        timeout=effective_deadline,
     )
 
 
@@ -780,11 +781,11 @@ async def _ask_brain_inner(
                         seen_models.add(m)
                         models_to_try.append(m)
 
-                for model_name in models_to_try:
+                for model_name in models_to_try[:2]:
                     try:
                         res = await asyncio.wait_for(
                             client.aio.models.generate_content(model=model_name, contents=full_prompt),
-                            timeout=14.0
+                            timeout=8.0
                         )
                         if res and res.text:
                             logger.info(f"[Brain] Cloud inference succeeded via {model_name} (0 MB local RAM used)")
@@ -792,12 +793,11 @@ async def _ask_brain_inner(
                             return cleaned
                     except Exception as model_err:
                         err_str = str(model_err)
-                        if "429" in err_str or "quota" in err_str.lower() or "404" in err_str or "timeout" in err_str.lower():
-                            logger.warning(f"[Brain] Model {model_name} quota/availability/timeout: {err_str[:120]}. Trying next fallback model...")
-                            continue
-                        else:
-                            logger.warning(f"[Brain] Model {model_name} error: {err_str[:120]}")
-                            continue
+                        if "429" in err_str or "quota" in err_str.lower():
+                            logger.warning(f"[Brain] Gemini quota reached ({model_name}); cascading immediately to OpenRouter :free / Local Brain.")
+                            break
+                        logger.warning(f"[Brain] Model {model_name} unavailable/timeout: {err_str[:100]}")
+                        continue
         except Exception as e:
             logger.warning(f"[Brain] Gemini cloud generation error: {e}")
 

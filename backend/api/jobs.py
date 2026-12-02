@@ -1016,6 +1016,20 @@ async def get_job_thumbnails(job_id: int):
     if "thumbnails" in meta and meta["thumbnails"]:
         return meta["thumbnails"]
 
+    # Return cached disk thumbnails immediately if already generated while job is still RUNNING
+    p_v1 = os.path.join("output", f"thumb_{job_id}_v1_16x9.jpg")
+    if os.path.exists(p_v1):
+        return {
+            "status": "success",
+            "job_id": job_id,
+            "variants": [
+                {"id": 1, "name": "Curiosity Shock", "thumb_16x9": f"/output/thumb_{job_id}_v1_16x9.jpg", "thumb_9x16": f"/output/thumb_{job_id}_v1_9x16.jpg", "badge": "THEY HID THIS!"},
+                {"id": 2, "name": "Forensic Classified", "thumb_16x9": f"/output/thumb_{job_id}_v2_16x9.jpg", "thumb_9x16": f"/output/thumb_{job_id}_v2_9x16.jpg", "badge": "TOP SECRET"},
+                {"id": 3, "name": "Cinematic Neon Object", "thumb_16x9": f"/output/thumb_{job_id}_v3_16x9.jpg", "thumb_9x16": f"/output/thumb_{job_id}_v3_9x16.jpg", "badge": (job.niche or "EXPOSED").upper()[:20]},
+            ],
+            "ab_titles": [job.niche or f"Job #{job_id}"],
+        }
+
     from backend.engine.thumbnail_engine import generate_job_thumbnails
     from backend.engine.assembler import get_job_scratch_dir
     job_dir = get_job_scratch_dir(job_id)
