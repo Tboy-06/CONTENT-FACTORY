@@ -1,41 +1,27 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  Zap,
   ListPlus,
   Loader2,
-  Film,
-  CheckCircle2,
   ArrowRight,
-  Trash2,
   AlertCircle,
   Upload,
-  Image as ImageIcon,
   X,
   Clapperboard,
-  Cpu,
-  Download,
-  Mic,
   Monitor,
   Smartphone,
   Copy,
   Check,
-  Palette,
-  Layers,
-  Clock,
-  Volume2
+  Play,
+  Square
 } from 'lucide-react';
-import { Button, Badge, ConfirmDialog } from '../components/ui';
+import { Button, Badge, Meta } from '../components/ui';
 import {
   useCreateInstantJob,
   useBrainstormHooks,
-  useJobs,
-  useDeleteJob,
-  useClearAllJobs,
   useUploadAnchor,
-  useSpend,
   useVideoGenStatus,
-  useAntigravitySkills,
+  useVoicePreview,
   api
 } from '../api/client';
 import {
@@ -49,7 +35,7 @@ import DirectorChatDrawer from '../components/DirectorChatDrawer';
 const stylePresets = [
   {
     id: 'Dark Documentary',
-    label: 'Dark Documentary',
+    label: 'Dark documentary',
     desc: 'Anamorphic shadows, cold cobalt contrast, 35mm grain',
     swatch: 'from-slate-950 via-blue-950 to-slate-900 border-sky-400/40',
     monitorBg:
@@ -65,15 +51,15 @@ const stylePresets = [
   },
   {
     id: 'Cyberpunk Neo-Noir',
-    label: 'Teal Split Noir',
-    desc: 'Rain-slicked cyan rim lighting, deep obsidian blacks',
+    label: 'Teal split noir',
+    desc: 'Cyan rim lighting, deep obsidian blacks',
     swatch: 'from-slate-950 via-teal-900 to-cyan-950 border-teal-400/45',
     monitorBg:
       'radial-gradient(115% 90% at 85% 15%, rgba(20,184,166,0.35) 0%, transparent 58%), linear-gradient(160deg, #04131a 0%, #0d3b46 55%, #051017 100%)'
   },
   {
     id: 'Minimalist Studio',
-    label: 'Clean Editorial',
+    label: 'Clean editorial',
     desc: 'Neutral studio key light, crisp daylight contrast',
     swatch: 'from-slate-700 via-slate-600 to-slate-800 border-slate-300/50',
     monitorBg:
@@ -85,70 +71,88 @@ const voices = [
   {
     id: 'en-US-AndrewMultilingualNeural',
     shortLabel: 'Andrew Multilingual',
-    badge: 'Trailer Male',
-    desc: 'Warm broadcast narrator (-14 LUFS)'
+    badge: 'Trailer male',
+    desc: 'Warm broadcast narrator'
   },
   {
     id: 'en-US-AvaMultilingualNeural',
     shortLabel: 'Ava Multilingual',
-    badge: 'Doc Female',
-    desc: 'Expressive investigative storyteller'
+    badge: 'Doc female',
+    desc: 'Investigative storyteller'
   },
   {
     id: 'en-US-BrianMultilingualNeural',
     shortLabel: 'Brian Multilingual',
-    badge: 'Editorial Male',
-    desc: 'Crisp high-tempo explainer delivery'
+    badge: 'Editorial male',
+    desc: 'High-tempo explainer delivery'
   },
   {
     id: 'am_michael',
     shortLabel: 'Kokoro-82M Michael',
-    badge: '100% Offline CPU',
-    desc: 'Local int8 ONNX weights (0 network needed)'
+    badge: 'Offline CPU',
+    desc: 'Local int8 ONNX weights'
   }
 ];
 
 const durations = [
-  { id: '45s', label: '45s', sub: 'Fast Short' },
-  { id: '60s', label: '60s', sub: 'Full Short' },
-  { id: '3m', label: '3m', sub: 'Essay' },
-  { id: '5m', label: '5m', sub: 'Deep Dive' }
+  { id: '45s', label: '45s', sub: 'Fast short', seconds: 45 },
+  { id: '60s', label: '60s', sub: 'Full short', seconds: 60 },
+  { id: '3m', label: '3m', sub: 'Essay', seconds: 180 },
+  { id: '5m', label: '5m', sub: 'Deep dive', seconds: 300 }
 ];
 
+const durationTimecodes: Record<string, string> = {
+  '45s': '00:00:45:00',
+  '60s': '00:01:00:00',
+  '3m': '00:03:00:00',
+  '5m': '00:05:00:00'
+};
+
 const engineModes = [
-  { id: 'auto', label: 'Auto $0 Hybrid', desc: 'Synced SKILL.md + Free Cloud/Local' },
-  { id: 'antigravity_agent', label: 'Antigravity Mode 3', desc: 'SDK / Live Skill Playbook Lock' },
-  { id: 'openrouter_free', label: 'OpenRouter :free', desc: 'Strictly $0.00 Verified Catalog' },
-  { id: 'offline_spark', label: 'Offline Spark CPU', desc: '100% Private Local GGUF' }
+  { id: 'auto', label: 'Auto (free)', desc: 'Synced playbooks with free cloud and local fallback' },
+  { id: 'antigravity_agent', label: 'Director skills', desc: 'Skill playbook routing' },
+  { id: 'openrouter_free', label: 'OpenRouter :free', desc: 'Free-tier model catalog only' },
+  { id: 'offline_spark', label: 'Local Spark CPU', desc: 'Local GGUF weights on CPU' }
 ];
 
 const STYLE_CATEGORIES = [
-  'All Styles',
-  'Documentary & Cinema',
-  'Explainer & 2D',
-  'Stylized & Tech'
+  { id: 'All Styles', label: 'All styles' },
+  { id: 'Documentary & Cinema', label: 'Documentary & cinema' },
+  { id: 'Explainer & 2D', label: 'Explainer & 2D' },
+  { id: 'Stylized & Tech', label: 'Stylized & tech' }
 ] as const;
 
 const quickStarters = [
   'CIA Project Azorian',
-  'The 1971 D.B. Cooper Hijacking',
-  'How Undersea Fiber Cables Work (2D Metaphor)',
-  'Why Planes Avoid Tibet'
+  'The 1971 D.B. Cooper hijacking',
+  'How undersea fiber cables work (2D metaphor)',
+  'Why planes avoid Tibet'
 ];
 
 const pipelineSteps = [
-  { id: 1, name: 'Skill Plan & Dossier', stage: 'SCRIPT' },
-  { id: 2, name: 'Semantic Karaoke ASS', stage: 'AUDIO' },
-  { id: 3, name: 'Visual & U1-U8 Plates', stage: 'PLATES' },
-  { id: 4, name: 'Pass 2 + Freeze QA Gate', stage: 'FFMPEG' }
+  { id: 1, name: 'Script & dossier', stage: 'SCRIPT' },
+  { id: 2, name: 'Voiceover & captions', stage: 'AUDIO' },
+  { id: 3, name: 'Scene plates', stage: 'PLATES' },
+  { id: 4, name: 'Master encode & QC', stage: 'FFMPEG' }
 ];
+
+function estimateBeatsCount(durationId: string, cpmStr: string, previewSample: boolean): number {
+  const durObj = durations.find((d) => d.id === durationId) || durations[0];
+  const effectiveSec = previewSample ? Math.min(20, durObj.seconds) : durObj.seconds;
+  const nums = (cpmStr.match(/\d+/g) || []).map(Number);
+  const avgCpm = nums.length >= 2 ? (nums[0] + nums[1]) / 2 : nums[0] || 24;
+  return Math.max(6, Math.round((effectiveSec / 60) * avgCpm));
+}
 
 export default function Create() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const topicInputRef = useRef<HTMLInputElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [topic, setTopic] = useState(() => searchParams.get('topic') || '');
+  const [scriptMode, setScriptMode] = useState<'ai' | 'custom'>('ai');
+  const [customScript, setCustomScript] = useState('');
   const [topicError, setTopicError] = useState<string | null>(null);
   const [topicTouched, setTopicTouched] = useState(false);
   const [styleCategoryFilter, setStyleCategoryFilter] = useState<string>('All Styles');
@@ -170,8 +174,16 @@ export default function Create() {
     }
   }, [searchParams]);
 
+  useEffect(() => {
+    return () => {
+      previewAudioRef.current?.pause();
+    };
+  }, []);
+
   const [stylePreset, setStylePreset] = useState('Dark Documentary');
   const [voice, setVoice] = useState('en-US-AndrewMultilingualNeural');
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const [loadingVoiceId, setLoadingVoiceId] = useState<string | null>(null);
   const [aspectRatio, setAspectRatio] = useState('9:16');
   const [duration, setDuration] = useState('45s');
   const [previewSample, setPreviewSample] = useState(false);
@@ -183,24 +195,21 @@ export default function Create() {
   const [suggestedHooks, setSuggestedHooks] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isDirectorChatOpen, setIsDirectorChatOpen] = useState(false);
-  const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
   const [flowCopied, setFlowCopied] = useState(false);
 
-  const { data: recentJobs = [] } = useJobs();
-  const { data: liveSpend } = useSpend();
   const { data: videoGenStatus } = useVideoGenStatus();
-  const { data: agySkills } = useAntigravitySkills();
   const instantMutation = useCreateInstantJob();
   const brainstormMutation = useBrainstormHooks();
-  const deleteJobMutation = useDeleteJob();
-  const clearAllMutation = useClearAllJobs();
   const uploadAnchorMutation = useUploadAnchor();
+  const voicePreviewMutation = useVoicePreview();
 
   const selectedStyleMeta = resolveStyleMeta(genre);
   const selectedStyleObj = stylePresets.find((s) => s.id === stylePreset) || stylePresets[0];
   const selectedVoiceObj = voices.find((v) => v.id === voice) || voices[0];
-  const spentAmount = typeof liveSpend === 'number' ? liveSpend : 0;
-  const syncedSkillCount = agySkills?.synced_skills_count ?? 4;
+  const estBeats = estimateBeatsCount(duration, selectedStyleMeta.cpm, previewSample);
+
+  const customWords = customScript.trim() ? customScript.trim().split(/\s+/).length : 0;
+  const customEstSeconds = Math.max(5, Math.round((customWords / 155) * 60));
 
   const visibleUnifiedStyles = UNIFIED_STYLES.filter((s) => {
     if (styleCategoryFilter === 'All Styles') return true;
@@ -212,6 +221,34 @@ export default function Create() {
     const meta = resolveStyleMeta(nextId);
     if (meta.id !== 'auto') {
       setStylePreset(meta.defaultPreset);
+    }
+  };
+
+  const handleToggleVoicePreview = async (e: MouseEvent, voiceId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (playingVoiceId === voiceId) {
+      previewAudioRef.current?.pause();
+      setPlayingVoiceId(null);
+      return;
+    }
+
+    previewAudioRef.current?.pause();
+    setLoadingVoiceId(voiceId);
+    try {
+      const res = await voicePreviewMutation.mutateAsync(voiceId);
+      const audio = new Audio(res.audio_url);
+      previewAudioRef.current = audio;
+      audio.onended = () => setPlayingVoiceId(null);
+      audio.onerror = () => setPlayingVoiceId(null);
+      await audio.play();
+      setPlayingVoiceId(voiceId);
+    } catch (err) {
+      console.warn('Voice preview unavailable:', err);
+      setPlayingVoiceId(null);
+    } finally {
+      setLoadingVoiceId(null);
     }
   };
 
@@ -230,11 +267,17 @@ export default function Create() {
     const finalTopic = (targetTopic ?? topic).trim();
     if (!finalTopic) {
       setTopicTouched(true);
-      setTopicError('Enter a video topic, historical event, or explainer hook before launching.');
+      setTopicError('Enter a video topic or title before rendering.');
       topicInputRef.current?.focus();
       return;
     }
+    if (scriptMode === 'custom' && !customScript.trim()) {
+      setTopicError('Paste at least one spoken narration line, or switch back to AI script.');
+      return;
+    }
 
+    previewAudioRef.current?.pause();
+    setPlayingVoiceId(null);
     setTopicError(null);
     setIsGenerating(true);
     setErrorMsg(null);
@@ -257,7 +300,8 @@ export default function Create() {
         duration,
         genre,
         preview_sample: previewSample,
-        engine_mode: engineMode
+        engine_mode: engineMode,
+        custom_script: scriptMode === 'custom' ? customScript.trim() : undefined
       });
 
       const jobId = res.id;
@@ -297,9 +341,10 @@ export default function Create() {
               clearInterval(interval);
               setIsGenerating(false);
               setErrorMsg(
-                currentJob.current_stage
-                  ? `Pipeline failed at stage: ${currentJob.current_stage}`
-                  : 'Generation encountered an error. Please try again.'
+                currentJob.config?.last_error ||
+                  (currentJob.current_stage
+                    ? `Pipeline failed at stage: ${currentJob.current_stage}`
+                    : 'Generation encountered an error. Check Pipeline to retry from checkpoint.')
               );
             }
           }
@@ -310,7 +355,7 @@ export default function Create() {
         if (Date.now() - startTime > 360000) {
           clearInterval(interval);
           setIsGenerating(false);
-          setErrorMsg('Generation timed out. Check Pipeline tab for background progress.');
+          setErrorMsg('Render continues in background. Open Pipeline to follow progress.');
         }
       }, 1000);
     } catch (e: any) {
@@ -321,45 +366,33 @@ export default function Create() {
   };
 
   return (
-    <div className="animate-in fade-in min-h-full flex flex-col pb-10 space-y-5">
-      {/* Studio Command Header */}
+    <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--tx)]">Production Deck</h1>
-            <Badge variant="success">$0 Strictly Free</Badge>
-            <Badge variant="info">Antigravity Mode 3 ({syncedSkillCount} Skills Synced)</Badge>
-            <Badge variant="neutral">U1-U8 Universal Director</Badge>
-          </div>
-          <p className="text-xs text-[var(--mu)] mt-0.5">
-            Synced to `universal-video-director`: semantic single-line captions, 3-layer sound + 0.4s climax audio cut, top-72% freeze QA &amp; 5-part launch kit.
+          <h1 className="text-base font-medium text-[var(--tx)]">Create</h1>
+          <p className="text-[13px] text-[var(--mu)] mt-0.5">
+            Configure topic, narration, visual style, and framing
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => navigate('/copilot')}
-            className="text-xs"
-          >
-            <span>Niche Scorer</span>
+          <Button type="button" variant="secondary" onClick={() => navigate('/copilot')}>
+            <span>Score a niche</span>
           </Button>
           <Button
             type="button"
+            variant="secondary"
             onClick={() => setIsDirectorChatOpen(true)}
-            className="flex items-center gap-1.5 text-xs font-semibold !py-2 !px-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 shadow-sm rounded-xl transition-all"
-            title="Open Director Command Studio to clone styles or analyze videos"
+            title="Open director drawer to analyze reference videos or slice shorts"
           >
-            <Clapperboard size={14} className="text-slate-950" />
-            <span>Director Studio</span>
+            <Clapperboard size={14} className="text-[var(--mu)]" />
+            <span>Director</span>
           </Button>
         </div>
       </div>
 
-      {/* Main 2-Column Asymmetric Studio Production Deck */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (8/12): Interactive Creative Controls */}
+        {/* Left column (8/12): creative controls */}
         <form
           id="studio-create-form"
           action="/api/jobs/instant"
@@ -371,21 +404,47 @@ export default function Create() {
           }}
           className="xl:col-span-8 flex flex-col gap-5 min-w-0"
         >
-          {/* PANEL A: Subject Brief & Viral Hook Lab */}
+          {/* Topic & script mode */}
           <div className="glass-panel p-5 space-y-3.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <label
                 htmlFor="studio-topic-input"
-                className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-2"
+                className="text-[14px] font-medium text-[var(--tx)] flex items-center gap-1.5"
               >
-                <span>Video Topic, Script Brief or Investigation Hook</span>
-                <span className="text-red-500" aria-hidden="true">
+                <span>{scriptMode === 'custom' ? 'Project title' : 'Topic or brief'}</span>
+                <span className="text-[var(--er)]" aria-hidden="true">
                   *
                 </span>
               </label>
-              <span id="topic-helper-msg" className="text-[11px] text-[var(--mu)]">
-                Documentaries, 2D/stickman explainers, cinema stories, or tech breakdowns
-              </span>
+
+              <div
+                role="group"
+                aria-label="Script source"
+                className="inline-flex items-center p-0.5 rounded-md bg-[var(--gl2)] border border-[var(--ln)] text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setScriptMode('ai')}
+                  className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
+                    scriptMode === 'ai'
+                      ? 'bg-[var(--ac)] text-white font-medium'
+                      : 'text-[var(--mu)] hover:text-[var(--tx)]'
+                  }`}
+                >
+                  AI script
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScriptMode('custom')}
+                  className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
+                    scriptMode === 'custom'
+                      ? 'bg-[var(--ac)] text-white font-medium'
+                      : 'text-[var(--mu)] hover:text-[var(--tx)]'
+                  }`}
+                >
+                  Write / paste script
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2.5">
@@ -397,8 +456,7 @@ export default function Create() {
                 required
                 enterKeyHint="go"
                 aria-invalid={Boolean(topicError)}
-                aria-describedby={topicError ? 'topic-error-msg' : 'topic-helper-msg'}
-                placeholder='e.g. "CIA Project Azorian" or "How submarine fiber cables carry 99% of the internet"'
+                placeholder='e.g. "CIA Project Azorian" or "How submarine fiber cables carry the internet"'
                 value={topic}
                 onChange={(e) => {
                   setTopic(e.target.value);
@@ -411,81 +469,110 @@ export default function Create() {
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && scriptMode === 'ai') {
                     e.preventDefault();
-                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                    if (e.nativeEvent.isComposing || (e.nativeEvent as any).keyCode === 229) return;
                     handleGenerate();
                   }
                 }}
                 disabled={isGenerating}
-                className={`glass-input flex-1 px-4 py-3 text-sm font-medium ${
-                  topicError ? '!border-red-500 ring-2 ring-red-500/20' : ''
+                className={`glass-input flex-1 px-3.5 py-2 text-sm ${
+                  topicError ? '!border-[var(--er)]' : ''
                 }`}
               />
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={handleBrainstorm}
-                disabled={brainstormMutation.isPending || isGenerating}
-                className="whitespace-nowrap !py-3 !px-4 text-xs font-semibold shrink-0"
-              >
-                {brainstormMutation.isPending ? (
-                  <Loader2 size={14} className="animate-spin text-blue-500" />
-                ) : (
-                  <ListPlus size={14} className="text-blue-600 dark:text-blue-400" />
-                )}
-                <span>Generate 3 Hooks</span>
-              </Button>
+              {scriptMode === 'ai' && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleBrainstorm}
+                  disabled={brainstormMutation.isPending || isGenerating}
+                  className="shrink-0"
+                >
+                  {brainstormMutation.isPending ? (
+                    <Loader2 size={14} className="animate-spin text-[var(--mu)]" />
+                  ) : (
+                    <ListPlus size={14} className="text-[var(--mu)]" />
+                  )}
+                  <span>Draft 3 hooks</span>
+                </Button>
+              )}
             </div>
+
+            {scriptMode === 'custom' && (
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-xs text-[var(--mu)]">
+                  <label htmlFor="studio-custom-script">
+                    Spoken narration (one sentence or beat per line)
+                  </label>
+                  <span className="timecode">
+                    {customWords > 0
+                      ? `${customWords} words (~${customEstSeconds}s)`
+                      : '0 words'}
+                  </span>
+                </div>
+                <textarea
+                  id="studio-custom-script"
+                  rows={5}
+                  value={customScript}
+                  disabled={isGenerating}
+                  onChange={(e) => {
+                    setCustomScript(e.target.value);
+                    if (topicError) setTopicError(null);
+                  }}
+                  placeholder={
+                    'In 1974, a secret ship sailed into the North Pacific.\nOn paper, Howard Hughes was mining manganese nodules on the ocean floor.\nBelow the hull sat a giant claw built to lift a sunken Soviet submarine.'
+                  }
+                  className="glass-input w-full p-3 text-[13px] leading-relaxed resize-y"
+                />
+              </div>
+            )}
 
             {topicError && (
               <div
                 id="topic-error-msg"
                 role="alert"
-                className="text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-1.5"
+                className="text-xs font-medium text-[var(--er)] flex items-center gap-1.5"
               >
                 <AlertCircle size={13} className="shrink-0" />
                 <span>{topicError}</span>
               </div>
             )}
 
-            {/* Quick Starter Topic Chips */}
-            <div className="pill-row-balance items-center gap-1.5 pt-0.5">
-              <span className="text-[11px] font-semibold text-[var(--mu)] mr-1">Quick Starters:</span>
-              {quickStarters.map((presetTopic) => (
-                <button
-                  key={presetTopic}
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={() => {
-                    setTopic(presetTopic);
-                    setTopicError(null);
-                    if (presetTopic.toLowerCase().includes('2d metaphor')) {
-                      handleSelectUnifiedStyle('u4_explainer_2d');
-                    }
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                    topic === presetTopic
-                      ? 'bg-blue-600 text-white border-blue-500'
-                      : 'bg-[var(--gl2)] border-[var(--ln-subtle)] text-[var(--mu)] hover:text-[var(--tx)] hover:border-blue-500/45'
-                  }`}
-                >
-                  {presetTopic}
-                </button>
-              ))}
-            </div>
+            {scriptMode === 'ai' && (
+              <div className="pill-row-balance items-center gap-1.5 pt-0.5">
+                <span className="text-xs text-[var(--mu)] mr-1">Starters</span>
+                {quickStarters.map((presetTopic) => (
+                  <button
+                    key={presetTopic}
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={() => {
+                      setTopic(presetTopic);
+                      setTopicError(null);
+                      if (presetTopic.toLowerCase().includes('2d metaphor')) {
+                        handleSelectUnifiedStyle('u4_explainer_2d');
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer ${
+                      topic === presetTopic
+                        ? 'bg-[var(--ac)] text-white font-medium'
+                        : 'bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
+                    }`}
+                  >
+                    {presetTopic}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {/* Suggested Hook Angles */}
             {suggestedHooks.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-[var(--ln-subtle)]">
+              <div className="space-y-2 pt-2.5 border-t border-[var(--ln)]">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-[var(--tx)]">
-                    Generated Retention Hooks (Click to load or launch):
-                  </span>
+                  <span className="text-xs font-medium text-[var(--tx)]">Suggested hooks</span>
                   <button
                     type="button"
                     onClick={() => setSuggestedHooks([])}
-                    className="text-[11px] text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer"
+                    className="text-xs text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer"
                   >
                     Dismiss
                   </button>
@@ -494,7 +581,7 @@ export default function Create() {
                   {suggestedHooks.map((hook, i) => (
                     <div
                       key={i}
-                      className="glass-subcard p-2.5 flex items-center justify-between gap-2 text-xs"
+                      className="glass-subcard p-2.5 flex items-center justify-between gap-2 text-[13px]"
                     >
                       <button
                         type="button"
@@ -503,9 +590,9 @@ export default function Create() {
                           setTopic(hook);
                           setTopicError(null);
                         }}
-                        className="text-left font-medium text-[var(--tx)] hover:text-blue-600 dark:hover:text-blue-400 flex-1 min-w-0 cursor-pointer"
+                        className="text-left text-[var(--tx)] hover:text-[var(--ac)] flex-1 min-w-0 cursor-pointer transition-colors"
                       >
-                        "{hook}"
+                        &ldquo;{hook}&rdquo;
                       </button>
                       <button
                         type="button"
@@ -514,9 +601,9 @@ export default function Create() {
                           setTopic(hook);
                           handleGenerate(hook);
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
+                        className="px-2.5 h-7 rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white font-medium text-xs flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                       >
-                        <span>Launch</span>
+                        <span>Render</span>
                         <ArrowRight size={12} />
                       </button>
                     </div>
@@ -526,38 +613,39 @@ export default function Create() {
             )}
           </div>
 
-          {/* PANEL B: Unified U1-U8 Production Style & Pacing Selector (<legend> first child per forms guide) */}
+          {/* Style & cut cadence */}
           <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
-            <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] p-0 mb-2.5">
-              Unified U1–U8 Production Style &amp; Pacing Selector
+            <legend className="text-[14px] font-medium text-[var(--tx)] p-0 mb-2.5">
+              Style &amp; cut cadence
             </legend>
 
             <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
               <div className="pill-row-balance items-center gap-1.5">
                 {STYLE_CATEGORIES.map((cat) => {
-                  const isCat = styleCategoryFilter === cat;
+                  const isCat = styleCategoryFilter === cat.id;
                   return (
                     <button
-                      key={cat}
+                      key={cat.id}
                       type="button"
-                      onClick={() => setStyleCategoryFilter(cat)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      onClick={() => setStyleCategoryFilter(cat.id)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                         isCat
-                          ? 'bg-blue-600 text-white border-blue-500'
-                          : 'bg-[var(--gl2)] border-[var(--ln-subtle)] text-[var(--mu)] hover:text-[var(--tx)]'
+                          ? 'bg-[var(--ac)] text-white'
+                          : 'bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
                       }`}
                     >
-                      {cat}
+                      {cat.label}
                     </button>
                   );
                 })}
               </div>
-              <span className="text-[11px] font-mono font-semibold text-blue-600 dark:text-blue-400">
-                Active: {selectedStyleMeta.shortLabel} ({selectedStyleMeta.cpm})
-              </span>
+              <Meta
+                className="text-xs font-mono text-[var(--mu)]"
+                items={[selectedStyleMeta.shortLabel, selectedStyleMeta.cpm]}
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {visibleUnifiedStyles.map((s) => {
                 const active = genre === s.id;
                 const StyleIcon = s.Icon;
@@ -576,32 +664,27 @@ export default function Create() {
                     />
                     <label
                       htmlFor={inputId}
-                      className={`h-full p-3 rounded-xl border flex flex-col justify-between gap-2 transition-all cursor-pointer select-none ${
+                      className={`h-full p-3 rounded-md flex flex-col justify-between gap-1.5 transition-colors cursor-pointer select-none ${
                         active
-                          ? 'bg-blue-600/12 border-blue-500 shadow-sm ring-1 ring-blue-500/40'
-                          : 'bg-[var(--gl2)] border-[var(--ln)] hover:border-blue-500/45'
+                          ? 'bg-[var(--ac-soft)] border border-[var(--ac)]'
+                          : 'glass-subcard'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <div
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
-                              active
-                                ? 'bg-blue-600 text-white border-blue-500'
-                                : 'bg-[var(--input-bg)] text-[var(--mu)] border-[var(--input-border)]'
-                            }`}
-                          >
-                            <StyleIcon size={14} />
-                          </div>
-                          <span className="text-xs font-bold text-[var(--tx)] truncate">
+                          <StyleIcon
+                            size={15}
+                            className={active ? 'text-[var(--ac)] shrink-0' : 'text-[var(--mu)] shrink-0'}
+                          />
+                          <span className="text-[13px] font-medium text-[var(--tx)] truncate">
                             {s.shortLabel}
                           </span>
                         </div>
-                        <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-[var(--input-bg)] border border-[var(--ln-subtle)] text-[var(--mu)] shrink-0">
+                        <span className="text-[11px] font-mono text-[var(--mu)] shrink-0">
                           {s.cpm}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--mu)] leading-snug">{s.desc}</p>
+                      <p className="text-xs text-[var(--mu)] leading-snug">{s.desc}</p>
                     </label>
                   </div>
                 );
@@ -609,13 +692,11 @@ export default function Create() {
             </div>
           </fieldset>
 
-          {/* PANEL C: Optical Color Grade & Narrator Studio */}
+          {/* Color grade & narrator voice (with 3s preview) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Optical Color Grade */}
             <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
-              <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5 p-0 mb-3">
-                <Palette size={14} className="text-blue-600 dark:text-blue-400" />
-                <span>Optical Color Grade (35mm LUT)</span>
+              <legend className="text-[14px] font-medium text-[var(--tx)] p-0 mb-3">
+                Color grade (35mm LUT)
               </legend>
 
               <div className="grid grid-cols-1 gap-2">
@@ -636,28 +717,23 @@ export default function Create() {
                       />
                       <label
                         htmlFor={inputId}
-                        className={`p-2.5 rounded-xl border flex items-center gap-3 transition-all cursor-pointer select-none ${
+                        className={`p-2.5 rounded-md flex items-center gap-3 transition-colors cursor-pointer select-none ${
                           active
-                            ? 'bg-blue-600/12 border-blue-500 ring-1 ring-blue-500/35'
-                            : 'bg-[var(--gl2)] border-[var(--ln)] hover:border-blue-500/45'
+                            ? 'bg-[var(--ac-soft)] border border-[var(--ac)]'
+                            : 'glass-subcard'
                         }`}
                       >
                         <div
-                          className={`w-10 h-10 rounded-lg bg-gradient-to-br ${p.swatch} border shrink-0 shadow-inner`}
+                          className={`w-9 h-9 rounded-md bg-gradient-to-br ${p.swatch} border shrink-0`}
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[var(--tx)] truncate">
+                            <span className="text-[13px] font-medium text-[var(--tx)] truncate">
                               {p.label}
                             </span>
-                            {active && (
-                              <CheckCircle2
-                                size={13}
-                                className="text-blue-600 dark:text-blue-400 shrink-0"
-                              />
-                            )}
+                            {active && <Check size={14} className="text-[var(--ac)] shrink-0" />}
                           </div>
-                          <p className="text-[11px] text-[var(--mu)] truncate mt-0.5">{p.desc}</p>
+                          <p className="text-xs text-[var(--mu)] truncate mt-0.5">{p.desc}</p>
                         </div>
                       </label>
                     </div>
@@ -666,16 +742,16 @@ export default function Create() {
               </div>
             </fieldset>
 
-            {/* Voice Narration Stack */}
             <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
-              <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5 p-0 mb-3">
-                <Mic size={14} className="text-emerald-600 dark:text-emerald-400" />
-                <span>Narrator Voice (-14 LUFS Mastered)</span>
+              <legend className="text-[14px] font-medium text-[var(--tx)] p-0 mb-3">
+                Narrator voice
               </legend>
 
               <div className="grid grid-cols-1 gap-2">
                 {voices.map((v) => {
                   const active = voice === v.id;
+                  const isPlaying = playingVoiceId === v.id;
+                  const isLoadingPreview = loadingVoiceId === v.id;
                   const inputId = `voice-radio-${v.id}`;
                   return (
                     <div key={v.id} className="relative">
@@ -691,29 +767,38 @@ export default function Create() {
                       />
                       <label
                         htmlFor={inputId}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition-all cursor-pointer select-none ${
+                        className={`p-2.5 rounded-md flex items-center justify-between gap-2.5 transition-colors cursor-pointer select-none ${
                           active
-                            ? 'bg-blue-600/12 border-blue-500 ring-1 ring-blue-500/35'
-                            : 'bg-[var(--gl2)] border-[var(--ln)] hover:border-blue-500/45'
+                            ? 'bg-[var(--ac-soft)] border border-[var(--ac)]'
+                            : 'glass-subcard'
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-[var(--tx)] truncate">
-                              {v.shortLabel}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[var(--mu)] truncate mt-0.5">{v.desc}</p>
+                          <span className="text-[13px] font-medium text-[var(--tx)] block truncate">
+                            {v.shortLabel}
+                          </span>
+                          <p className="text-xs text-[var(--mu)] truncate mt-0.5">{v.desc}</p>
                         </div>
-                        <span
-                          className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
-                            v.id === 'am_michael'
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
-                              : 'bg-[var(--input-bg)] text-[var(--mu)] border-[var(--ln-subtle)]'
-                          }`}
-                        >
-                          {v.badge}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-mono text-[var(--mu)]">
+                            {v.badge}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleVoicePreview(e, v.id)}
+                            aria-label={isPlaying ? `Stop ${v.shortLabel} sample` : `Play ${v.shortLabel} sample`}
+                            title={isPlaying ? 'Stop sample' : 'Preview voice'}
+                            className="w-7 h-7 grid place-items-center rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] hover:border-[var(--ac)] text-[var(--tx)] cursor-pointer transition-colors"
+                          >
+                            {isLoadingPreview ? (
+                              <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
+                            ) : isPlaying ? (
+                              <Square size={11} className="text-[var(--ac)]" />
+                            ) : (
+                              <Play size={11} className="text-[var(--mu)]" />
+                            )}
+                          </button>
+                        </div>
                       </label>
                     </div>
                   );
@@ -722,26 +807,25 @@ export default function Create() {
             </fieldset>
           </div>
 
-          {/* PANEL D: Frame Geometry, Runtime, 20s Sample Gate, Mode 3 Engine & Visual Anchor */}
+          {/* Framing, duration, sample preview, reference frame & collapsible Advanced */}
           <div className="glass-panel p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Format & Aspect Ratio */}
               <fieldset className="border-0 m-0 p-0 min-w-0">
-                <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] mb-2.5 p-0">
-                  Frame Geometry
+                <legend className="text-[14px] font-medium text-[var(--tx)] mb-2.5 p-0">
+                  Aspect ratio
                 </legend>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   {[
                     {
                       id: '9:16',
-                      title: '9:16 Vertical',
-                      sub: 'Shorts / Reels / TikTok',
+                      title: '9:16 vertical',
+                      sub: 'Shorts, Reels, TikTok',
                       Icon: Smartphone
                     },
                     {
                       id: '16:9',
-                      title: '16:9 Cinema',
-                      sub: 'YouTube Essay / Wide',
+                      title: '16:9 widescreen',
+                      sub: 'YouTube essay, cinema',
                       Icon: Monitor
                     }
                   ].map((fmt) => {
@@ -762,22 +846,19 @@ export default function Create() {
                         />
                         <label
                           htmlFor={inputId}
-                          className={`p-3 rounded-xl border flex items-center gap-2.5 transition-all cursor-pointer select-none ${
+                          className={`p-3 rounded-md flex items-center gap-2.5 transition-colors cursor-pointer select-none ${
                             active
-                              ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                              : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
+                              ? 'bg-[var(--ac-soft)] border border-[var(--ac)] text-[var(--tx)]'
+                              : 'glass-subcard'
                           }`}
                         >
-                          <FmtIcon size={17} className="shrink-0" />
+                          <FmtIcon
+                            size={16}
+                            className={active ? 'text-[var(--ac)] shrink-0' : 'text-[var(--mu)] shrink-0'}
+                          />
                           <div className="min-w-0">
-                            <div className="text-xs font-bold truncate">{fmt.title}</div>
-                            <div
-                              className={`text-[10px] truncate ${
-                                active ? 'text-blue-100' : 'text-[var(--mu)]'
-                              }`}
-                            >
-                              {fmt.sub}
-                            </div>
+                            <div className="text-[13px] font-medium truncate">{fmt.title}</div>
+                            <div className="text-xs text-[var(--mu)] truncate">{fmt.sub}</div>
                           </div>
                         </label>
                       </div>
@@ -786,10 +867,9 @@ export default function Create() {
                 </div>
               </fieldset>
 
-              {/* Target Duration */}
               <fieldset className="border-0 m-0 p-0 min-w-0">
-                <legend className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] mb-2.5 p-0">
-                  Target Runtime
+                <legend className="text-[14px] font-medium text-[var(--tx)] mb-2.5 p-0">
+                  Duration
                 </legend>
                 <div className="grid grid-cols-4 gap-2">
                   {durations.map((d) => {
@@ -809,20 +889,14 @@ export default function Create() {
                         />
                         <label
                           htmlFor={inputId}
-                          className={`py-2.5 px-2 rounded-xl border flex flex-col items-center justify-center text-center transition-all cursor-pointer select-none ${
+                          className={`py-2.5 px-2 rounded-md flex flex-col items-center justify-center text-center transition-colors cursor-pointer select-none ${
                             active
-                              ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                              : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
+                              ? 'bg-[var(--ac-soft)] border border-[var(--ac)] text-[var(--tx)]'
+                              : 'glass-subcard'
                           }`}
                         >
-                          <span className="text-xs font-extrabold font-mono">{d.label}</span>
-                          <span
-                            className={`text-[10px] truncate ${
-                              active ? 'text-blue-100' : 'text-[var(--mu)]'
-                            }`}
-                          >
-                            {d.sub}
-                          </span>
+                          <span className="text-[13px] font-medium font-mono">{d.label}</span>
+                          <span className="text-[11px] text-[var(--mu)] truncate">{d.sub}</span>
                         </label>
                       </div>
                     );
@@ -831,9 +905,8 @@ export default function Create() {
               </fieldset>
             </div>
 
-            {/* Upgrade #3: 20-Second Opening Sample Preview Binary Toggle + Mode 3 Brain Router */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-[var(--ln-subtle)]">
-              <div className="glass-subcard p-3.5 flex items-center justify-between gap-3">
+            <div className="pt-3.5 border-t border-[var(--ln)]">
+              <div className="glass-subcard p-3.5 flex items-start justify-between gap-3">
                 <input
                   id="preview-sample-checkbox"
                   name="preview_sample"
@@ -841,89 +914,55 @@ export default function Create() {
                   checked={previewSample}
                   disabled={isGenerating}
                   onChange={(e) => setPreviewSample(e.target.checked)}
-                  className="w-4 h-4 accent-blue-600 rounded cursor-pointer shrink-0"
+                  className="w-4 h-4 mt-0.5 rounded cursor-pointer shrink-0"
                 />
                 <label
                   htmlFor="preview-sample-checkbox"
                   className="flex-1 min-w-0 cursor-pointer select-none"
                 >
-                  <span className="text-xs font-bold text-[var(--tx)] flex items-center gap-1.5">
-                    <Clock size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>20s Opening Sample Preview First</span>
+                  <span className="text-[13px] font-medium text-[var(--tx)] flex items-center gap-2 flex-wrap">
+                    <span>Render 20s sample preview first</span>
                     {(duration === '3m' || duration === '5m') && (
                       <Badge variant="warning">Recommended</Badge>
                     )}
                   </span>
-                  <span className="text-[11px] text-[var(--mu)] block mt-0.5 leading-snug">
-                    Renders the first ~20s in ~18s on CPU so you can approve hook &amp; voice before full {duration} encode.
+                  <span className="text-xs text-[var(--mu)] block mt-0.5 leading-snug">
+                    Encodes the opening 20s first so you can check hook pacing and voice before full {duration} render
                   </span>
                 </label>
               </div>
-
-              <fieldset className="border-0 m-0 p-0 min-w-0">
-                <legend className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)] mb-1.5 p-0 flex items-center gap-1.5">
-                  <Cpu size={12} className="text-blue-600 dark:text-blue-400" />
-                  <span>Director Brain Router (Mode 3 Hybrid)</span>
-                </legend>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {engineModes.map((em) => {
-                    const active = engineMode === em.id;
-                    const id = `create-engine-${em.id}`;
-                    return (
-                      <div key={em.id} className="relative">
-                        <input
-                          id={id}
-                          type="radio"
-                          name="engine_mode"
-                          value={em.id}
-                          checked={active}
-                          disabled={isGenerating}
-                          onChange={() => setEngineMode(em.id)}
-                          className="visually-hidden-input"
-                        />
-                        <label
-                          htmlFor={id}
-                          title={em.desc}
-                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold block text-center truncate cursor-pointer transition-all ${
-                            active
-                              ? 'bg-blue-600 text-white border-blue-500'
-                              : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
-                          }`}
-                        >
-                          {em.label}
-                        </label>
-                      </div>
-                    );
-                  })}
-                </div>
-              </fieldset>
             </div>
 
-            {/* Optional Style Reference Image Dropzone */}
-            <div className="pt-3 border-t border-[var(--ln-subtle)]">
+            {/* Reference frame upload */}
+            <div className="pt-3.5 border-t border-[var(--ln)]">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-1.5">
-                  <ImageIcon size={13} className="text-blue-600 dark:text-blue-400" />
-                  <span>Starting Visual Reference (Optional)</span>
+                <span className="text-[13px] font-medium text-[var(--tx)]">
+                  Reference frame (optional)
                 </span>
-                {anchorFile && <Badge variant="success">Reference Attached</Badge>}
+                {anchorFile && <Badge variant="success">Attached</Badge>}
               </div>
 
               {anchorPreview ? (
-                <div className="glass-subcard p-2.5 flex items-center justify-between border-blue-500/40">
+                <div className="glass-subcard p-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     <img
                       src={anchorPreview}
                       alt="Selected visual reference"
-                      className="w-11 h-11 rounded-lg object-cover border border-[var(--input-border)] shrink-0"
+                      className="w-10 h-10 rounded-md object-cover border border-[var(--input-border)] shrink-0"
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--tx)] truncate">
+                      <div className="text-[13px] font-medium text-[var(--tx)] truncate">
                         {anchorFile?.name}
                       </div>
-                      <div className="text-[11px] text-[var(--mu)] font-mono">
-                        {anchorFile?.size ? (anchorFile.size / 1024).toFixed(0) : 0} KB · Guides scene plates &amp; Image-to-Video
-                      </div>
+                      <Meta
+                        className="text-xs text-[var(--mu)]"
+                        items={[
+                          <span className="font-mono">
+                            {anchorFile?.size ? (anchorFile.size / 1024).toFixed(0) : 0} KB
+                          </span>,
+                          'Guides scene plates and image-to-video'
+                        ]}
+                      />
                     </div>
                   </div>
                   <button
@@ -932,8 +971,9 @@ export default function Create() {
                       setAnchorFile(null);
                       setAnchorPreview(null);
                     }}
-                    className="p-1.5 rounded-lg text-[var(--mu)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-                    title="Remove visual anchor"
+                    aria-label="Remove reference frame"
+                    title="Remove reference frame"
+                    className="w-7 h-7 grid place-items-center rounded-md text-[var(--mu)] hover:text-[var(--er)] hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
                   >
                     <X size={15} />
                   </button>
@@ -941,11 +981,11 @@ export default function Create() {
               ) : (
                 <label
                   htmlFor="anchor-file-upload"
-                  className="cursor-pointer border border-dashed border-[var(--input-border)] hover:border-blue-500/70 rounded-xl p-3 bg-[var(--input-bg)] hover:bg-[var(--gl2)] transition-all flex items-center justify-center gap-2.5 text-[var(--mu)] hover:text-[var(--tx)]"
+                  className="cursor-pointer border border-dashed border-[var(--input-border)] hover:border-[var(--ac)] rounded-md p-3 bg-[var(--input-bg)] hover:bg-[var(--gl2)] transition-colors flex items-center justify-center gap-2 text-[var(--mu)] hover:text-[var(--tx)]"
                 >
-                  <Upload size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="text-xs font-medium">
-                    Attach reference frame (.png, .jpg, .webp) to anchor style mood &amp; Image-to-Video continuity
+                  <Upload size={14} className="shrink-0" />
+                  <span className="text-xs">
+                    Attach reference frame (.png, .jpg, .webp) for visual continuity
                   </span>
                   <input
                     id="anchor-file-upload"
@@ -964,31 +1004,118 @@ export default function Create() {
                 </label>
               )}
             </div>
+
+            {/* Collapsible Advanced routing & external Flow prompt */}
+            <details className="pt-3.5 border-t border-[var(--ln)] group">
+              <summary className="text-xs font-medium text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer select-none flex items-center justify-between">
+                <span>Advanced routing &amp; Google Flow prompt</span>
+                <span className="font-mono text-[11px]">
+                  {engineModes.find((m) => m.id === engineMode)?.label || 'Auto (free)'}
+                </span>
+              </summary>
+
+              <div className="pt-3 space-y-3">
+                <fieldset className="border-0 m-0 p-0 min-w-0">
+                  <legend className="text-xs text-[var(--mu)] mb-1.5 p-0">
+                    Inference router override
+                  </legend>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {engineModes.map((em) => {
+                      const active = engineMode === em.id;
+                      const id = `create-engine-${em.id}`;
+                      return (
+                        <div key={em.id} className="relative">
+                          <input
+                            id={id}
+                            type="radio"
+                            name="engine_mode"
+                            value={em.id}
+                            checked={active}
+                            disabled={isGenerating}
+                            onChange={() => setEngineMode(em.id)}
+                            className="visually-hidden-input"
+                          />
+                          <label
+                            htmlFor={id}
+                            title={em.desc}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-medium block text-center truncate cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-[var(--ac-soft)] border border-[var(--ac)] text-[var(--tx)]'
+                                : 'glass-subcard'
+                            }`}
+                          >
+                            {em.label}
+                          </label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-[var(--ln-subtle)]">
+                  <Meta
+                    className="text-xs text-[var(--mu)]"
+                    items={[
+                      `ZeroGPU: ${videoGenStatus?.primary_space || 'Lightricks/LTX-2.5'}`,
+                      '5-block shot continuity'
+                    ]}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      const promptText = formatClientFiveBlockPrompt({
+                        topic,
+                        styleId: genre,
+                        stylePreset,
+                        aspectRatio,
+                        anchorName: anchorFile?.name
+                      });
+                      navigator.clipboard.writeText(promptText);
+                      setFlowCopied(true);
+                      setTimeout(() => setFlowCopied(false), 2500);
+                    }}
+                  >
+                    {flowCopied ? (
+                      <Check size={13} className="text-[var(--ok)]" />
+                    ) : (
+                      <Copy size={13} className="text-[var(--mu)]" />
+                    )}
+                    <span>{flowCopied ? 'Copied 5-block prompt' : 'Copy 5-block Flow prompt'}</span>
+                  </Button>
+                </div>
+              </div>
+            </details>
           </div>
         </form>
 
-        {/* RIGHT COLUMN (4/12): Live Frame Monitor, Launch Trigger & Quick Telemetry */}
+        {/* Right column (4/12): sticky broadcast frame monitor & primary render CTA */}
         <div className="xl:col-span-4 flex flex-col gap-5 xl:sticky xl:top-4 min-w-0 preview-deck-container">
-          {/* CARD 1: Live Frame Composition Monitor & Launch CTA */}
           <div className="prismatic-launch-card p-5 studio-monitor-card">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-xs bg-emerald-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
-                  Live Frame Monitor
-                </span>
+                <span
+                  className="tally"
+                  data-state={isGenerating ? 'live' : 'ok'}
+                  aria-hidden="true"
+                />
+                <span className="text-[13px] font-medium text-[#ececea]">Frame monitor</span>
               </div>
-              <span className="font-mono text-[11px] text-cyan-300">
-                {aspectRatio === '16:9' ? '1920x1080' : '1080x1920'} ·{' '}
-                {previewSample ? `20s Sample -> ${duration}` : duration}
-              </span>
+              <Meta
+                className="timecode text-xs text-[#c2c2bf]"
+                items={[
+                  aspectRatio === '16:9' ? '1920×1080' : '1080×1920',
+                  previewSample
+                    ? `00:00:20:00 / ${durationTimecodes[duration] || '00:00:45:00'}`
+                    : durationTimecodes[duration] || '00:00:45:00'
+                ]}
+              />
             </div>
 
-            {/* Aspect-Ratio Preview Canvas */}
             <div className="py-1 flex items-center justify-center">
               <div
                 style={{ background: selectedStyleObj.monitorBg }}
-                className={`relative overflow-hidden rounded-2xl border border-white/20 shadow-2xl flex flex-col justify-between p-3.5 transition-all duration-300 ${
+                className={`relative overflow-hidden rounded-lg border border-white/15 flex flex-col justify-between p-3.5 transition-colors ${
                   aspectRatio === '16:9' ? 'w-full aspect-video' : 'w-[196px] aspect-[9/16]'
                 }`}
               >
@@ -1000,7 +1127,6 @@ export default function Create() {
                   />
                 )}
 
-                {/* Optional 2.35:1 Cinema Letterbox Bars */}
                 {selectedStyleMeta.anamorphic && (
                   <>
                     <div className="absolute inset-x-0 top-0 h-3.5 bg-black/90 z-10" />
@@ -1008,77 +1134,69 @@ export default function Create() {
                   </>
                 )}
 
-                {/* Top Camera HUD */}
-                <div className="relative z-20 flex items-center justify-between gap-1.5 text-[9px] font-mono">
-                  <span className="px-1.5 py-0.5 rounded bg-black/60 text-sky-300 border border-white/15 font-bold uppercase">
-                    {selectedStyleMeta.code} · {selectedStyleMeta.shortLabel}
+                <div className="relative z-20 flex items-center justify-between gap-1.5 text-[11px] timecode text-[#dcdcd9]">
+                  <span className="px-1.5 py-0.5 rounded bg-black/65 border border-white/10">
+                    <Meta items={[selectedStyleMeta.code, selectedStyleMeta.shortLabel]} />
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-black/60 text-amber-300 border border-white/15 font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-black/65 border border-white/10">
                     {selectedStyleMeta.cpm}
                   </span>
                 </div>
 
-                {/* Center Subject Reticle */}
                 <div className="relative z-20 my-auto text-center px-1">
-                  <span className="inline-block px-2 py-0.5 rounded bg-white/10 border border-white/20 text-[9px] font-mono uppercase tracking-widest text-slate-200 mb-1.5">
+                  <span className="inline-block px-2 py-0.5 rounded bg-black/50 border border-white/15 text-[11px] font-mono text-[#dcdcd9] mb-1.5">
                     {selectedStyleObj.label}
                   </span>
-                  <p className="text-xs font-extrabold tracking-tight text-white uppercase leading-snug line-clamp-3 drop-shadow">
-                    {topic.trim() || 'UNIVERSAL DIRECTOR READY FOR PRODUCTION'}
+                  <p className="text-xs font-medium text-white leading-snug line-clamp-3">
+                    {topic.trim() || 'Enter a topic to preview framing'}
                   </p>
                 </div>
 
-                {/* Simulated Single-Line Semantic Karaoke Safe-Zone Pill */}
                 <div className="relative z-20 flex flex-col items-center gap-1 pb-1">
-                  <div className="px-2.5 py-1 rounded-md bg-black/80 border border-amber-400/50 text-[9px] font-black tracking-wide uppercase text-white text-center shadow">
-                    <span className="text-amber-300">SINGLE-LINE</span> · SEMANTIC ASS
+                  <div className="px-2.5 py-1 rounded bg-black/80 border border-white/15 text-[11px] font-medium text-[#ececea] text-center">
+                    Single-line caption zone
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Container-Aware Spec Grid */}
-            <div className="studio-monitor-meta grid grid-cols-1 gap-2 text-[11px] pt-1">
-              <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/12 flex items-center justify-between">
-                <span className="text-slate-400 flex items-center gap-1">
-                  <Volume2 size={12} />
-                  <span>Sound</span>
-                </span>
-                <span className="font-semibold text-white truncate ml-2">
-                  3-Layer + 0.4s Audio Cut
+            {/* Live dynamic spec summary */}
+            <div className="studio-monitor-meta grid grid-cols-1 gap-2 text-xs pt-1">
+              <div className="px-3 py-2 rounded-md bg-white/[0.04] flex items-center justify-between gap-2">
+                <span className="text-[#9a9b9f]">Narrator</span>
+                <span className="font-medium text-[#ececea] truncate">
+                  {selectedVoiceObj.shortLabel.replace(' Multilingual', '')}
                 </span>
               </div>
-              <div className="px-3 py-2 rounded-xl bg-white/8 border border-white/12 flex items-center justify-between">
-                <span className="text-slate-400">API Cost</span>
-                <span className="font-mono font-bold text-emerald-400">
-                  ${spentAmount.toFixed(2)}
+              <div className="px-3 py-2 rounded-md bg-white/[0.04] flex items-center justify-between gap-2">
+                <span className="text-[#9a9b9f]">Estimated cuts</span>
+                <span className="timecode font-medium text-[#ececea]">
+                  ~{estBeats} beats
                 </span>
               </div>
             </div>
 
-            {/* Primary Form Submit CTA */}
             <button
               type="submit"
               form="studio-create-form"
               disabled={isGenerating}
-              className="w-full py-3.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30 transition-all cursor-pointer"
+              className="w-full h-10 px-4 rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] disabled:opacity-50 text-white font-medium text-[13px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
+              {isGenerating && <Loader2 size={15} className="animate-spin" />}
               <span>
                 {isGenerating
-                  ? 'Rendering Universal Pipeline...'
+                  ? 'Rendering video...'
                   : previewSample
-                  ? `Render 20s Sample Preview (${aspectRatio})`
-                  : `Launch ${selectedStyleMeta.code} ${aspectRatio === '16:9' ? 'Cinema' : 'Short'} (${duration})`}
+                  ? `Render 20s sample (${aspectRatio})`
+                  : `Render ${selectedStyleMeta.code} ${aspectRatio} (${duration})`}
               </span>
             </button>
 
-            {/* Live 4-Step Pipeline Progress */}
             {isGenerating && (
-              <div className="pt-3 border-t border-white/15 space-y-2.5" aria-live="polite">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200">
-                  <span>Assembly Progress</span>
-                  <span className="font-mono text-cyan-300">
+              <div className="pt-3 border-t border-white/10 space-y-2.5" aria-live="polite">
+                <div className="flex items-center justify-between text-xs text-[#dcdcd9]">
+                  <span>Render progress</span>
+                  <span className="timecode text-[#9a9b9f]">
                     Stage {Math.min(activeStepIndex + 1, 4)} / 4
                   </span>
                 </div>
@@ -1090,23 +1208,25 @@ export default function Create() {
                       <div
                         key={step.id}
                         aria-current={isCurrent ? 'step' : undefined}
-                        className={`p-2.5 rounded-xl border text-[11px] flex flex-col justify-between ${
-                          isPast
-                            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                            : isCurrent
-                            ? 'bg-blue-600/30 border-cyan-400 text-white'
-                            : 'bg-white/5 border-white/10 text-slate-400'
+                        className={`p-2.5 rounded-md text-xs flex flex-col justify-between gap-1 ${
+                          isCurrent
+                            ? 'bg-white/[0.08] text-white'
+                            : isPast
+                            ? 'bg-white/[0.04] text-[#dcdcd9]'
+                            : 'bg-white/[0.03] text-[#9a9b9f]'
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-mono text-[10px] font-bold">0{step.id}</span>
-                          {isPast ? (
-                            <CheckCircle2 size={12} className="text-emerald-400" />
-                          ) : isCurrent ? (
-                            <Loader2 size={12} className="animate-spin text-cyan-300" />
-                          ) : null}
+                        <div className="flex items-center justify-between">
+                          <span className="timecode text-[11px] text-[#9a9b9f]">
+                            {step.id}/4
+                          </span>
+                          <span
+                            className="tally"
+                            data-state={isPast ? 'ok' : isCurrent ? 'live' : undefined}
+                            aria-hidden="true"
+                          />
                         </div>
-                        <span className="font-semibold leading-tight">{step.name}</span>
+                        <span className="font-medium leading-tight">{step.name}</span>
                       </div>
                     );
                   })}
@@ -1117,16 +1237,16 @@ export default function Create() {
             {errorMsg && (
               <div
                 role="alert"
-                className="p-3 bg-red-500/20 border border-red-400/50 rounded-xl flex items-center justify-between gap-2 text-xs text-red-100"
+                className="p-3 bg-red-500/15 border border-red-500/40 rounded-md flex items-center justify-between gap-2 text-xs text-red-100"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <AlertCircle size={15} className="text-red-300 shrink-0" />
+                  <AlertCircle size={14} className="text-red-300 shrink-0" />
                   <span className="font-medium">{errorMsg}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setErrorMsg(null)}
-                  className="text-red-200 hover:text-white cursor-pointer shrink-0"
+                  className="w-7 h-7 grid place-items-center rounded-md text-red-200 hover:text-white cursor-pointer shrink-0"
                   aria-label="Dismiss error"
                 >
                   <X size={14} />
@@ -1134,135 +1254,6 @@ export default function Create() {
               </div>
             )}
           </div>
-
-          {/* CARD 2: 5-Block Standalone Shot Contract & ZeroGPU Readiness */}
-          <div className="glass-panel p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[var(--tx)] flex items-center gap-1.5">
-                <Layers size={14} className="text-amber-600 dark:text-amber-400" />
-                <span>5-Block Shot Contract &amp; QA Gate</span>
-              </span>
-              <Badge variant={videoGenStatus?.hf_token_configured ? 'success' : 'info'}>
-                {videoGenStatus?.primary_space || 'Lightricks/LTX-2.5'}
-              </Badge>
-            </div>
-            <p className="text-[11px] text-[var(--mu)] leading-relaxed">
-              Repeats verbatim style anchors across every shot, enforces top-72% freeze QA (&le;2.5s), and generates a 5-part launch kit at QC1.
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                const promptText = formatClientFiveBlockPrompt({
-                  topic,
-                  styleId: genre,
-                  stylePreset,
-                  aspectRatio,
-                  anchorName: anchorFile?.name
-                });
-                navigator.clipboard.writeText(promptText);
-                setFlowCopied(true);
-                setTimeout(() => setFlowCopied(false), 2500);
-              }}
-              className="w-full !py-2 text-xs justify-center"
-              title="Copy standalone 5-block prompt specification for Google Flow"
-            >
-              {flowCopied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
-              <span>
-                {flowCopied ? '5-Block Prompt Copied for Google Flow' : 'Copy 5-Block Prompt for Flow'}
-              </span>
-            </Button>
-          </div>
-
-          {/* CARD 3: Compact Recent Renders Rail */}
-          {recentJobs.length > 0 && (
-            <div className="glass-panel p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--tx)]">
-                  Recent Studio Renders ({recentJobs.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setIsConfirmClearOpen(true)}
-                  disabled={clearAllMutation.isPending}
-                  className="text-[11px] font-semibold text-[var(--mu)] hover:text-red-600 dark:hover:text-red-400 flex items-center gap-1 transition-colors cursor-pointer"
-                >
-                  <Trash2 size={11} />
-                  <span>Clear</span>
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                {recentJobs.slice(0, 5).map((j: any) => {
-                  const videoAsset = j.assets?.find(
-                    (a: any) => a.type === 'VIDEO' || a.type === 'video'
-                  );
-                  const hasVideo = !!videoAsset;
-                  const sMeta = resolveStyleMeta(
-                    videoAsset?.metadata?.unified_style || j.config?.unified_style || j.config?.genre
-                  );
-                  return (
-                    <div
-                      key={j.id}
-                      onClick={() => navigate(`/qc1/${j.id}`)}
-                      className="glass-subcard p-2.5 cursor-pointer flex items-center justify-between gap-2 group"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 flex items-center justify-center shrink-0">
-                          <Film size={14} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[var(--tx)] group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
-                            {j.niche}
-                          </div>
-                          <div className="text-[10px] text-[var(--mu)] font-mono">
-                            #{j.id} · {sMeta.code} · {j.config?.format || '9:16'} ·{' '}
-                            {j.current_stage || j.status}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        {hasVideo && (
-                          <a
-                            href={`/api/jobs/${j.id}/export`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="p-1.5 rounded-lg text-[var(--mu)] hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
-                            title="Download Publish-Ready .ZIP Pack"
-                          >
-                            <Download size={13} />
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteJobMutation.mutate(j.id);
-                          }}
-                          className="p-1.5 text-[var(--mu)] hover:text-red-500 transition-colors rounded-lg hover:bg-red-500/10 cursor-pointer"
-                          title="Delete project"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <ConfirmDialog
-                isOpen={isConfirmClearOpen}
-                title="Clear All Recent Video Jobs?"
-                description="This removes all recent job history entries from the studio list."
-                confirmLabel="Clear All"
-                onConfirm={() => {
-                  setIsConfirmClearOpen(false);
-                  clearAllMutation.mutate();
-                }}
-                onCancel={() => setIsConfirmClearOpen(false)}
-              />
-            </div>
-          )}
         </div>
       </div>
 

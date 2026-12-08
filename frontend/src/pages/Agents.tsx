@@ -1,28 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import { Badge, Button, ProgressRing } from '../components/ui';
+import { Badge, Button, Meta } from '../components/ui';
 import {
   Cpu,
   Zap,
   Volume2,
   Film,
-  CheckCircle2,
   Loader2,
   Target,
-  Activity,
-  ShieldCheck,
   RefreshCw,
   Layers,
-  AlertTriangle,
   Play,
-  ArrowRight,
-  HardDrive
+  ArrowRight
 } from 'lucide-react';
 import {
   api,
   useOpenRouterCapabilities,
-  useHouseQuotas,
   useVideoGenStatus,
-  useAntigravitySkills
+  useAntigravitySkills,
+  useLocalEngines
 } from '../api/client';
 
 const STAGE_ORDER = ['text', 'vision', 'image', 'speech', 'audio', 'video'];
@@ -38,92 +33,92 @@ export default function Agents() {
   const [expandedStage, setExpandedStage] = useState<string | null>(null);
 
   const { data: caps, refetch: refetchCaps, isLoading: isCapsLoading } = useOpenRouterCapabilities();
-  const { data: houseQuotas } = useHouseQuotas();
   const { data: videoGenStatus } = useVideoGenStatus();
   const { data: agySkills } = useAntigravitySkills();
+  const { data: localEnginesData } = useLocalEngines();
 
-  const textModel = caps?.stages?.text?.primary_free_model || 'Gemini Free / Spark-X2.5-4B';
+  const textModel = caps?.stages?.text?.primary_free_model || 'Gemini free / Spark-X2.5-4B';
   const visionModel = caps?.stages?.vision?.primary_free_model || 'FFmpeg + Faster-Whisper CPU';
-  const imageModel = caps?.stages?.image?.primary_free_model || 'Wikimedia + Pexels + Flux ($0)';
+  const imageModel = caps?.stages?.image?.primary_free_model || 'Wikimedia + Pexels + Flux';
   const speechModel = caps?.stages?.speech?.primary_free_model || 'Edge-TTS + Kokoro-82M ONNX';
 
   const agents = [
     {
-      step: '01',
-      name: 'Niche Scorer',
-      role: 'Demand & Retention Evaluator',
+      step: '1',
+      name: 'Niche scorer',
+      role: 'Demand and retention scoring',
       stageKey: 'text',
       primaryEngine: textModel,
       fallbackEngine: 'Local Spark-X2.5-4B (Q4_K_M GGUF)',
-      ramProfile: '0 MB Cloud / ~240 MB KV Cap Offline',
-      ioContract: 'Topic String -> 50-Point Retention & CPM Breakdown JSON',
-      guardrail: 'Enforces $0.00 Double-Lock on cloud calls',
-      desc: 'Evaluates search demand, curiosity gap strength, and documentary replay value before scripting begins.',
+      ramProfile: '0 MB cloud / ~240 MB KV cap offline',
+      ioContract: 'Topic -> 5-dimension retention scorecard JSON',
+      guardrail: 'Free cloud models only ($0.00)',
+      desc: 'Evaluates search demand, competition, shelf life, visual density, and viewer value before scripting.',
       icon: Target
     },
     {
-      step: '02',
-      name: 'Viral Researcher',
-      role: 'Grounded Fact Dossier',
+      step: '2',
+      name: 'Fact researcher',
+      role: 'Grounded source dossier',
       stageKey: 'text',
       primaryEngine: 'Wikipedia REST + Wikimedia Commons + yt-dlp',
-      fallbackEngine: 'Cached Workspace Research Dossier',
-      ramProfile: '~45 MB HTTP / Zero Local GPU',
-      ioContract: 'Topic -> Verified Dates, Entities, Quotes & Archival Stills',
+      fallbackEngine: 'Cached workspace research dossier',
+      ramProfile: '~45 MB HTTP / 0 MB local GPU',
+      ioContract: 'Topic -> verified dates, entities, quotes & archival stills',
       guardrail: 'Blocks fabricated dates and unverified claims',
-      desc: 'Retrieves real historical facts, archival photographs, and grounded entities so scripts stay factual.',
+      desc: 'Retrieves historical facts, archival photographs, and named entities so scripts stay grounded.',
       icon: Zap
     },
     {
-      step: '03',
-      name: 'Universal Director Planner',
-      role: 'U1-U8 Beat & Sound Architect',
+      step: '3',
+      name: 'Director planner',
+      role: 'U1–U8 beat and sound plan',
       stageKey: 'text',
       primaryEngine: textModel,
-      fallbackEngine: 'Spark-X2.5-4B + Antigravity SKILL.md Sync',
+      fallbackEngine: 'Spark-X2.5-4B + local playbooks',
       ramProfile: 'Auto-sleeps after 75s idle',
-      ioContract: 'Fact Dossier + U1-U8 Style -> 3-Layer Sound & Beat Manifest',
-      guardrail: 'Injects synced universal-video-director SKILL.md + Reflexion rules',
-      desc: 'Structures U1-U8 visual beats, 5-block standalone prompts, material Foley cues, and 0.40s climax audio cuts.',
+      ioContract: 'Fact dossier + U1–U8 style -> 3-layer sound & beat manifest',
+      guardrail: 'Applies saved editorial rules and user preferences',
+      desc: 'Structures U1–U8 visual beats, 5-block shot prompts, Foley cues, and 0.40s pre-climax audio cuts.',
       icon: Cpu
     },
     {
-      step: '04',
-      name: 'Visual & U4 2D Cortex',
-      role: 'B-Roll, 2D Metaphor & ZeroGPU',
+      step: '4',
+      name: 'Visual generator',
+      role: 'B-roll, 2D graphics, and ZeroGPU',
       stageKey: 'image',
       primaryEngine: `${videoGenStatus?.primary_space || 'Lightricks/LTX-2.5'} + Pexels HD`,
       fallbackEngine: imageModel,
-      ramProfile: 'Cloud ZeroGPU + Pillow 2D Metaphor CPU',
-      ioContract: '5-Block Prompt -> 1080p Parallax / U4 Stickman / Moving MP4',
-      guardrail: '300 MB LRU cache cap + last-frame continuity handoff',
-      desc: 'Synthesizes 2-layer archival parallax, U4 2D stickman metaphors, forensic dossiers, and $0 ZeroGPU hero clips.',
+      ramProfile: 'Cloud ZeroGPU + Pillow 2D CPU',
+      ioContract: '5-block prompt -> 1080p parallax, U4 2D, or MP4 clip',
+      guardrail: '300 MB scratch cache cap + frame continuity',
+      desc: 'Renders 2-layer archival parallax, U4 2D metaphors, document cards, and free ZeroGPU video clips.',
       icon: Layers
     },
     {
-      step: '05',
-      name: 'Voice & Semantic ASS',
-      role: '3-Layer Audio & Single-Line Subs',
+      step: '5',
+      name: 'Voice and captions',
+      role: '3-layer audio and subtitles',
       stageKey: 'speech',
       primaryEngine: speechModel,
-      fallbackEngine: 'Kokoro-82M int8 ONNX (Local Offline)',
-      ramProfile: '~88 MB ONNX Weights on CPU',
-      ioContract: 'Sentences -> -14 LUFS WAV + Semantic Single-Line .ASS',
-      guardrail: 'Zero weak trailing prepositions/orphans + 0.40s pre-climax Audio Cut',
-      desc: 'Generates neural narration with noun-phrase-aware single-line karaoke captions (WrapStyle: 2).',
+      fallbackEngine: 'Kokoro-82M int8 ONNX (local offline)',
+      ramProfile: '~88 MB ONNX weights on CPU',
+      ioContract: 'Sentences -> -14 LUFS WAV + single-line .ass',
+      guardrail: 'No orphan prepositions + 0.40s pre-climax audio cut',
+      desc: 'Generates TTS narration mastered to -14 LUFS with phrase-aligned single-line karaoke captions.',
       icon: Volume2
     },
     {
-      step: '06',
-      name: 'Pass 2, QA Gate & Kit',
-      role: 'Freeze Self-Heal & 5-Part Kit',
+      step: '6',
+      name: 'Assembly and QA gate',
+      role: 'Encode, freeze check, and publishing kit',
       stageKey: 'video',
       primaryEngine: `FFmpeg H.264 (-threads 4) + ${visionModel}`,
-      fallbackEngine: 'Single-Beat Orbital Re-Render Self-Repair',
-      ramProfile: 'Unloads LLM before Pass 2 (~3.2 GB freed)',
-      ioContract: 'Beats + Audio -> Top-72% Freeze Audit + MP4 + 5-Part Kit',
-      guardrail: 'Audits principal picture freezes (>2.5s) & auto-heals before QC1',
-      desc: 'Audits encoded MP4s via qa_and_caption_gate, auto-repairs frozen beats, and packages the 5-part launch kit.',
+      fallbackEngine: 'Single-beat orbital re-render',
+      ramProfile: 'Unloads LLM before encode (~3.2 GB freed)',
+      ioContract: 'Beats + audio -> freeze check, MP4, and 5-part kit',
+      guardrail: 'Detects picture freezes (>2.5s) and repairs beat before QC',
+      desc: 'Encodes H.264 MP4, verifies audio/caption sync, repairs frozen beats, and builds the publishing kit.',
       icon: Film
     }
   ];
@@ -170,150 +165,133 @@ export default function Agents() {
 
   const freeCount = caps?.catalog_strictly_free_count ?? 0;
   const totalScanned = caps?.catalog_total_scanned ?? 0;
-  const totalRecords = houseQuotas?.data?.total_records ?? 0;
-  const milestoneCap = houseQuotas?.data?.current_milestone_cap ?? 100000;
   const breakerOnCooldown = caps?.circuit_breaker?.on_cooldown ?? false;
+  const localEngines = localEnginesData?.engines || [];
 
   return (
-    <div className="animate-in fade-in min-h-full flex flex-col pb-10 space-y-5">
-      {/* Studio Header */}
+    <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--tx)]">
-              Multi-Agent Signal Topology
-            </h1>
-            <Badge variant="success">$0.00 Double-Lock Enforced</Badge>
-          </div>
-          <p className="text-[var(--mu)] text-xs mt-0.5">
-            Inspect the 6-stage documentary assembly pipeline, hardware memory handoffs, and live `$0 :free` model routing.
+          <h1 className="text-base font-medium text-[var(--tx)]">Agents</h1>
+          <p className="text-[var(--mu)] text-[13px] mt-0.5">
+            Six-stage pipeline architecture, local engine readiness, and free cloud model routing
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleRefreshCatalog}
-            disabled={isRefreshingCaps}
-          >
-            <RefreshCw
-              size={13}
-              className={
-                isRefreshingCaps ? 'animate-spin text-blue-500' : 'text-blue-600 dark:text-blue-400'
-              }
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={handleRefreshCatalog}
+          disabled={isRefreshingCaps}
+        >
+          <RefreshCw
+            size={14}
+            className={isRefreshingCaps ? 'animate-spin text-[var(--mu)]' : 'text-[var(--mu)]'}
+          />
+          <span>{isRefreshingCaps ? 'Scanning models...' : 'Rescan models'}</span>
+        </Button>
+      </div>
+
+      {/* Plain tabular summary (zero decorative donut gauges) */}
+      <div className="glass-panel p-5 grid grid-cols-1 md:grid-cols-3 gap-5 md:divide-x divide-[var(--ln)]">
+        <div className="md:pr-5">
+          <span className="text-xs text-[var(--mu)]">Free cloud models</span>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-medium timecode text-[var(--tx)]">{freeCount}</span>
+            <span className="text-xs font-mono text-[var(--mu)]">/ {totalScanned} scanned</span>
+          </div>
+          <p className="text-xs text-[var(--mu)] mt-1">
+            Verified $0.00 prompt and completion endpoints
+          </p>
+        </div>
+
+        <div className="md:px-5">
+          <span className="text-xs text-[var(--mu)]">Failover &amp; circuit breaker</span>
+          <div className="mt-1 flex items-center gap-2 flex-wrap">
+            <span
+              className="tally"
+              data-state={breakerOnCooldown ? 'warn' : 'ok'}
+              aria-hidden="true"
             />
-            <span>{isRefreshingCaps ? 'Scanning Catalog...' : 'Rescan Free Catalog'}</span>
-          </Button>
+            <span className="text-[15px] font-medium text-[var(--tx)]">
+              {breakerOnCooldown ? 'Cooldown active' : 'Ready'}
+            </span>
+            <Badge variant="neutral">
+              {caps?.api_key_configured ? 'OpenRouter configured' : 'Gemini + local'}
+            </Badge>
+          </div>
+          <p className="text-xs text-[var(--mu)] mt-1">
+            {breakerOnCooldown
+              ? `Routing to local engines (${Math.round(caps?.circuit_breaker?.remaining_seconds || 0)}s remaining)`
+              : 'Switches automatically to local engines on quota or HTTP 429'}
+          </p>
+        </div>
 
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => handleRunBenchmark()}
-            disabled={isTesting}
-          >
-            {isTesting ? <Loader2 size={13} className="animate-spin" /> : <Activity size={13} />}
-            <span>{isTesting ? 'Pinging Router...' : 'Benchmark Brain'}</span>
-          </Button>
+        <div className="md:pl-5">
+          <span className="text-xs text-[var(--mu)]">Local production engines</span>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="text-2xl font-medium timecode text-[var(--tx)]">
+              {localEngines.filter((e) => e.state === 'ready').length}
+            </span>
+            <span className="text-xs font-mono text-[var(--mu)]">
+              / {localEngines.length || 5} ready
+            </span>
+          </div>
+          <p className="text-xs text-[var(--mu)] mt-1">
+            FFmpeg, Spark-X2.5 GGUF, Kokoro ONNX, Edge-TTS, Whisper
+          </p>
         </div>
       </div>
 
-      {/* 3-Zone Telemetry & ProgressRing Strip */}
-      <div className="glass-panel p-5 grid grid-cols-1 md:grid-cols-3 gap-5 md:divide-x divide-[var(--ln-subtle)]">
-        <div className="flex items-center justify-between gap-3 md:pr-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-              Strictly-Free Cloud Models
-            </span>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-3xl font-extrabold font-mono text-[var(--tx)] tabular-nums">
-                {freeCount}
-              </span>
-              <span className="text-xs font-mono text-[var(--mu)]">
-                / {totalScanned} cataloged
-              </span>
-            </div>
-            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-              Pricing verified 0.00 across all tokens
-            </p>
-          </div>
-          <ProgressRing
-            value={freeCount}
-            max={Math.max(1, totalScanned || 100)}
-            size={54}
-            color="var(--ok)"
-            centerText={`${freeCount}`}
-            label="Strictly free models discovered"
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-3 md:px-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-              Circuit Breaker &amp; Failover
-            </span>
-            <div className="mt-1 flex items-center gap-2">
-              <span className="text-lg font-extrabold text-[var(--tx)]">
-                {breakerOnCooldown ? 'Cooldown Active' : 'Healthy & Armed'}
-              </span>
-              <Badge variant={caps?.api_key_configured ? 'success' : 'info'}>
-                {caps?.api_key_configured ? 'OpenRouter Ready' : 'Gemini + Local'}
-              </Badge>
-            </div>
-            <p className="text-[11px] text-[var(--mu)] mt-0.5">
-              {breakerOnCooldown
-                ? `Auto-skipping to local engines (${Math.round(caps?.circuit_breaker?.remaining_seconds || 0)}s left)`
-                : '0ms instant failover on HTTP 402 / 429'}
-            </p>
-          </div>
-          <div
-            className={`w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0 ${
-              breakerOnCooldown
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400'
-                : 'bg-blue-600/15 border-blue-500/30 text-blue-600 dark:text-blue-400'
-            }`}
-          >
-            {breakerOnCooldown ? <AlertTriangle size={20} /> : <ShieldCheck size={20} />}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 md:pl-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-              5-House Memory Corpus
-            </span>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-2xl font-extrabold font-mono text-[var(--tx)] tabular-nums">
-                {totalRecords.toLocaleString()}
-              </span>
-              <span className="text-xs font-mono text-[var(--mu)]">records</span>
-            </div>
-            <p className="text-[11px] text-[var(--mu)] mt-0.5">
-              BM25 few-shot retrieval active (0 VRAM)
-            </p>
-          </div>
-          <ProgressRing
-            value={totalRecords}
-            max={Math.max(1, milestoneCap)}
-            size={54}
-            color="var(--ac)"
-            label="5-House milestone memory ratio"
-          />
-        </div>
-      </div>
-
-      {/* Interactive 6-Node Pipeline Signal Graph (Click Any Node to Inspect) */}
+      {/* Live Local-Engine Readiness Probe */}
       <div className="glass-panel p-5 space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--tx)]">
-            Interactive 6-Stage Execution Chain (Select any node to inspect contract &amp; hardware profile)
-          </h2>
-          <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400">
-            Selected: {activeAgent.step} · {activeAgent.name}
+          <h2 className="text-[14px] font-medium text-[var(--tx)]">Local engine readiness</h2>
+          <span className="text-xs text-[var(--mu)]">
+            Checked from active Python environment &amp; model folder
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          {localEngines.map((eng) => {
+            const tallyState =
+              eng.state === 'ready' ? 'ok' : eng.state === 'sleeping' ? 'warn' : 'live';
+            const stateLabel =
+              eng.state === 'ready' ? 'Ready' : eng.state === 'sleeping' ? 'Sleeping' : 'Missing';
+            return (
+              <div key={eng.id} className="glass-subcard p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-[var(--tx)] truncate">
+                    {eng.name}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--mu)] shrink-0">
+                    <span className="tally" data-state={tallyState} aria-hidden="true" />
+                    <span>{stateLabel}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--mu)] truncate" title={eng.detail}>
+                  {eng.detail}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Six pipeline stages */}
+      <div className="glass-panel p-5 space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-[14px] font-medium text-[var(--tx)]">Pipeline stages</h2>
+          <Meta
+            className="text-xs text-[var(--mu)]"
+            items={[
+              <span className="font-mono">Stage {activeAgent.step}</span>,
+              activeAgent.name
+            ]}
+          />
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {agents.map((ag, idx) => {
             const Icon = ag.icon;
             const isSelected = idx === selectedAgentIdx;
@@ -321,34 +299,26 @@ export default function Agents() {
               <button
                 key={ag.name}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedAgentIdx(idx)}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 relative ${
+                className={`p-3 rounded-md text-left transition-colors cursor-pointer flex flex-col justify-between gap-2.5 ${
                   isSelected
-                    ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-600/25'
-                    : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
+                    ? 'bg-[var(--ac-soft)] text-[var(--tx)] ring-1 ring-inset ring-[var(--ac)]'
+                    : 'glass-subcard'
                 }`}
               >
                 <div className="flex items-center justify-between w-full">
-                  <span
-                    className={`font-mono text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
-                      isSelected
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[var(--input-bg)] text-[var(--mu)] border border-[var(--ln-subtle)]'
-                    }`}
-                  >
-                    {ag.step}
-                  </span>
-                  <Icon size={15} className={isSelected ? 'text-white' : 'text-blue-600 dark:text-blue-400'} />
+                  <span className="font-mono text-xs text-[var(--mu)]">{ag.step}</span>
+                  <Icon
+                    size={14}
+                    className={isSelected ? 'text-[var(--ac)]' : 'text-[var(--mu)]'}
+                  />
                 </div>
                 <div>
-                  <div className="text-xs font-bold leading-tight">{ag.name}</div>
-                  <div
-                    className={`text-[10px] mt-0.5 truncate ${
-                      isSelected ? 'text-blue-100' : 'text-[var(--mu)]'
-                    }`}
-                  >
-                    {ag.role}
+                  <div className="text-[13px] font-medium leading-snug text-[var(--tx)]">
+                    {ag.name}
                   </div>
+                  <div className="text-xs mt-0.5 truncate text-[var(--mu)]">{ag.role}</div>
                 </div>
               </button>
             );
@@ -356,135 +326,112 @@ export default function Agents() {
         </div>
       </div>
 
-      {/* Antigravity Mode 3 Hybrid Skill Bridge Live Telemetry */}
-      <div className="glass-panel p-5 space-y-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] flex items-center gap-2">
-              <span>Antigravity Mode 3 Hybrid Skill Bridge</span>
-              <Badge variant="success">
-                {agySkills?.synced_skills_count ?? 4} Skills Live
-              </Badge>
-              {agySkills?.qa_script_available && (
-                <Badge variant="info">qa_and_caption_gate.py Active</Badge>
-              )}
-            </h2>
-            <p className="text-[11px] text-[var(--mu)] mt-0.5">
-              Dynamically reads installed `SKILL.md` playbooks from `{agySkills?.plugins_root_label || '~/.gemini/config/plugins'}` at $0 quota cost ({agySkills?.agent_execution_backend || 'skill_synced_zero_cost_router'}).
-            </p>
+      {/* Synced Video Direction Playbooks (clean labels, no internal paths) */}
+      {agySkills?.synced_skills && agySkills.synced_skills.length > 0 && (
+        <div className="glass-panel p-5 space-y-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className="text-[14px] font-medium text-[var(--tx)]">Direction playbooks</h2>
+              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
+                <span className="tally" data-state="ok" aria-hidden="true" />
+                <span className="font-mono text-[var(--tx)]">
+                  {agySkills.synced_skills_count}
+                </span>
+                <span>synced</span>
+              </span>
+            </div>
+            <span className="font-mono text-xs text-[var(--mu)]">
+              {agySkills?.unified_styles?.length ?? 9} styles (Auto + U1–U8)
+            </span>
           </div>
-          <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-            {agySkills?.unified_styles?.length ?? 9} Unified Styles (AUTO + U1–U8)
-          </span>
-        </div>
 
-        {agySkills?.synced_skills && agySkills.synced_skills.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             {agySkills.synced_skills.map((sk) => (
               <div key={`${sk.plugin}-${sk.name}`} className="glass-subcard p-3 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[var(--tx)] truncate">{sk.name}</span>
-                  <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="text-[13px] font-medium text-[var(--tx)] truncate">
+                    {sk.name}
+                  </span>
+                  <span className="tally" data-state="ok" aria-hidden="true" />
                 </div>
-                <div className="text-[10px] font-mono text-blue-600 dark:text-blue-400 truncate">
-                  {sk.plugin}
-                </div>
-                <p className="text-[11px] text-[var(--mu)] line-clamp-2 leading-snug">
+                <p className="text-xs text-[var(--mu)] line-clamp-2 leading-snug">
                   {sk.description}
                 </p>
               </div>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Main 2-Column Workspace: 7/12 Agent Deep-Dive & Live Benchmark | 5/12 6-Modality Router Cards */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT (7/12): Active Subsystem Deep-Dive + Live Prompt Benchmark Console */}
         <div className="xl:col-span-7 flex flex-col gap-5 min-w-0">
-          {/* Selected Node Deep-Dive Card */}
-          <div className="prismatic-launch-card p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
-                  <ActiveAgentIcon size={20} />
+          <div className="glass-panel divide-y divide-[var(--ln)]">
+            <div className="p-5 space-y-1.5">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  <ActiveAgentIcon size={15} className="text-[var(--mu)] shrink-0" />
+                  <span className="font-mono text-xs text-[var(--mu)]">
+                    Stage {activeAgent.step}
+                  </span>
+                  <h2 className="text-[15px] font-medium text-[var(--tx)]">
+                    {activeAgent.name}
+                  </h2>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-cyan-300">
-                      STAGE {activeAgent.step}
-                    </span>
-                    <h2 className="text-lg font-extrabold text-white tracking-tight">
-                      {activeAgent.name}
-                    </h2>
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold uppercase">
-                      Operational
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 mt-0.5">{activeAgent.desc}</p>
-                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
+                  <span className="tally" data-state="ok" aria-hidden="true" />
+                  <span>Ready</span>
+                </span>
               </div>
+              <p className="text-[13px] text-[var(--mu)]">{activeAgent.desc}</p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-white/8 border border-white/12 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Primary Active Engine
-                </span>
-                <span className="font-mono font-semibold text-white block break-all">
+            <dl className="divide-y divide-[var(--ln)] text-[13px]">
+              <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
+                <dt className="text-xs text-[var(--mu)] shrink-0">Primary engine</dt>
+                <dd className="font-mono text-xs text-[var(--tx)] sm:text-right break-all">
                   {activeAgent.primaryEngine}
-                </span>
+                </dd>
               </div>
-
-              <div className="p-3 rounded-xl bg-white/8 border border-white/12 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                  Offline / Rate-Limit Fallback
-                </span>
-                <span className="font-mono font-semibold text-cyan-200 block break-all">
+              <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
+                <dt className="text-xs text-[var(--mu)] shrink-0">Offline fallback</dt>
+                <dd className="font-mono text-xs text-[var(--tx)] sm:text-right break-all">
                   {activeAgent.fallbackEngine}
-                </span>
+                </dd>
               </div>
-
-              <div className="p-3 rounded-xl bg-white/8 border border-white/12 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <HardDrive size={11} />
-                  <span>16 GB Laptop Footprint</span>
-                </span>
-                <span className="font-semibold text-emerald-300 block">{activeAgent.ramProfile}</span>
+              <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
+                <dt className="text-xs text-[var(--mu)] shrink-0">Memory footprint</dt>
+                <dd className="text-[var(--tx)] sm:text-right">{activeAgent.ramProfile}</dd>
               </div>
-
-              <div className="p-3 rounded-xl bg-white/8 border border-white/12 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                  <ShieldCheck size={11} />
-                  <span>Active Guardrail</span>
-                </span>
-                <span className="font-semibold text-amber-200 block">{activeAgent.guardrail}</span>
+              <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
+                <dt className="text-xs text-[var(--mu)] shrink-0">Guardrail</dt>
+                <dd className="text-[var(--tx)] sm:text-right">{activeAgent.guardrail}</dd>
               </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-black/35 border border-white/10 flex items-center justify-between gap-2 text-xs font-mono">
-              <span className="text-slate-400 shrink-0">I/O Contract:</span>
-              <span className="text-sky-200 truncate">{activeAgent.ioContract}</span>
-            </div>
+              <div className="px-5 py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-4">
+                <dt className="text-xs text-[var(--mu)] shrink-0">I/O contract</dt>
+                <dd className="font-mono text-xs text-[var(--tx)] sm:text-right">
+                  {activeAgent.ioContract}
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          {/* Interactive Brain Latency & Hook Benchmark Runner */}
           <div className="glass-panel p-5 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <h3 className="text-sm font-bold text-[var(--tx)]">
-                  Live Brain Router &amp; Hook Benchmark
-                </h3>
-                <p className="text-[11px] text-[var(--mu)]">
-                  Send a real test topic through the active `$0` brain waterfall and measure end-to-end latency.
+                <h3 className="text-[14px] font-medium text-[var(--tx)]">Router benchmark</h3>
+                <p className="text-xs text-[var(--mu)] mt-0.5">
+                  Send a test topic through the model router and measure round-trip latency
                 </p>
               </div>
               {benchLatency && (
-                <Badge variant="success">Round-Trip: {benchLatency}</Badge>
+                <Badge variant="success">
+                  <span>Round-trip</span>
+                  <span className="font-mono">{benchLatency}</span>
+                </Badge>
               )}
             </div>
 
-            <form onSubmit={handleRunBenchmark} className="flex flex-col sm:flex-row gap-2.5">
+            <form onSubmit={handleRunBenchmark} className="flex flex-col sm:flex-row gap-2">
               <label htmlFor="agent-bench-topic" className="visually-hidden-input">
                 Benchmark test topic
               </label>
@@ -493,33 +440,29 @@ export default function Agents() {
                 type="text"
                 value={benchTopic}
                 onChange={(e) => setBenchTopic(e.target.value)}
-                placeholder="Enter test topic (e.g. Operation Mincemeat)..."
-                className="glass-input flex-1 px-3.5 py-2.5 text-xs font-medium"
+                placeholder="Test topic, e.g. Operation Mincemeat"
+                className="glass-input flex-1 px-3 py-2 text-[13px]"
               />
-              <Button type="submit" disabled={isTesting} className="shrink-0">
-                {isTesting ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
-                <span>{isTesting ? 'Running...' : 'Run Live Test'}</span>
+              <Button type="submit" variant="primary" disabled={isTesting} className="shrink-0">
+                {isTesting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+                <span>{isTesting ? 'Running...' : 'Run test'}</span>
               </Button>
             </form>
 
             {testError && (
-              <div role="alert" className="p-3 rounded-xl bg-red-500/12 border border-red-500/40 text-xs text-red-700 dark:text-red-300">
+              <div role="alert" className="px-3 py-2 rounded-md bg-red-500/10 text-[13px] text-[var(--er)]">
                 {testError}
               </div>
             )}
 
             {benchHooks.length > 0 && (
               <div className="space-y-2 pt-1" role="status">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-                  Live Router Output ({benchHooks.length} hooks):
+                <span className="text-xs text-[var(--mu)]">
+                  Router output (<span className="font-mono">{benchHooks.length}</span> hooks)
                 </span>
                 {benchHooks.map((h, i) => (
-                  <div
-                    key={i}
-                    className="glass-subcard p-3 text-xs font-medium text-[var(--tx)] flex items-center justify-between gap-2"
-                  >
-                    <span>"{h}"</span>
-                    <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div key={i} className="glass-subcard px-3 py-2.5 text-[13px] text-[var(--tx)]">
+                    {h}
                   </div>
                 ))}
               </div>
@@ -527,26 +470,20 @@ export default function Agents() {
           </div>
         </div>
 
-        {/* RIGHT (5/12): 6-Modality Hybrid Routing Stack */}
-        <div className="xl:col-span-5 glass-panel p-5 space-y-3.5 min-w-0">
-          <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--tx)]">
-                6-Modality `$0` Routing Stack
-              </h2>
-              <p className="text-[11px] text-[var(--mu)]">
-                Click any modality card to inspect discovered `:free` cloud candidates
-              </p>
-            </div>
-            <Badge variant="info">Live Map</Badge>
+        <div className="xl:col-span-5 glass-panel divide-y divide-[var(--ln)] min-w-0">
+          <div className="p-5">
+            <h2 className="text-[14px] font-medium text-[var(--tx)]">Modality routing</h2>
+            <p className="text-xs text-[var(--mu)] mt-0.5">
+              Select a modality row to view available free cloud endpoints
+            </p>
           </div>
 
           {isCapsLoading ? (
-            <div className="p-8 text-center text-xs text-[var(--mu)]">
-              Scanning multimodal `:free` catalog...
+            <div className="p-8 text-center text-[13px] text-[var(--mu)]">
+              Scanning free model catalog...
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-[var(--ln)]">
               {STAGE_ORDER.map((stageKey) => {
                 const st = caps?.stages?.[stageKey];
                 if (!st) return null;
@@ -554,7 +491,7 @@ export default function Agents() {
                 const isExpanded = expandedStage === stageKey;
 
                 return (
-                  <div key={stageKey} className="glass-subcard p-3.5 space-y-2">
+                  <div key={stageKey} className="px-5 py-3.5 space-y-1.5">
                     <button
                       type="button"
                       aria-expanded={isExpanded}
@@ -562,36 +499,41 @@ export default function Agents() {
                       className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="px-2 py-0.5 rounded-md bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-mono text-[11px] font-extrabold uppercase">
+                        <span
+                          className="tally"
+                          data-state={isCloudActive ? 'ok' : undefined}
+                          aria-hidden="true"
+                        />
+                        <span className="font-mono text-xs text-[var(--mu)] w-14 shrink-0">
                           {stageKey}
                         </span>
-                        <span className="font-mono text-xs font-semibold text-[var(--tx)] truncate">
-                          {st.primary_free_model || 'Deterministic Local Engine'}
+                        <span className="font-mono text-xs text-[var(--tx)] truncate">
+                          {st.primary_free_model || 'Local engine'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <Badge variant={isCloudActive ? 'success' : 'neutral'}>
-                          {isCloudActive ? `${st.free_models_count} Free` : 'Local'}
-                        </Badge>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-xs text-[var(--mu)]">
+                          {isCloudActive ? `${st.free_models_count} free` : 'Local'}
+                        </span>
                         <ArrowRight
-                          size={12}
-                          className={`text-[var(--mu)] transition-transform ${
+                          size={13}
+                          className={`text-[var(--mu)] transition-transform duration-100 ${
                             isExpanded ? 'rotate-90' : ''
                           }`}
                         />
                       </div>
                     </button>
 
-                    <div className="text-[11px] text-[var(--mu)] leading-snug">
-                      <b className="text-[var(--tx)]">Local Fallback:</b> {st.local_fallback_engine}
+                    <div className="text-xs text-[var(--mu)] pl-4 leading-snug">
+                      Fallback: <span className="text-[var(--tx)]">{st.local_fallback_engine}</span>
                     </div>
 
                     {isExpanded && st.free_models && st.free_models.length > 0 && (
-                      <div className="pt-2 border-t border-[var(--ln-subtle)] flex flex-wrap gap-1.5">
+                      <div className="pt-2 pl-4 flex flex-wrap gap-1.5">
                         {st.free_models.slice(0, 8).map((mId: string) => (
                           <span
                             key={mId}
-                            className="text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--ln-subtle)] text-[var(--tx)]"
+                            className="text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--gl2)] text-[var(--mu)]"
                           >
                             {mId}
                           </span>

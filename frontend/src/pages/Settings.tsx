@@ -1,98 +1,88 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import {
-  Shield,
-  HardDrive,
-  Trash2,
-  Cpu,
-  CheckCircle2,
-  Globe,
-  ChevronRight,
-  KeyRound,
-  Save,
-  Eye,
-  EyeOff,
-  Mic,
-  Sun,
-  Moon,
-  RotateCcw
-} from 'lucide-react';
+import { Eye, EyeOff, Sun, Moon, Loader2 } from 'lucide-react';
 import {
   useSettings,
   useUpdateSettings,
   useClearAllJobs,
   useClearCache,
-  useCacheStatus
+  useCacheStatus,
+  useFailsafeStatus,
+  useTestConnection
 } from '../api/client';
-import { Button, Badge, ConfirmDialog, Tabs, Progress, ProgressRing } from '../components/ui';
+import { Button, ConfirmDialog, Tabs, Progress, Meta } from '../components/ui';
 import type { StudioTheme } from '../App';
 
 const VOICE_PROFILES = [
   {
     id: 'en-US-AndrewMultilingualNeural',
     name: 'Andrew Multilingual',
-    role: 'Warm Trailer Narrator',
-    engine: 'Edge-TTS Neural ($0)',
-    desc: 'Deep authoritative documentary baritone mastered to -14 LUFS'
+    role: 'Trailer narrator',
+    engine: 'Edge-TTS',
+    desc: 'Warm documentary baritone mastered to -14 LUFS'
   },
   {
     id: 'en-US-AvaMultilingualNeural',
     name: 'Ava Multilingual',
-    role: 'Expressive Documentary',
-    engine: 'Edge-TTS Neural ($0)',
-    desc: 'Natural investigative pacing ideal for mystery & history essays'
+    role: 'Documentary narrator',
+    engine: 'Edge-TTS',
+    desc: 'Measured investigative pacing for history and mystery essays'
   },
   {
     id: 'en-US-BrianMultilingualNeural',
     name: 'Brian Multilingual',
-    role: 'Crisp Editorial',
-    engine: 'Edge-TTS Neural ($0)',
-    desc: 'Fast articulate cadence built for Viral Edu & explainers'
+    role: 'Editorial narrator',
+    engine: 'Edge-TTS',
+    desc: 'Clear, brisk cadence for explainers and short-form essays'
   },
   {
     id: 'am_michael',
     name: 'Kokoro-82M Michael',
-    role: '100% Offline Local CPU',
+    role: 'Local offline CPU',
     engine: 'ONNX int8 (88 MB)',
-    desc: 'Runs locally with zero Wi-Fi or external network calls required'
+    desc: 'Runs locally on CPU with no network requests'
   }
 ];
 
 const THEME_MODES: Array<{ id: StudioTheme; label: string; desc: string; Icon: any }> = [
   {
-    id: 'light-glass',
-    label: 'Light Frosted Glass',
-    desc: 'Daylight acrylic surfaces with crisp slate typography',
-    Icon: Sun
-  },
-  {
     id: 'dark-glass',
-    label: 'Dark Obsidian Glass',
-    desc: 'Low-glare cinema grading suite with cobalt & cyan accents',
+    label: 'Dark',
+    desc: 'Low-glare graphite surfaces with cobalt accents',
     Icon: Moon
   },
   {
-    id: 'classic-dark',
-    label: 'Classic Studio Dark',
-    desc: 'Flat matte dark layout with zero backdrop blur overhead',
-    Icon: RotateCcw
+    id: 'light-glass',
+    label: 'Light',
+    desc: 'Paper surfaces for daylight editing',
+    Icon: Sun
   }
 ];
+
+type ProviderId = 'ollama' | 'gemini' | 'openrouter' | 'huggingface' | 'pexels' | 'moonshot';
 
 export default function Settings() {
   const { data: initialSettings, isLoading } = useSettings();
   const { data: cache } = useCacheStatus();
+  const { data: failsafeStatus } = useFailsafeStatus();
   const updateMutation = useUpdateSettings();
   const clearJobsMutation = useClearAllJobs();
   const clearCacheMutation = useClearCache();
+  const testConnectionMutation = useTestConnection();
 
-  const [activeTab, setActiveTab] = useState('Models & Credentials');
+  const [activeTab, setActiveTab] = useState('Models & credentials');
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
   const [showSecrets, setShowSecrets] = useState(false);
+  const [testingProvider, setTestingProvider] = useState<ProviderId | null>(null);
+  const [probeResults, setProbeResults] = useState<
+    Partial<Record<ProviderId, { status: string; detail: string; latency_ms?: number }>>
+  >({});
+
   const [activeTheme, setActiveTheme] = useState<StudioTheme>(() => {
     try {
-      return (localStorage.getItem('cf_studio_theme') as StudioTheme) || 'light-glass';
+      const saved = localStorage.getItem('cf_studio_theme');
+      return saved === 'light-glass' ? 'light-glass' : 'dark-glass';
     } catch {
-      return 'light-glass';
+      return 'dark-glass';
     }
   });
 
@@ -108,6 +98,7 @@ export default function Settings() {
     gemini_key: '',
     openrouter_api_key: '',
     hf_token: '',
+    pexels_key: '',
     moonshot_api_key: ''
   });
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
@@ -136,109 +127,122 @@ export default function Settings() {
     setSaveError(false);
     try {
       await updateMutation.mutateAsync(settings);
-      setSaveStatus('Preferences saved and secrets masked safely.');
+      setSaveStatus('Preferences saved');
       setTimeout(() => setSaveStatus(null), 3500);
     } catch {
       setSaveError(true);
-      setSaveStatus('Failed to save settings.');
+      setSaveStatus('Failed to save preferences');
+    }
+  };
+
+  const handleTestProvider = async (provider: ProviderId, candidateKey?: string) => {
+    setTestingProvider(provider);
+    try {
+      const res = await testConnectionMutation.mutateAsync({
+        provider,
+        api_key: candidateKey
+      });
+      setProbeResults((prev) => ({
+        ...prev,
+        [provider]: { status: res.status, detail: res.detail, latency_ms: res.latency_ms }
+      }));
+    } catch (err: any) {
+      setProbeResults((prev) => ({
+        ...prev,
+        [provider]: { status: 'error', detail: err?.message || 'Probe failed' }
+      }));
+    } finally {
+      setTestingProvider(null);
     }
   };
 
   if (isLoading) {
-    return <div className="p-10 text-center text-xs text-[var(--mu)]">Loading studio settings...</div>;
+    return <div className="p-10 text-center text-[13px] text-[var(--mu)]">Loading settings...</div>;
   }
 
-  const activeFrontendHost = settings.custom_domain || runtimeHost || 'Active Browser Host';
-  const activeApiHost = initialSettings?.api_host || 'Configured Backend Proxy';
-  const activeStorageRoot = initialSettings?.storage_root || 'Workspace Storage';
-  const activeModelsRoot = initialSettings?.models_root || 'Local Models Root';
+  const activeFrontendHost = settings.custom_domain || runtimeHost || 'Active browser host';
+  const activeApiHost = initialSettings?.api_host || 'Configured backend proxy';
+  const activeStorageRoot = initialSettings?.storage_root || 'Workspace storage';
+  const activeModelsRoot = initialSettings?.models_root || 'Local models root';
   const tempMb = Number(cache?.temp_mb ?? 0);
 
   const agyBridge = initialSettings?.antigravity_bridge;
   const providerReadiness = [
-    { name: 'Antigravity Mode 3', ready: agyBridge ? agyBridge.status === 'active' : true },
+    { name: 'Director skills', ready: agyBridge ? agyBridge.status === 'active' : true },
     { name: 'Gemini AI Studio', ready: Boolean(settings.gemini_key) },
-    { name: 'Pexels HD B-Roll', ready: Boolean(initialSettings?.pexels_key) },
-    { name: 'YouTube Data v3', ready: Boolean(initialSettings?.youtube_key) },
-    { name: 'OpenRouter :free', ready: Boolean(settings.openrouter_api_key) },
-    { name: 'HF ZeroGPU Video', ready: Boolean(settings.hf_token) },
-    { name: 'Kokoro-82M Offline', ready: true }
+    { name: 'Pexels HD', ready: Boolean(settings.pexels_key) },
+    { name: 'OpenRouter (:free)', ready: Boolean(settings.openrouter_api_key) },
+    { name: 'Hugging Face ZeroGPU', ready: Boolean(settings.hf_token) },
+    { name: 'Local Spark GGUF', ready: true }
   ];
   const readyCount = providerReadiness.filter((p) => p.ready).length;
+
+  const renderProbeStatus = (provider: ProviderId) => {
+    const r = probeResults[provider];
+    if (!r) return null;
+    const tone =
+      r.status === 'ok'
+        ? 'text-[var(--ok)]'
+        : r.status === 'missing'
+        ? 'text-[var(--wa)]'
+        : 'text-[var(--er)]';
+    return (
+      <p className={`text-[11px] font-mono mt-1 ${tone}`}>
+        {r.detail}
+        {typeof r.latency_ms === 'number' && r.latency_ms > 0 ? ` (${r.latency_ms}ms)` : ''}
+      </p>
+    );
+  };
 
   return (
     <form
       onSubmit={handleSave}
       action="/api/settings"
       method="POST"
-      className="animate-in fade-in min-h-full flex flex-col max-w-6xl mx-auto w-full pb-10 space-y-5"
+      className="min-h-full flex flex-col max-w-5xl mx-auto w-full pb-10 space-y-5"
     >
-      {/* Sticky Studio Preferences Header */}
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--tx)]">
-              Studio Control Center
-            </h1>
-            <Badge variant="success">$0.00 Strictly Free Lock</Badge>
-          </div>
-          <p className="text-[var(--mu)] text-xs mt-0.5">
-            Manage free-tier provider keys, narrator voice defaults, theme mode, and dynamic storage guardrails.
+          <h1 className="text-base font-medium text-[var(--tx)]">Settings</h1>
+          <p className="text-[var(--mu)] text-[13px] mt-0.5">
+            Provider credentials, connection probes, voice defaults, appearance, and storage recovery
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           {saveStatus && (
             <span
               role="status"
-              className={`text-xs font-semibold ${
-                saveError ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'
-              }`}
+              className={`text-xs ${saveError ? 'text-[var(--er)]' : 'text-[var(--ok)]'}`}
             >
               {saveStatus}
             </span>
           )}
           <Button type="submit" variant="primary" disabled={updateMutation.isPending}>
-            <Save size={13} />
-            <span>{updateMutation.isPending ? 'Saving...' : 'Save Preferences'}</span>
+            <span>{updateMutation.isPending ? 'Saving...' : 'Save preferences'}</span>
           </Button>
         </div>
       </div>
 
-      {/* Live Provider Readiness Matrix Banner */}
-      <div className="glass-panel p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <ProgressRing
-            value={readyCount}
-            max={providerReadiness.length}
-            size={50}
-            color="var(--ok)"
-            centerText={`${readyCount}/${providerReadiness.length}`}
-            label="Configured zero-cost studio providers"
-          />
-          <div>
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--tx)]">
-              Live Provider &amp; Local Engine Readiness
-            </h2>
-            <p className="text-[11px] text-[var(--mu)]">
-              Active credentials detected in `.env` (secrets remain masked in all API responses)
-            </p>
-          </div>
+      <div className="glass-panel px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="text-[13px] font-medium text-[var(--tx)]">Providers</h2>
+          <span className="font-mono text-xs text-[var(--mu)]">
+            {readyCount}/{providerReadiness.length} configured
+          </span>
         </div>
 
-        <div className="pill-row-balance items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
           {providerReadiness.map((prov) => (
             <span
               key={prov.name}
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border inline-flex items-center gap-1.5 ${
-                prov.ready
-                  ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-[var(--gl2)] border-[var(--ln-subtle)] text-[var(--mu)]'
+              className={`inline-flex items-center gap-1.5 ${
+                prov.ready ? 'text-[var(--tx)]' : 'text-[var(--mu)]'
               }`}
             >
               <span
-                className={`w-1.5 h-1.5 rounded-xs ${
-                  prov.ready ? 'bg-emerald-500' : 'bg-slate-400'
-                }`}
+                className="tally"
+                data-state={prov.ready ? 'ok' : undefined}
+                aria-hidden="true"
               />
               <span>{prov.name}</span>
             </span>
@@ -246,72 +250,77 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* Accessible Single-Row Settings Tablist */}
       <div className="-mb-2">
         <Tabs
-          tabs={['Models & Credentials', 'Audio & Appearance', 'Network & Storage']}
+          tabs={['Models & credentials', 'Audio & appearance', 'Network & storage']}
           activeTab={activeTab}
           onChange={setActiveTab}
           ariaLabel="System settings categories"
         />
       </div>
 
-      {/* =================================================================== */}
-      {/* TAB 1: MODELS & MASKED CREDENTIALS                                  */}
-      {/* =================================================================== */}
+      {/* Tab 1: Models & credentials */}
       <div
         role="tabpanel"
-        aria-label="Models & Credentials"
-        hidden={activeTab !== 'Models & Credentials'}
+        aria-label="Models & credentials"
+        hidden={activeTab !== 'Models & credentials'}
       >
-        {activeTab === 'Models & Credentials' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left (5/12): Local CPU Brain & Offline Mode */}
-            <div className="lg:col-span-5 glass-panel p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">
-                    <Cpu size={16} />
-                  </div>
-                  <div>
-                    <h2 className="font-bold text-[var(--tx)] text-sm">Local CPU Brain</h2>
-                    <p className="text-[11px] text-[var(--mu)]">16 GB RAM Sequencer Protected</p>
-                  </div>
-                </div>
-                <Badge variant="info">{activeModelsRoot}</Badge>
+        {activeTab === 'Models & credentials' && (
+          <div className="space-y-5">
+            <div className="glass-panel divide-y divide-[var(--ln)]">
+              <div className="px-5 py-3.5 flex items-center justify-between flex-wrap gap-2">
+                <h2 className="text-[14px] font-medium text-[var(--tx)]">Model routing</h2>
+                <span className="font-mono text-xs text-[var(--mu)]">{activeModelsRoot}</span>
               </div>
 
-              <div className="space-y-1.5 text-xs">
-                <label htmlFor="setting-ollama-model" className="text-[var(--tx)] font-semibold block">
-                  Local GGUF / Ollama Model Identifier
-                </label>
-                <input
-                  id="setting-ollama-model"
-                  name="ollama_model"
-                  type="text"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={settings.ollama_model || 'SparkLLM/Spark-X2.5-4B'}
-                  onChange={(e) => setSettings({ ...settings, ollama_model: e.target.value })}
-                  className="glass-input px-3 py-2.5 font-mono text-xs w-full"
-                  placeholder="SparkLLM/Spark-X2.5-4B"
-                />
-                <p className="text-[var(--mu)] text-[11px] leading-relaxed">
-                  Wakes on demand with `-c 8192` KV-cache cap, sleeps after 75s idle, and unloads before Pass 2 FFmpeg encoding.
-                </p>
+              <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:items-center">
+                <div className="md:col-span-5">
+                  <label
+                    htmlFor="setting-ollama-model"
+                    className="text-[13px] font-medium text-[var(--tx)] block"
+                  >
+                    Local GGUF / Ollama model
+                  </label>
+                  <p className="text-xs text-[var(--mu)] mt-0.5 leading-relaxed">
+                    Wakes on demand (-c 8192 KV cap), sleeps after 75s idle, and unloads before FFmpeg encoding
+                  </p>
+                  {renderProbeStatus('ollama')}
+                </div>
+                <div className="md:col-span-7 flex items-center gap-2">
+                  <input
+                    id="setting-ollama-model"
+                    name="ollama_model"
+                    type="text"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={settings.ollama_model || 'SparkLLM/Spark-X2.5-4B'}
+                    onChange={(e) => setSettings({ ...settings, ollama_model: e.target.value })}
+                    className="glass-input px-3 py-2 font-mono text-xs w-full"
+                    placeholder="SparkLLM/Spark-X2.5-4B"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={testingProvider === 'ollama'}
+                    onClick={() => handleTestProvider('ollama')}
+                  >
+                    {testingProvider === 'ollama' && <Loader2 size={12} className="animate-spin" />}
+                    <span>Test</span>
+                  </Button>
+                </div>
               </div>
 
               <label
                 htmlFor="setting-force-offline"
-                className="glass-subcard p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none"
+                className="px-5 py-4 flex items-center justify-between gap-4 cursor-pointer select-none"
               >
                 <div>
-                  <span className="text-xs font-bold text-[var(--tx)] block">
-                    Force 100% Offline Execution
+                  <span className="text-[13px] font-medium text-[var(--tx)] block">
+                    Offline mode only
                   </span>
-                  <span className="text-[11px] text-[var(--mu)]">
-                    Disables outbound cloud calls and routes strictly to local weights
+                  <span className="text-xs text-[var(--mu)]">
+                    Disable outbound cloud requests and run strictly on local weights
                   </span>
                 </div>
                 <input
@@ -320,33 +329,34 @@ export default function Settings() {
                   type="checkbox"
                   checked={Boolean(settings.force_offline)}
                   onChange={(e) => setSettings({ ...settings, force_offline: e.target.checked })}
-                  className="w-4 h-4 accent-blue-600 rounded cursor-pointer shrink-0"
+                  className="w-4 h-4 accent-[var(--ac)] rounded cursor-pointer shrink-0"
                 />
               </label>
 
-              {/* Mode 3 Antigravity Skill Bridge & Default Engine Mode */}
-              <div className="pt-3 border-t border-[var(--ln-subtle)] space-y-2.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[var(--tx)]">Antigravity Mode 3 Skill Sync</span>
-                  <Badge variant="success">
-                    {agyBridge?.synced_skills_count ?? 4} Skills Active
-                  </Badge>
+              <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:items-center">
+                <div className="md:col-span-5">
+                  <div className="text-[13px] font-medium text-[var(--tx)]">
+                    Default routing mode
+                  </div>
+                  <Meta
+                    className="text-xs text-[var(--mu)] mt-0.5"
+                    items={[
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="tally" data-state="ok" aria-hidden="true" />
+                        <span>{agyBridge?.synced_skills_count ?? 4} playbooks synced</span>
+                      </span>,
+                      `QC gate: ${agyBridge?.qa_script_available ? 'verified' : 'built-in'}`
+                    ]}
+                  />
                 </div>
-                <p className="text-[11px] text-[var(--mu)] leading-snug">
-                  Source: <code className="font-mono">{agyBridge?.plugins_root_label || '~/.gemini/config/plugins'}</code> · QA Gate:{' '}
-                  <b className="text-[var(--tx)]">{agyBridge?.qa_script_available ? 'Verified' : 'Built-in'}</b>
-                </p>
-
-                <fieldset className="border-0 m-0 p-0 space-y-1.5">
-                  <legend className="text-[11px] font-semibold text-[var(--tx)] p-0">
-                    Default Director Brain Mode
-                  </legend>
-                  <div className="grid grid-cols-2 gap-1.5">
+                <fieldset className="md:col-span-7 border-0 m-0 p-0">
+                  <legend className="visually-hidden-input">Default routing mode</legend>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {[
-                      { id: 'auto', label: 'Auto $0 Hybrid' },
-                      { id: 'antigravity_agent', label: 'Antigravity Mode 3' },
-                      { id: 'openrouter_free', label: 'OpenRouter :free' },
-                      { id: 'offline_spark', label: 'Offline Spark' }
+                      { id: 'auto', label: 'Auto (free)' },
+                      { id: 'antigravity_agent', label: 'Director skills' },
+                      { id: 'openrouter_free', label: 'OpenRouter' },
+                      { id: 'offline_spark', label: 'Local Spark' }
                     ].map((m) => {
                       const active = (settings.default_engine_mode || 'auto') === m.id;
                       const id = `settings-engine-${m.id}`;
@@ -363,10 +373,10 @@ export default function Settings() {
                           />
                           <label
                             htmlFor={id}
-                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold block text-center cursor-pointer transition-all ${
+                            className={`px-2.5 py-2 rounded-md text-xs block text-center cursor-pointer transition-colors ${
                               active
-                                ? 'bg-blue-600 text-white border-blue-500'
-                                : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--tx)] hover:border-blue-500/45'
+                                ? 'bg-[var(--ac)] text-white font-medium'
+                                : 'glass-subcard text-[var(--mu)] hover:text-[var(--tx)]'
                             }`}
                           >
                             {m.label}
@@ -379,138 +389,141 @@ export default function Settings() {
               </div>
             </div>
 
-            {/* Right (7/12): Free-Tier API Key Vault */}
-            <div className="lg:col-span-7 glass-panel p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)] flex-wrap gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
-                    <KeyRound size={16} />
-                  </div>
-                  <div>
-                    <h2 className="font-bold text-[var(--tx)] text-sm">Free-Tier API Vault</h2>
-                    <p className="text-[11px] text-[var(--mu)]">
-                      Paste keys to unlock cloud acceleration at $0.00 billing
-                    </p>
-                  </div>
+            <div className="glass-panel divide-y divide-[var(--ln)]">
+              <div className="px-5 py-3.5 flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h2 className="text-[14px] font-medium text-[var(--tx)]">API credentials</h2>
+                  <p className="text-xs text-[var(--mu)] mt-0.5">
+                    Optional free-tier keys stored locally in <code className="font-mono">.env</code> and masked in API responses
+                  </p>
                 </div>
 
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
                   aria-pressed={showSecrets}
                   onClick={() => setShowSecrets((prev) => !prev)}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--gl2)] border border-[var(--input-border)] text-[11px] font-semibold text-[var(--tx)] flex items-center gap-1.5 cursor-pointer"
                 >
-                  {showSecrets ? <EyeOff size={12} /> : <Eye size={12} />}
-                  <span>{showSecrets ? 'Hide Keys' : 'Reveal Typed Keys'}</span>
-                </button>
+                  {showSecrets ? <EyeOff size={13} /> : <Eye size={13} />}
+                  <span>{showSecrets ? 'Hide keys' : 'Show keys'}</span>
+                </Button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="space-y-1">
-                  <label htmlFor="setting-gemini-key" className="text-[var(--tx)] font-semibold block">
-                    Gemini AI Studio Key
-                  </label>
-                  <input
-                    id="setting-gemini-key"
-                    name="gemini_key"
-                    type={showSecrets ? 'text' : 'password'}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={settings.gemini_key || ''}
-                    onChange={(e) => setSettings({ ...settings, gemini_key: e.target.value })}
-                    className="glass-input px-3 py-2.5 font-mono text-xs w-full"
-                    placeholder="AIza..."
-                  />
-                  <p className="text-[var(--mu)] text-[11px]">Primary free-tier script &amp; vision router.</p>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="setting-openrouter-key" className="text-[var(--tx)] font-semibold block">
-                    OpenRouter Key (`:free` Locked)
-                  </label>
-                  <input
-                    id="setting-openrouter-key"
-                    name="openrouter_api_key"
-                    type={showSecrets ? 'text' : 'password'}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={settings.openrouter_api_key || ''}
-                    onChange={(e) => setSettings({ ...settings, openrouter_api_key: e.target.value })}
-                    className="glass-input px-3 py-2.5 font-mono text-xs w-full"
-                    placeholder="sk-or-v1-..."
-                  />
-                  <p className="text-[var(--mu)] text-[11px]">Double-locked to `$0.00` `:free` models.</p>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="setting-hf-token" className="text-[var(--tx)] font-semibold block">
-                    Hugging Face Token (`HF_TOKEN`)
-                  </label>
-                  <input
-                    id="setting-hf-token"
-                    name="hf_token"
-                    type={showSecrets ? 'text' : 'password'}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={settings.hf_token || ''}
-                    onChange={(e) => setSettings({ ...settings, hf_token: e.target.value })}
-                    className="glass-input px-3 py-2.5 font-mono text-xs w-full"
-                    placeholder="hf_..."
-                  />
-                  <p className="text-[var(--mu)] text-[11px]">Free ZeroGPU `LTX-2.5` &amp; `Wan 2.2` video clips.</p>
-                </div>
-
-                <div className="space-y-1">
-                  <label htmlFor="setting-moonshot-key" className="text-[var(--tx)] font-semibold block">
-                    Kimi K3 / Moonshot Key (Optional)
-                  </label>
-                  <input
-                    id="setting-moonshot-key"
-                    name="moonshot_api_key"
-                    type={showSecrets ? 'text' : 'password'}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={settings.moonshot_api_key || ''}
-                    onChange={(e) => setSettings({ ...settings, moonshot_api_key: e.target.value })}
-                    className="glass-input px-3 py-2.5 font-mono text-xs w-full"
-                    placeholder="sk-..."
-                  />
-                  <p className="text-[var(--mu)] text-[11px]">Optional frontier MoE script routing.</p>
-                </div>
-              </div>
+              {[
+                {
+                  id: 'setting-gemini-key',
+                  field: 'gemini_key',
+                  provider: 'gemini' as ProviderId,
+                  label: 'Gemini AI Studio',
+                  desc: 'Primary free-tier script and vision router',
+                  placeholder: 'AIza...'
+                },
+                {
+                  id: 'setting-pexels-key',
+                  field: 'pexels_key',
+                  provider: 'pexels' as ProviderId,
+                  label: 'Pexels API key',
+                  desc: 'Free HD archival stock video B-roll search',
+                  placeholder: 'Pexels API key...'
+                },
+                {
+                  id: 'setting-openrouter-key',
+                  field: 'openrouter_api_key',
+                  provider: 'openrouter' as ProviderId,
+                  label: 'OpenRouter',
+                  desc: 'Restricted strictly to :free models ($0.00)',
+                  placeholder: 'sk-or-v1-...'
+                },
+                {
+                  id: 'setting-hf-token',
+                  field: 'hf_token',
+                  provider: 'huggingface' as ProviderId,
+                  label: 'Hugging Face (HF_TOKEN)',
+                  desc: 'Free ZeroGPU LTX-2.5 and Wan 2.2 motion clips',
+                  placeholder: 'hf_...'
+                },
+                {
+                  id: 'setting-moonshot-key',
+                  field: 'moonshot_api_key',
+                  provider: 'moonshot' as ProviderId,
+                  label: 'Moonshot / Kimi (optional)',
+                  desc: 'Optional long-context script routing',
+                  placeholder: 'sk-...'
+                }
+              ].map((cred) => {
+                const val = settings[cred.field] || '';
+                const isBusy = testingProvider === cred.provider;
+                return (
+                  <div
+                    key={cred.field}
+                    className="px-5 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:items-center"
+                  >
+                    <div className="md:col-span-5">
+                      <label
+                        htmlFor={cred.id}
+                        className="text-[13px] font-medium text-[var(--tx)] inline-flex items-center gap-2"
+                      >
+                        <span
+                          className="tally"
+                          data-state={val ? 'ok' : undefined}
+                          aria-hidden="true"
+                        />
+                        <span>{cred.label}</span>
+                      </label>
+                      <p className="text-xs text-[var(--mu)] mt-0.5">{cred.desc}</p>
+                      {renderProbeStatus(cred.provider)}
+                    </div>
+                    <div className="md:col-span-7 flex items-center gap-2">
+                      <input
+                        id={cred.id}
+                        name={cred.field}
+                        type={showSecrets ? 'text' : 'password'}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        value={val}
+                        onChange={(e) => setSettings({ ...settings, [cred.field]: e.target.value })}
+                        className="glass-input px-3 py-2 font-mono text-xs w-full"
+                        placeholder={cred.placeholder}
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isBusy}
+                        onClick={() => handleTestProvider(cred.provider, val)}
+                      >
+                        {isBusy && <Loader2 size={12} className="animate-spin" />}
+                        <span>Test</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
       </div>
 
-      {/* =================================================================== */}
-      {/* TAB 2: AUDIO ARCHETYPES & STUDIO APPEARANCE                         */}
-      {/* =================================================================== */}
+      {/* Tab 2: Audio & appearance */}
       <div
         role="tabpanel"
-        aria-label="Audio & Appearance"
-        hidden={activeTab !== 'Audio & Appearance'}
+        aria-label="Audio & appearance"
+        hidden={activeTab !== 'Audio & appearance'}
       >
-        {activeTab === 'Audio & Appearance' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Narrator Voice Radio Cards (7/12) */}
-            <fieldset className="lg:col-span-7 glass-panel p-5 border-0 m-0 space-y-3">
-              <legend className="text-sm font-bold text-[var(--tx)] flex items-center gap-2 p-0 pb-3 border-b border-[var(--ln-subtle)] w-full">
-                <Mic size={16} className="text-emerald-600 dark:text-emerald-400" />
-                <span>Default Narrator Voice (-14 LUFS Mastered)</span>
-              </legend>
+        {activeTab === 'Audio & appearance' && (
+          <div className="space-y-5">
+            <fieldset className="glass-panel border-0 m-0 p-0">
+              <div className="px-5 py-3.5 border-b border-[var(--ln)]">
+                <legend className="text-[14px] font-medium text-[var(--tx)] p-0">
+                  Default narrator voice (-14 LUFS)
+                </legend>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="divide-y divide-[var(--ln)]">
                 {VOICE_PROFILES.map((vp) => {
-                  const selected = (settings.default_voice || 'en-US-AndrewMultilingualNeural') === vp.id;
+                  const selected =
+                    (settings.default_voice || 'en-US-AndrewMultilingualNeural') === vp.id;
                   const inputId = `settings-voice-${vp.id}`;
                   return (
                     <div key={vp.id} className="relative">
@@ -525,24 +538,27 @@ export default function Settings() {
                       />
                       <label
                         htmlFor={inputId}
-                        className={`h-full p-3.5 rounded-xl border flex flex-col justify-between gap-2 cursor-pointer transition-all select-none ${
-                          selected
-                            ? 'bg-blue-600/12 border-blue-500 ring-1 ring-blue-500/35'
-                            : 'bg-[var(--gl2)] border-[var(--ln)] hover:border-blue-500/45'
+                        className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors select-none ${
+                          selected ? 'bg-[var(--ac-soft)]' : 'hover:bg-[var(--row-hover)]'
                         }`}
                       >
-                        <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[var(--tx)]">{vp.name}</span>
-                            {selected && (
-                              <CheckCircle2 size={14} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                            )}
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="tally"
+                              data-state={selected ? 'ok' : undefined}
+                              aria-hidden="true"
+                            />
+                            <span className="text-[13px] font-medium text-[var(--tx)]">
+                              {vp.name}
+                            </span>
                           </div>
-                          <span className="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[var(--input-bg)] border border-[var(--ln-subtle)] text-[var(--mu)]">
-                            {vp.engine}
-                          </span>
-                          <p className="text-[11px] text-[var(--mu)] mt-2 leading-snug">{vp.desc}</p>
+                          <p className="text-xs text-[var(--mu)] pl-4">{vp.desc}</p>
                         </div>
+                        <Meta
+                          className="text-xs text-[var(--mu)] pl-4 sm:pl-0 shrink-0"
+                          items={[vp.role, <span className="font-mono">{vp.engine}</span>]}
+                        />
                       </label>
                     </div>
                   );
@@ -550,14 +566,12 @@ export default function Settings() {
               </div>
             </fieldset>
 
-            {/* Studio Theme Surface Selector (5/12) */}
-            <fieldset className="lg:col-span-5 glass-panel p-5 border-0 m-0 space-y-3">
-              <legend className="text-sm font-bold text-[var(--tx)] flex items-center gap-2 p-0 pb-3 border-b border-[var(--ln-subtle)] w-full">
-                <Shield size={16} className="text-blue-600 dark:text-blue-400" />
-                <span>Studio Surface Theme</span>
-              </legend>
+            <fieldset className="glass-panel border-0 m-0 p-0">
+              <div className="px-5 py-3.5 border-b border-[var(--ln)]">
+                <legend className="text-[14px] font-medium text-[var(--tx)] p-0">Appearance</legend>
+              </div>
 
-              <div className="space-y-2.5">
+              <div className="divide-y divide-[var(--ln)]">
                 {THEME_MODES.map((tm) => {
                   const TIcon = tm.Icon;
                   const isCurrent = activeTheme === tm.id;
@@ -575,25 +589,32 @@ export default function Settings() {
                       />
                       <label
                         htmlFor={inputId}
-                        className={`p-3.5 rounded-xl border flex items-center gap-3 cursor-pointer transition-all select-none ${
-                          isCurrent
-                            ? 'bg-blue-600/12 border-blue-500 ring-1 ring-blue-500/35'
-                            : 'bg-[var(--gl2)] border-[var(--ln)] hover:border-blue-500/45'
+                        className={`px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors select-none ${
+                          isCurrent ? 'bg-[var(--ac-soft)]' : 'hover:bg-[var(--row-hover)]'
                         }`}
                       >
-                        <div
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                            isCurrent
-                              ? 'bg-blue-600 text-white border-blue-500'
-                              : 'bg-[var(--input-bg)] text-[var(--mu)] border-[var(--input-border)]'
-                          }`}
-                        >
-                          <TIcon size={16} />
+                        <div className="flex items-center gap-3 min-w-0">
+                          <TIcon
+                            size={15}
+                            className={
+                              isCurrent ? 'text-[var(--ac)] shrink-0' : 'text-[var(--mu)] shrink-0'
+                            }
+                          />
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-[var(--tx)]">
+                              {tm.label}
+                            </div>
+                            <div className="text-xs text-[var(--mu)]">{tm.desc}</div>
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-[var(--tx)]">{tm.label}</div>
-                          <div className="text-[11px] text-[var(--mu)] leading-snug">{tm.desc}</div>
-                        </div>
+                        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)] shrink-0">
+                          <span
+                            className="tally"
+                            data-state={isCurrent ? 'ok' : undefined}
+                            aria-hidden="true"
+                          />
+                          <span>{isCurrent ? 'Active' : ''}</span>
+                        </span>
                       </label>
                     </div>
                   );
@@ -604,36 +625,36 @@ export default function Settings() {
         )}
       </div>
 
-      {/* =================================================================== */}
-      {/* TAB 3: DYNAMIC NETWORK & STORAGE MAINTENANCE                        */}
-      {/* =================================================================== */}
+      {/* Tab 3: Network & storage */}
       <div
         role="tabpanel"
-        aria-label="Network & Storage"
-        hidden={activeTab !== 'Network & Storage'}
+        aria-label="Network & storage"
+        hidden={activeTab !== 'Network & storage'}
       >
-        {activeTab === 'Network & Storage' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Dynamic Network Routing (6/12) */}
-            <div className="lg:col-span-6 glass-panel p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">
-                    <Globe size={16} />
-                  </div>
-                  <h2 className="font-bold text-[var(--tx)] text-sm">Dynamic Host &amp; API Routing</h2>
-                </div>
-                <Badge variant="success">
-                  <CheckCircle2 size={12} />
+        {activeTab === 'Network & storage' && (
+          <div className="space-y-5">
+            <div className="glass-panel divide-y divide-[var(--ln)]">
+              <div className="px-5 py-3.5 flex items-center justify-between">
+                <h2 className="text-[14px] font-medium text-[var(--tx)]">Network routing</h2>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
+                  <span className="tally" data-state="ok" aria-hidden="true" />
                   <span>Connected</span>
-                </Badge>
+                </span>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <div className="space-y-1">
-                  <label htmlFor="setting-custom-domain" className="text-[var(--tx)] font-semibold block">
-                    Studio Host / Public Domain
+              <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:items-center">
+                <div className="md:col-span-5">
+                  <label
+                    htmlFor="setting-custom-domain"
+                    className="text-[13px] font-medium text-[var(--tx)] block"
+                  >
+                    Public host or domain
                   </label>
+                  <p className="text-xs text-[var(--mu)] mt-0.5">
+                    Used for CORS allowlisting and OpenRouter HTTP-Referer headers
+                  </p>
+                </div>
+                <div className="md:col-span-7">
                   <input
                     id="setting-custom-domain"
                     name="custom_domain"
@@ -643,53 +664,87 @@ export default function Settings() {
                     spellCheck={false}
                     value={settings.custom_domain || runtimeHost}
                     onChange={(e) => setSettings({ ...settings, custom_domain: e.target.value })}
-                    className="glass-input px-3 py-2.5 font-mono text-xs w-full"
+                    className="glass-input px-3 py-2 font-mono text-xs w-full"
                     placeholder={runtimeHost || 'studio.example.com'}
                   />
-                  <p className="text-[var(--mu)] text-[11px]">
-                    Used dynamically for CORS allowlisting and OpenRouter HTTP-Referer headers.
-                  </p>
                 </div>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="glass-subcard p-3 min-w-0">
-                    <div className="text-[var(--mu)] text-[11px]">Active UI Origin</div>
-                    <div className="text-[var(--tx)] font-mono font-bold text-xs mt-0.5 truncate">
-                      {activeFrontendHost}
-                    </div>
+              <div className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs">
+                <span className="text-[var(--mu)]">UI origin</span>
+                <span className="font-mono text-[var(--tx)] truncate">{activeFrontendHost}</span>
+              </div>
+
+              <div className="px-5 py-3.5 flex items-center justify-between gap-4 text-xs">
+                <span className="text-[var(--mu)]">Backend API host</span>
+                <span className="font-mono text-[var(--tx)] truncate">{activeApiHost}</span>
+              </div>
+            </div>
+
+            <div className="glass-panel divide-y divide-[var(--ln)]">
+              <div className="px-5 py-3.5 flex items-center justify-between flex-wrap gap-2">
+                <h2 className="text-[14px] font-medium text-[var(--tx)]">
+                  AC power-safe &amp; checkpoint recovery
+                </h2>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
+                  <span
+                    className="tally"
+                    data-state={failsafeStatus?.sqlite_wal_full_sync !== false ? 'ok' : 'warn'}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {failsafeStatus?.sqlite_wal_full_sync !== false ? 'Protected' : 'Check needed'}
+                  </span>
+                </span>
+              </div>
+
+              <div className="px-5 py-3.5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div>
+                  <div className="text-[var(--mu)]">SQLite durability</div>
+                  <div className="font-mono text-[var(--tx)] mt-0.5">
+                    {failsafeStatus?.sqlite_wal_full_sync !== false
+                      ? 'WAL + synchronous=FULL'
+                      : 'Pending check'}
                   </div>
-                  <div className="glass-subcard p-3 min-w-0">
-                    <div className="text-[var(--mu)] text-[11px]">Backend API Host</div>
-                    <div className="text-[var(--tx)] font-mono font-bold text-xs mt-0.5 truncate">
-                      {activeApiHost}
-                    </div>
+                </div>
+                <div>
+                  <div className="text-[var(--mu)]">Atomic state mirrors</div>
+                  <div className="font-mono text-[var(--tx)] mt-0.5">
+                    {failsafeStatus?.harvest_state_backup_ready
+                      ? 'Active (.tmp + fsync + .bak)'
+                      : 'Atomic write ready'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--mu)]">Stage checkpoint resume</div>
+                  <div className="font-mono text-[var(--tx)] mt-0.5">
+                    {failsafeStatus?.resumed_jobs && failsafeStatus.resumed_jobs.length > 0
+                      ? `Resumed jobs: ${failsafeStatus.resumed_jobs.join(', ')}`
+                      : 'Auto-resume enabled on boot'}
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Storage Footprint & LRU Maintenance (6/12) */}
-            <div className="lg:col-span-6 glass-panel p-5 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)] gap-2 flex-wrap">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 shrink-0">
-                    <HardDrive size={16} />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="font-bold text-[var(--tx)] text-sm">Scratch &amp; LRU Cache Maintenance</h2>
-                    <p className="text-[11px] text-[var(--mu)] truncate">
-                      Output archive: <b className="font-mono text-[var(--tx)]">{cache?.output_mb ?? '0.0'} MB</b> ({cache?.output_count ?? 0} renders)
-                    </p>
-                  </div>
-                </div>
-                <Badge variant="info">{activeStorageRoot}</Badge>
+            <div className="glass-panel divide-y divide-[var(--ln)]">
+              <div className="px-5 py-3.5 flex items-center justify-between flex-wrap gap-2">
+                <h2 className="text-[14px] font-medium text-[var(--tx)]">Storage and cache</h2>
+                <Meta
+                  className="text-xs text-[var(--mu)]"
+                  items={[
+                    <span className="font-mono">{activeStorageRoot}</span>,
+                    <span className="font-mono">
+                      {cache?.output_mb ?? '0.0'} MB archive ({cache?.output_count ?? 0} renders)
+                    </span>
+                  ]}
+                />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="px-5 py-4 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[var(--mu)] font-medium">Scratch &amp; Beat Cache Usage</span>
-                  <span className="font-mono font-bold text-[var(--tx)]">
-                    {tempMb.toFixed(1)} / 300.0 MB LRU Cap
+                  <span className="text-[var(--mu)]">Scratch and beat cache</span>
+                  <span className="font-mono text-[var(--tx)]">
+                    {tempMb.toFixed(1)} / 300.0 MB cap
                   </span>
                 </div>
                 <Progress
@@ -700,54 +755,44 @@ export default function Settings() {
                 />
               </div>
 
-              <div className="space-y-2.5 pt-1">
-                <button
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-[13px] font-medium text-[var(--tx)]">
+                    Clear temporary cache
+                  </div>
+                  <div className="text-xs text-[var(--mu)] mt-0.5">
+                    Removes scratch frames, beat chunks, and temporary clips while keeping finished MP4s and training datasets
+                  </div>
+                </div>
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => clearCacheMutation.mutate()}
                   disabled={clearCacheMutation.isPending}
-                  className="glass-subcard w-full p-3.5 flex items-center justify-between text-left cursor-pointer disabled:opacity-50"
+                  className="shrink-0"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
-                      <Trash2 size={14} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-[var(--tx)]">
-                        {clearCacheMutation.isPending
-                          ? 'Purging Scratch Cache...'
-                          : 'Purge Temp, Beat & AI Clip Cache'}
-                      </div>
-                      <div className="text-[11px] text-[var(--mu)]">
-                        Frees scratch space while preserving finished MP4s and 5-House dataset records.
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight size={15} className="text-[var(--mu)] shrink-0" />
-                </button>
+                  <span>{clearCacheMutation.isPending ? 'Clearing...' : 'Clear cache'}</span>
+                </Button>
+              </div>
 
-                <button
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-[13px] font-medium text-[var(--tx)]">
+                    Reset job history
+                  </div>
+                  <div className="text-xs text-[var(--mu)] mt-0.5">
+                    Deletes SQLite job rows and intermediate render caches
+                  </div>
+                </div>
+                <Button
                   type="button"
+                  variant="danger"
                   onClick={() => setIsConfirmResetOpen(true)}
                   disabled={clearJobsMutation.isPending}
-                  className="glass-subcard w-full p-3.5 flex items-center justify-between text-left cursor-pointer hover:!border-red-500/50 disabled:opacity-50"
+                  className="shrink-0"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 flex items-center justify-center shrink-0">
-                      <Trash2 size={14} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-red-600 dark:text-red-400">
-                        {clearJobsMutation.isPending
-                          ? 'Resetting Job Records...'
-                          : 'Reset Studio Job History'}
-                      </div>
-                      <div className="text-[11px] text-[var(--mu)]">
-                        Deletes SQLite job rows and intermediate caches.
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight size={15} className="text-red-500 shrink-0" />
-                </button>
+                  <span>{clearJobsMutation.isPending ? 'Resetting...' : 'Reset history'}</span>
+                </Button>
               </div>
             </div>
           </div>
@@ -756,9 +801,9 @@ export default function Settings() {
 
       <ConfirmDialog
         isOpen={isConfirmResetOpen}
-        title="Reset Studio Job History?"
-        description="This removes all SQLite job records and intermediate render artifacts while preserving your 5-House training dataset."
-        confirmLabel="Reset Records"
+        title="Reset job history?"
+        description="This removes all SQLite job records and intermediate render files while preserving your training datasets."
+        confirmLabel="Reset history"
         onConfirm={() => {
           setIsConfirmResetOpen(false);
           clearJobsMutation.mutate();

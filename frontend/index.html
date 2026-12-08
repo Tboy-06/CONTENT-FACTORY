@@ -8,16 +8,11 @@
       try {
         const savedTheme = localStorage.getItem("cf_studio_theme");
         const savedScheme = localStorage.getItem("color-scheme");
-        const resolvedScheme =
-          savedScheme ??
-          (savedTheme === "dark-glass" || savedTheme === "classic-dark"
-            ? "dark"
-            : savedTheme === "light-glass"
-            ? "light"
-            : "light dark");
+        const resolvedMode = savedTheme === "light-glass" ? "light-glass" : "dark-glass";
+        const resolvedScheme = resolvedMode === "light-glass" ? "light" : "dark";
         const meta = document.querySelector('meta[name="color-scheme"]');
         if (meta) meta.content = resolvedScheme;
-        if (savedTheme) document.documentElement.dataset.studioMode = savedTheme;
+        document.documentElement.dataset.studioMode = resolvedMode;
       } catch {}
     </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

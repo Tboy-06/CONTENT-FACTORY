@@ -30,14 +30,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'auto',
     code: 'AUTO',
-    label: 'Auto Director Match',
-    shortLabel: 'Auto Match',
+    label: 'Auto match',
+    shortLabel: 'Auto match',
     category: 'Auto',
     cpm: 'Dynamic',
     legacyGenre: 'auto',
     defaultPreset: 'Dark Documentary',
     variant: 'neutral',
-    desc: 'Matches U1-U8 visual language, cut cadence & sound profile to your topic',
+    desc: 'Matches U1 to U8 visual style, cut pace, and sound mix to your topic',
     styleAnchor:
       'Cinematic 35mm documentary and editorial visual language adapted dynamically to subject matter, natural volumetric lighting, high-contrast focal separation',
     Icon: Cpu
@@ -45,14 +45,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u1_documentary',
     code: 'U1',
-    label: 'U1 · Archival Forensic Doc',
-    shortLabel: 'U1 Archival Doc',
+    label: 'U1: Archival documentary',
+    shortLabel: 'U1 Archival doc',
     category: 'Documentary & Cinema',
     cpm: '18-24 cpm',
     legacyGenre: 'crime_doc',
     defaultPreset: 'Dark Documentary',
-    variant: 'danger',
-    desc: 'Declassified dossiers, red-yarn evidence boards & archival radio bandpass EQ',
+    variant: 'neutral',
+    desc: 'Declassified dossiers, evidence boards, and archival radio EQ',
     styleAnchor:
       'Archival 35mm investigative documentary photography, Fincher chiaroscuro shadows, cold cobalt-amber contrast, tactile vellum dossiers, natural 35mm grain',
     Icon: ShieldAlert
@@ -60,15 +60,15 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u2_cinema',
     code: 'U2',
-    label: 'U2 · Cinema & Neo-Noir',
-    shortLabel: 'U2 Cinema / Noir',
+    label: 'U2: Cinema and neo-noir',
+    shortLabel: 'U2 Cinema',
     category: 'Documentary & Cinema',
     cpm: '12-18 cpm',
     legacyGenre: 'movie_cinema',
     defaultPreset: 'Vintage 35mm',
     anamorphic: true,
-    variant: 'info',
-    desc: '2.35:1 letterbox bars, Kodak 35mm halation & slow rack-focus depth moves',
+    variant: 'neutral',
+    desc: '2.35:1 letterbox framing, 35mm halation, and slow depth moves',
     styleAnchor:
       '2.35:1 anamorphic 35mm Kodak cinema frame, moody neo-noir chiaroscuro shadows, subtle highlight halation, shallow depth-of-field bokeh',
     Icon: Clapperboard
@@ -76,14 +76,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u3_motion_ui',
     code: 'U3',
-    label: 'U3 · Motion UI & Tech',
+    label: 'U3: Motion UI and tech',
     shortLabel: 'U3 Motion UI',
     category: 'Explainer & 2D',
     cpm: '28-38 cpm',
     legacyGenre: 'viral_edu',
     defaultPreset: 'Minimalist Studio',
-    variant: 'info',
-    desc: 'Verified stat counters, workflow HUD steppers & crisp UI Foley clicks',
+    variant: 'neutral',
+    desc: 'Stat counters, workflow steppers, and UI click Foley',
     styleAnchor:
       'Clean high-contrast modern motion-graphics interface and studio product macro lighting, crisp geometric hierarchy, soft rim lighting',
     Icon: Zap
@@ -91,14 +91,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u4_explainer_2d',
     code: 'U4',
-    label: 'U4 · 2D / Stickman Metaphor',
-    shortLabel: 'U4 2D / Stickman',
+    label: 'U4: 2D and stickman',
+    shortLabel: 'U4 2D sketch',
     category: 'Explainer & 2D',
     cpm: '24-34 cpm',
     legacyGenre: 'viral_edu',
     defaultPreset: 'Minimalist Studio',
-    variant: 'success',
-    desc: 'CPU-rendered 2D stickman & sketchpad visual metaphors (0 MB VRAM)',
+    variant: 'neutral',
+    desc: 'CPU-rendered 2D stickman and sketchpad diagrams (0 MB VRAM)',
     styleAnchor:
       'Clean 2D hand-drawn expressive vector and stickman visual metaphor on warm tactile studio canvas, bold dark ink linework, clear single-idea staging',
     Icon: Layers
@@ -106,14 +106,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u5_stylized_anime',
     code: 'U5',
-    label: 'U5 · Painterly & Anime',
-    shortLabel: 'U5 Painterly / Anime',
+    label: 'U5: Painterly and anime',
+    shortLabel: 'U5 Painterly',
     category: 'Stylized & Tech',
     cpm: '20-28 cpm',
     legacyGenre: 'movie_cinema',
     defaultPreset: 'Cyberpunk Neo-Noir',
-    variant: 'info',
-    desc: 'Atmospheric cel-shaded & painterly art with volumetric light shafts',
+    variant: 'neutral',
+    desc: 'Cel-shaded and painterly plates with directional light shafts',
     styleAnchor:
       'Masterwork stylized cel-shaded anime and painterly background illustration, atmospheric volumetric light shafts, rich color harmony',
     Icon: Palette
@@ -121,14 +121,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u6_retro_thriller',
     code: 'U6',
-    label: 'U6 · Retro CRT & Hype',
-    shortLabel: 'U6 Retro CRT / Hype',
+    label: 'U6: Retro CRT and thriller',
+    shortLabel: 'U6 Retro CRT',
     category: 'Stylized & Tech',
     cpm: '38-52 cpm',
     legacyGenre: 'action_hype',
     defaultPreset: 'Cyberpunk Neo-Noir',
-    variant: 'warning',
-    desc: 'Rapid impact cuts, CRT phosphor tension, kinetic slam cards & shake',
+    variant: 'neutral',
+    desc: 'Fast cuts, CRT phosphor texture, title cards, and camera shake',
     styleAnchor:
       'High-tension analog CRT phosphor thriller and bleach-bypass cinema aesthetic, crushed blacks, neon cyan-crimson rim contrast, kinetic handheld energy',
     Icon: Flame
@@ -136,14 +136,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u7_pixel_world',
     code: 'U7',
-    label: 'U7 · Isometric & Pixel',
-    shortLabel: 'U7 Pixel World',
+    label: 'U7: Isometric and pixel',
+    shortLabel: 'U7 Pixel world',
     category: 'Stylized & Tech',
     cpm: '22-30 cpm',
     legacyGenre: 'viral_edu',
     defaultPreset: 'Cyberpunk Neo-Noir',
-    variant: 'info',
-    desc: 'HD-2D 16-bit pixel art & isometric miniature dioramas with tilt-shift depth',
+    variant: 'neutral',
+    desc: '16-bit pixel art and isometric dioramas with tilt-shift depth',
     styleAnchor:
       'Crisp HD-2D 16-bit pixel art and isometric miniature diorama world, warm volumetric lighting across sharp pixel architecture, clean silhouettes',
     Icon: Monitor
@@ -151,14 +151,14 @@ export const UNIFIED_STYLES: UnifiedStyleDef[] = [
   {
     id: 'u8_studio_presenter',
     code: 'U8',
-    label: 'U8 · Presenter & Skit',
-    shortLabel: 'U8 Presenter / Skit',
+    label: 'U8: Studio presenter',
+    shortLabel: 'U8 Presenter',
     category: 'Explainer & 2D',
     cpm: '25-35 cpm',
     legacyGenre: 'comedy_skit',
     defaultPreset: 'Vintage 35mm',
-    variant: 'warning',
-    desc: 'Direct studio framing, 1.35x reaction punch-ins & 0.3s pause timing',
+    variant: 'neutral',
+    desc: 'Direct studio framing, 1.35x punch-ins, and 0.3s beat pauses',
     styleAnchor:
       'Direct-to-camera studio presenter and expressive character framing, 50mm f/1.8 key light with warm tungsten practicals, crisp conversational energy',
     Icon: Smile

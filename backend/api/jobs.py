@@ -25,6 +25,7 @@ class InstantJobRequest(BaseModel):
     genre: Optional[str] = "auto"
     preview_sample: bool = False
     engine_mode: Optional[str] = "auto"
+    custom_script: Optional[str] = None
 
 class BrainstormRequest(BaseModel):
     topic: str
@@ -178,6 +179,7 @@ async def create_instant_job(req: InstantJobRequest):
         "preview_sample": bool(req.preview_sample),
         "full_target_duration": duration,
         "engine_mode": req.engine_mode or "auto",
+        "custom_script": (req.custom_script or "").strip() or None,
     }
     job = await repository.create_job(niche=req.topic, config=config, priority=1)
     await repository.update_job_status(job.id, JobStatus.RUNNING, "SCRIPT")
@@ -193,6 +195,7 @@ async def create_instant_job(req: InstantJobRequest):
         genre=req.genre or "auto",
         preview_sample=bool(req.preview_sample),
         engine_mode=req.engine_mode or "auto",
+        custom_script=(req.custom_script or "").strip() or None,
     ))
     
     return {
@@ -589,6 +592,74 @@ async def _rebuild_job_via_pass2(
 async def get_video_gen_engine_status():
     from backend.engine.video_gen import get_video_gen_status
     return get_video_gen_status()
+
+
+ALLOWED_STUDIO_VOICES = {
+    "en-US-AndrewMultilingualNeural": "Studio check. Andrew trailer voice, normalized to minus fourteen LUFS.",
+    "en-US-AvaMultilingualNeural": "Studio check. Ava documentary voice, normalized to minus fourteen LUFS.",
+    "en-US-BrianMultilingualNeural": "Studio check. Brian editorial voice, normalized to minus fourteen LUFS.",
+    "am_michael": "Studio check. Kokoro local CPU voice, zero network required.",
+}
+
+
+def _write_fallback_preview_wav(wav_path: str, freq_hz: float = 220.0) -> None:
+    import math
+    import struct
+    import wave
+
+    sr = 24000
+    dur = 1.1
+    n_samples = int(sr * dur)
+    with wave.open(wav_path, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        frames = bytearray()
+        for i in range(n_samples):
+            t = i / sr
+            env = min(1.0, i / 1200.0) * max(0.0, 1.0 - (i / n_samples))
+            f = freq_hz if t < 0.55 else freq_hz * 1.25
+            val = int(9500 * env * math.sin(2.0 * math.pi * f * t))
+            frames.extend(struct.pack("<h", val))
+        wf.writeframes(bytes(frames))
+
+
+@router.get('/voice-preview')
+async def get_voice_preview(voice: str = "en-US-AndrewMultilingualNeural"):
+    if voice not in ALLOWED_STUDIO_VOICES:
+        raise HTTPException(status_code=400, detail=f"Unsupported studio voice '{voice}'")
+
+    from backend.config import get_settings
+    cfg = get_settings()
+    preview_dir = os.path.join(str(cfg.temp_dir), "voice_previews")
+    os.makedirs(preview_dir, exist_ok=True)
+    safe_name = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in voice)
+    mp3_path = os.path.join(preview_dir, f"{safe_name}.mp3")
+    wav_path = os.path.join(preview_dir, f"{safe_name}.wav")
+
+    if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 1024:
+        return {"status": "success", "voice": voice, "audio_url": f"/temp/voice_previews/{safe_name}.mp3"}
+    if os.path.exists(wav_path) and os.path.getsize(wav_path) > 1024:
+        return {"status": "success", "voice": voice, "audio_url": f"/temp/voice_previews/{safe_name}.wav"}
+
+    if voice != "am_michael" and os.environ.get("FORCE_OFFLINE", "false").lower() != "true":
+        try:
+            import edge_tts
+            comm = edge_tts.Communicate(ALLOWED_STUDIO_VOICES[voice], voice)
+            await asyncio.wait_for(comm.save(mp3_path), timeout=7.0)
+            if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 1024:
+                return {"status": "success", "voice": voice, "audio_url": f"/temp/voice_previews/{safe_name}.mp3"}
+        except Exception as err:
+            logger.warning(f"[voice-preview] Edge-TTS fallback to local tone for {voice}: {err}")
+
+    tone_map = {
+        "en-US-AndrewMultilingualNeural": 185.0,
+        "en-US-AvaMultilingualNeural": 262.0,
+        "en-US-BrianMultilingualNeural": 220.0,
+        "am_michael": 196.0,
+    }
+    await asyncio.to_thread(_write_fallback_preview_wav, wav_path, tone_map.get(voice, 220.0))
+    return {"status": "success", "voice": voice, "audio_url": f"/temp/voice_previews/{safe_name}.wav"}
 
 
 @router.get('/{job_id}')
@@ -1397,3 +1468,54 @@ async def promote_preview_sample_to_full_render(job_id: int):
         "full_duration": full_duration,
         "message": f"Full {full_duration} documentary render started for Job #{job_id}",
     }
+
+
+@router.post('/{job_id}/cancel')
+async def cancel_running_job(job_id: int):
+    from backend.tools.instant_pipeline import request_job_cancel
+    from backend.engine.assembler import clear_active_render_lock
+
+    job = await repository.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    request_job_cancel(job_id)
+    cfg = dict(job.config_json or {})
+    cfg["last_error"] = "Cancelled by user"
+    await repository.update_job_config(job_id, cfg)
+    await repository.update_job_status(job_id, JobStatus.FAILED, "CANCELLED")
+    try:
+        clear_active_render_lock()
+    except Exception:
+        pass
+    return {"status": "CANCELLED", "job_id": job_id}
+
+
+@router.post('/{job_id}/retry')
+async def retry_job_from_checkpoint(job_id: int):
+    from backend.tools.instant_pipeline import clear_job_cancel
+
+    job = await repository.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    clear_job_cancel(job_id)
+    cfg = dict(job.config_json or {})
+    cfg.pop("last_error", None)
+    await repository.update_job_config(job_id, cfg)
+    await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
+
+    asyncio.create_task(run_instant_pipeline(
+        job_id=job_id,
+        topic=job.niche,
+        voice=str(cfg.get("voice") or "en-US-AndrewMultilingualNeural"),
+        style_preset=str(cfg.get("style_preset") or "Dark Documentary"),
+        aspect_ratio=str(cfg.get("format") or "9:16"),
+        duration=str(cfg.get("duration") or "45s"),
+        genre=str(cfg.get("genre") or "auto"),
+        preview_sample=bool(cfg.get("preview_sample", False)),
+        engine_mode=str(cfg.get("engine_mode") or "auto"),
+        resume_checkpoint=True,
+        custom_script=cfg.get("custom_script"),
+    ))
+    return {"status": "RUNNING", "job_id": job_id, "resume_checkpoint": True}

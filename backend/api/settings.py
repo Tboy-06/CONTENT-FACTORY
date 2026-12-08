@@ -39,6 +39,10 @@ def _is_masked_placeholder(val: Optional[str]) -> bool:
     return not s or s.startswith("****")
 
 
+def _resolve_env_file_path() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), ".env")
+
+
 class SettingsUpdate(BaseModel):
     ollama_model: Optional[str] = None
     default_voice: Optional[str] = None
@@ -51,6 +55,7 @@ class SettingsUpdate(BaseModel):
     moonshot_model: Optional[str] = None
     openrouter_api_key: Optional[str] = None
     hf_token: Optional[str] = None
+    pexels_key: Optional[str] = None
     niche: Optional[str] = None
     format: Optional[str] = None
     platforms: Optional[List[str]] = None
@@ -155,13 +160,17 @@ async def update_settings(req: SettingsUpdate):
         os.environ["HF_TOKEN"] = req.hf_token
         settings.hf_token = req.hf_token
         env_updates["HF_TOKEN"] = req.hf_token
+    if req.pexels_key and not _is_masked_placeholder(req.pexels_key):
+        os.environ["PEXELS_API_KEY"] = req.pexels_key
+        settings.pexels_api_key = req.pexels_key
+        env_updates["PEXELS_API_KEY"] = req.pexels_key
     if req.telegram_token and not _is_masked_placeholder(req.telegram_token):
         os.environ["TELEGRAM_BOT_TOKEN"] = req.telegram_token
         settings.telegram_bot_token = req.telegram_token
         env_updates["TELEGRAM_BOT_TOKEN"] = req.telegram_token
 
     # Persist updates to .env file
-    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), ".env")
+    env_path = _resolve_env_file_path()
     if env_updates and os.path.exists(os.path.dirname(env_path)):
         try:
             lines = []
@@ -192,3 +201,162 @@ async def update_settings(req: SettingsUpdate):
         for k, v in data.items()
     }
     return {"status": "success", "settings": safe_response_data}
+
+
+class TestConnectionRequest(BaseModel):
+    provider: str
+    api_key: Optional[str] = None
+
+
+def probe_local_engines() -> List[Dict[str, Any]]:
+    import importlib.util
+    import shutil
+    import pathlib
+
+    settings = get_backend_settings()
+    models_root = pathlib.Path(str(settings.models_root_path or r"C:\models"))
+    gguf_candidates = [
+        pathlib.Path(r"C:\models\Spark-X2.5-4B-Q4_K_M.gguf"),
+        models_root / "Spark-X2.5-4B-Q4_K_M.gguf",
+    ]
+    if models_root.exists():
+        gguf_candidates.extend(sorted(models_root.glob("*.gguf")))
+    gguf_found = next((p for p in gguf_candidates if p.exists()), None)
+    ollama_bin = shutil.which("ollama") or shutil.which("llama-server") or shutil.which("llama-cli")
+
+    if gguf_found:
+        gb = round(gguf_found.stat().st_size / (1024 ** 3), 2)
+        spark_state = "ready"
+        spark_detail = f"{gguf_found.name} ({gb} GB)"
+    elif ollama_bin:
+        spark_state = "sleeping"
+        spark_detail = f"Ollama installed ({os.path.basename(ollama_bin)})"
+    else:
+        spark_state = "missing"
+        spark_detail = "No local GGUF or Ollama binary found"
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    ffprobe_bin = shutil.which("ffprobe")
+    ffmpeg_state = "ready" if (ffmpeg_bin and ffprobe_bin) else ("sleeping" if ffmpeg_bin else "missing")
+    ffmpeg_detail = "FFmpeg + FFprobe in PATH" if (ffmpeg_bin and ffprobe_bin) else ("FFmpeg only" if ffmpeg_bin else "Not found in PATH")
+
+    kokoro_spec = importlib.util.find_spec("kokoro_onnx")
+    kokoro_weights = any(
+        p.exists()
+        for p in [
+            models_root / "kokoro-v1.0.onnx",
+            models_root / "kokoro-v0_19.onnx",
+            pathlib.Path(r"C:\models\kokoro-v1.0.onnx"),
+        ]
+    )
+    kokoro_state = "ready" if (kokoro_spec or kokoro_weights) else "sleeping"
+    kokoro_detail = "int8 ONNX local weights ready" if kokoro_weights else ("kokoro_onnx installed" if kokoro_spec else "On-demand fallback to Edge-TTS")
+
+    edge_spec = importlib.util.find_spec("edge_tts")
+    edge_state = "ready" if edge_spec else "missing"
+    edge_detail = "Neural TTS (-14 LUFS)" if edge_spec else "edge_tts package missing"
+
+    whisper_spec = importlib.util.find_spec("faster_whisper") or importlib.util.find_spec("whisper")
+    whisper_state = "ready" if whisper_spec else "sleeping"
+    whisper_detail = f"{whisper_spec.name} installed" if whisper_spec else "Word-boundary timestamps via TTS"
+
+    return [
+        {"id": "spark_gguf", "name": "Spark-X2.5-4B (GGUF)", "state": spark_state, "detail": spark_detail},
+        {"id": "ffmpeg", "name": "FFmpeg 2-pass encoder", "state": ffmpeg_state, "detail": ffmpeg_detail},
+        {"id": "kokoro_onnx", "name": "Kokoro-82M ONNX", "state": kokoro_state, "detail": kokoro_detail},
+        {"id": "edge_tts", "name": "Edge-TTS neural", "state": edge_state, "detail": edge_detail},
+        {"id": "whisper", "name": "Whisper aligner", "state": whisper_state, "detail": whisper_detail},
+    ]
+
+
+@router.post("/test-connection")
+async def test_provider_connection(req: TestConnectionRequest):
+    import time
+    import httpx
+
+    prov = (req.provider or "").strip().lower()
+    settings = get_backend_settings()
+    t0 = time.perf_counter()
+
+    def _pick_key(candidate: Optional[str], current: str) -> str:
+        if candidate and not _is_masked_placeholder(candidate):
+            return candidate.strip()
+        return (current or "").strip()
+
+    if prov == "ollama":
+        engines = {e["id"]: e for e in probe_local_engines()}
+        sp = engines.get("spark_gguf", {})
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        st = "ok" if sp.get("state") in ("ready", "sleeping") else "missing"
+        return {"status": st, "provider": "ollama", "detail": sp.get("detail", "Checked"), "latency_ms": ms}
+
+    if prov == "gemini":
+        key = _pick_key(req.api_key, settings.gemini_api_key or os.environ.get("GEMINI_API_KEY", ""))
+        if not key:
+            return {"status": "missing", "provider": "gemini", "detail": "No Gemini key configured", "latency_ms": 0.0}
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                r = await client.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={key}")
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            if r.status_code == 200:
+                return {"status": "ok", "provider": "gemini", "detail": "Connected to Gemini AI Studio", "latency_ms": ms}
+            return {"status": "error", "provider": "gemini", "detail": f"HTTP {r.status_code}", "latency_ms": ms}
+        except Exception as err:
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            return {"status": "error", "provider": "gemini", "detail": f"Network unreachable ({type(err).__name__})", "latency_ms": ms}
+
+    if prov == "openrouter":
+        key = _pick_key(req.api_key, getattr(settings, "openrouter_api_key", "") or os.environ.get("OPENROUTER_API_KEY", ""))
+        if not key:
+            return {"status": "missing", "provider": "openrouter", "detail": "No OpenRouter key configured", "latency_ms": 0.0}
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                r = await client.get("https://openrouter.ai/api/v1/auth/key", headers={"Authorization": f"Bearer {key}"})
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            if r.status_code == 200:
+                return {"status": "ok", "provider": "openrouter", "detail": "Key verified (:free lock active)", "latency_ms": ms}
+            return {"status": "error", "provider": "openrouter", "detail": f"HTTP {r.status_code}", "latency_ms": ms}
+        except Exception as err:
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            return {"status": "error", "provider": "openrouter", "detail": f"Network unreachable ({type(err).__name__})", "latency_ms": ms}
+
+    if prov in ("huggingface", "hf"):
+        key = _pick_key(req.api_key, getattr(settings, "hf_token", "") or os.environ.get("HF_TOKEN", ""))
+        if not key:
+            return {"status": "missing", "provider": "huggingface", "detail": "No HF_TOKEN configured", "latency_ms": 0.0}
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                r = await client.get("https://huggingface.co/api/whoami-v2", headers={"Authorization": f"Bearer {key}"})
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            if r.status_code == 200:
+                return {"status": "ok", "provider": "huggingface", "detail": "ZeroGPU token verified", "latency_ms": ms}
+            return {"status": "error", "provider": "huggingface", "detail": f"HTTP {r.status_code}", "latency_ms": ms}
+        except Exception as err:
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            return {"status": "error", "provider": "huggingface", "detail": f"Network unreachable ({type(err).__name__})", "latency_ms": ms}
+
+    if prov == "pexels":
+        key = _pick_key(req.api_key, settings.pexels_api_key or os.environ.get("PEXELS_API_KEY", ""))
+        if not key:
+            return {"status": "missing", "provider": "pexels", "detail": "No Pexels key configured", "latency_ms": 0.0}
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                r = await client.get(
+                    "https://api.pexels.com/videos/popular?per_page=1",
+                    headers={"Authorization": key, "User-Agent": "Mozilla/5.0 ContentFactory/1.0"},
+                )
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            if r.status_code == 200:
+                return {"status": "ok", "provider": "pexels", "detail": "Pexels HD B-roll verified", "latency_ms": ms}
+            return {"status": "error", "provider": "pexels", "detail": f"HTTP {r.status_code}", "latency_ms": ms}
+        except Exception as err:
+            ms = round((time.perf_counter() - t0) * 1000, 1)
+            return {"status": "error", "provider": "pexels", "detail": f"Network unreachable ({type(err).__name__})", "latency_ms": ms}
+
+    if prov == "moonshot":
+        key = _pick_key(req.api_key, settings.moonshot_api_key or os.environ.get("MOONSHOT_API_KEY", ""))
+        if not key:
+            return {"status": "missing", "provider": "moonshot", "detail": "No Moonshot key configured", "latency_ms": 0.0}
+        return {"status": "ok", "provider": "moonshot", "detail": "Key stored in .env", "latency_ms": 0.5}
+
+    return {"status": "error", "provider": prov, "detail": f"Unknown provider '{prov}'", "latency_ms": 0.0}

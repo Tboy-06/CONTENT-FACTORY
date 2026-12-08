@@ -264,6 +264,123 @@ def trim_manifest_for_preview_sample(
     return out
 
 
+_CANCELLED_JOB_IDS: set[int] = set()
+
+
+def request_job_cancel(job_id: int) -> None:
+    _CANCELLED_JOB_IDS.add(int(job_id))
+
+
+def clear_job_cancel(job_id: int) -> None:
+    _CANCELLED_JOB_IDS.discard(int(job_id))
+
+
+def is_job_cancelled(job_id: int) -> bool:
+    return int(job_id) in _CANCELLED_JOB_IDS
+
+
+def build_manifest_from_custom_script(
+    topic: str,
+    custom_script: str,
+    job_id: int,
+    aspect_ratio: str = "9:16",
+    duration_target: float = 45.0,
+    genre: str = "auto",
+) -> Dict[str, Any]:
+    """
+    Converts a creator's pasted narration script or beat outline into a full
+    documentary manifest with rapid visual beats and U1-U8 style physics.
+    """
+    from backend.engine.skill_bridge import get_unified_style_meta
+    from backend.engine.reflexion import apply_learned_preferences_to_beats
+
+    unified_style = normalize_unified_style(genre, topic=topic, resolve_auto=True)
+    style_meta = get_unified_style_meta(unified_style)
+    default_grade = style_meta.get("default_grade", "hard_bw")
+    style_anchor = style_meta.get("style_anchor", "Cinematic 35mm documentary photography")
+
+    raw_lines = [
+        ln.strip()
+        for ln in re.split(r"[\r\n]+|(?<=[.!?])\s+", (custom_script or "").strip())
+        if ln and ln.strip()
+    ]
+    if not raw_lines:
+        raw_lines = [f"Inside the documented history of {topic}."]
+
+    templates = ["stat_counter", "quote_box", "workflow_stepper", "3_item_list"]
+    cam_moves = ["slow_zoom_in", "orbital", "dolly_vertigo", "rack_focus_bokeh"]
+    sentences: List[Dict[str, Any]] = []
+    flat_beats: List[Dict[str, Any]] = []
+    beat_counter = 1
+
+    for s_idx, line in enumerate(raw_lines, start=1):
+        words = line.split()
+        est_dur = max(2.2, min(6.5, len(words) / 2.6))
+        half_dur = round(max(1.1, est_dur / 2.0), 2)
+        key_words = [re.sub(r"[^A-Za-z0-9\-]", "", w) for w in words if len(w) > 3]
+        headline = " ".join((key_words[:3] or words[:3])).upper() or topic[:24].upper()
+        highlight = (key_words[0] if key_words else words[0]).upper()
+
+        b1_id = f"beat_{beat_counter:02d}"
+        beat_counter += 1
+        b2_id = f"beat_{beat_counter:02d}"
+        beat_counter += 1
+
+        if s_idx == 1:
+            b1: Dict[str, Any] = {
+                "id": b1_id,
+                "type": "hero_hook",
+                "visual_prompt": f"{style_anchor}; opening keyframe for {topic}: {line}",
+                "prompt": f"{topic} — {line}",
+                "grade": default_grade,
+                "camera_movement": "dolly_vertigo",
+                "duration": half_dur,
+                "sfx": "thud.wav",
+            }
+        else:
+            b1 = {
+                "id": b1_id,
+                "type": "motion_card",
+                "template": templates[(s_idx - 2) % len(templates)],
+                "headline": headline,
+                "highlight": highlight,
+                "duration": half_dur,
+                "sfx": "click.wav" if s_idx % 2 == 0 else "whoosh.wav",
+            }
+
+        b2: Dict[str, Any] = {
+            "id": b2_id,
+            "type": "treated_image",
+            "visual_prompt": f"{style_anchor}; documentary frame illustrating: {line}",
+            "prompt": f"{topic}: {line}",
+            "grade": default_grade,
+            "camera_movement": cam_moves[(s_idx - 1) % len(cam_moves)],
+            "duration": half_dur,
+            "sfx": "whoosh.wav",
+        }
+
+        healed = apply_learned_preferences_to_beats([b1, b2], topic=topic)
+        sentences.append({"id": s_idx, "text": line, "beats": healed})
+        flat_beats.extend(healed)
+
+    if flat_beats:
+        flat_beats[-1]["is_climax_entry"] = True
+        flat_beats[-1]["audio_cut_before_sec"] = 0.40
+
+    return {
+        "job_id": job_id,
+        "topic": topic,
+        "style": "editor-v1",
+        "genre": style_meta.get("legacy_genre", "crime_doc"),
+        "unified_style": unified_style,
+        "aspect_ratio": aspect_ratio,
+        "duration_target": duration_target,
+        "custom_script_used": True,
+        "sentences": sentences,
+        "beats": flat_beats,
+    }
+
+
 async def render_video_from_scenes(job_id: int, scenes: List[Dict[str, Any]], audio_path: str, final_video_path: str) -> bool:
     """Assembles final 9:16 vertical MP4 from scene images and video clips with audio via FFmpeg."""
     cmd = ["ffmpeg", "-y", "-i", audio_path]
@@ -315,6 +432,7 @@ async def run_instant_pipeline(
     preview_sample: bool = False,
     engine_mode: str = "auto",
     resume_checkpoint: bool = False,
+    custom_script: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Unified Documentary Engine Pipeline:
@@ -352,10 +470,29 @@ async def run_instant_pipeline(
         manifest_file = os.path.join(job_dir, "manifest.json")
         cached_manifest = safe_load_json(manifest_file, default=None) if resume_checkpoint else None
 
+        if is_job_cancelled(job_id):
+            raise RuntimeError("Cancelled by user")
+
         if cached_manifest and isinstance(cached_manifest, dict) and cached_manifest.get("sentences"):
             logger.info(f"[Instant Pipeline] Fail-Safe Resume: Reusing saved SCRIPT manifest checkpoint for Job #{job_id}")
             manifest = cached_manifest
             unified_style = manifest.get("unified_style") or normalize_unified_style(genre, topic=topic, resolve_auto=True)
+        elif custom_script and custom_script.strip():
+            await repository.create_stage(job_id, "SCRIPT")
+            await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
+            manifest = build_manifest_from_custom_script(
+                topic=topic,
+                custom_script=custom_script,
+                job_id=job_id,
+                aspect_ratio=aspect_ratio,
+                duration_target=duration_target,
+                genre=genre,
+            )
+            unified_style = manifest["unified_style"]
+            manifest["full_target_duration"] = duration
+            if preview_sample:
+                manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
+            save_manifest(manifest, job_dir)
         else:
             await repository.create_stage(job_id, "SCRIPT")
             await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
@@ -374,6 +511,9 @@ async def run_instant_pipeline(
                 manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
             save_manifest(manifest, job_dir)
             unload_local_brain()
+
+        if is_job_cancelled(job_id):
+            raise RuntimeError("Cancelled by user")
 
         # -------------------------------------------------------------
         # STEP 2: AUDIO SYNTHESIS & KARAOKE SUBTITLES (WITH POWER-CUT CHECKPOINT RESUME)
@@ -536,8 +676,14 @@ async def run_instant_pipeline(
         }
     except Exception as e:
         logger.error(f"[Instant Pipeline] CRASHED on Job {job_id}: {e}", exc_info=True)
-        await repository.update_job_status(job_id, JobStatus.FAILED, "ERROR")
+        stage_label = "CANCELLED" if is_job_cancelled(job_id) else "ERROR"
+        await repository.update_job_status(job_id, JobStatus.FAILED, stage_label)
         try:
+            db_job = await repository.get_job(job_id)
+            if db_job:
+                cfg = dict(db_job.config_json or {})
+                cfg["last_error"] = str(e)[:260]
+                await repository.update_job_config(job_id, cfg)
             await repository.log_event(job_id, "ERROR", f"Instant pipeline error: {str(e)[:200]}")
         except Exception:
             pass
@@ -548,4 +694,5 @@ async def run_instant_pipeline(
             "stage": "FAILED"
         }
     finally:
+        clear_job_cancel(job_id)
         clear_active_render_lock()

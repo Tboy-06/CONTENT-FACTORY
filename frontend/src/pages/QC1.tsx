@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, ChangeEvent } from 'react';
+import { useState, useMemo, useEffect, useRef, ChangeEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   RotateCw,
@@ -9,20 +9,17 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
-  ShieldCheck,
   Loader2,
   Download,
   Upload,
-  Image as ImageIcon,
   Copy,
   Clapperboard,
   Zap,
   Package,
   Volume2,
-  Clock,
-  FileText,
-  MessageSquare,
-  CheckCircle2
+  Minus,
+  Plus,
+  X
 } from 'lucide-react';
 import {
   useJobs,
@@ -41,9 +38,9 @@ import {
   useRenderFullDocumentary,
   useRejectAndRedoJob
 } from '../api/client';
-import { Button, Badge, Card, Tabs } from '../components/ui';
+import { Button, Badge, Card, Tabs, Meta } from '../components/ui';
 import { resolveStyleMeta, formatClientFiveBlockPrompt } from '../lib/directorStyles';
-import SafeZoneOverlay from '../components/SafeZoneOverlay';
+import SafeZoneOverlay, { type SafeZonePlatform } from '../components/SafeZoneOverlay';
 import VideoStudioModal from '../components/VideoStudioModal';
 import DirectorChatDrawer from '../components/DirectorChatDrawer';
 
@@ -52,20 +49,18 @@ export default function QC1() {
   const navigate = useNavigate();
   const { data: jobs = [] } = useJobs();
 
+  const [workspaceTab, setWorkspaceTab] = useState('Storyboard & beats');
   const [showSafeZone, setShowSafeZone] = useState(true);
+  const [safeZonePlatform, setSafeZonePlatform] = useState<SafeZonePlatform>('TikTok');
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [isDirectorChatOpen, setIsDirectorChatOpen] = useState(false);
   const [overrideVideoUrl, setOverrideVideoUrl] = useState<string | null>(null);
   const [thumbAspect, setThumbAspect] = useState<'16:9' | '9:16'>('16:9');
-  const [kitTab, setKitTab] = useState('Covers & CTR Titles');
+  const [kitTab, setKitTab] = useState('Covers & titles');
   const [copiedTitleIdx, setCopiedTitleIdx] = useState<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([
-    'TikTok',
-    'YouTube Shorts',
-    'Instagram Reels'
-  ]);
   const [editedScenes, setEditedScenes] = useState<any[]>([]);
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
   const [activeRerollingIndex, setActiveRerollingIndex] = useState<number | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishedStatus, setPublishedStatus] = useState<string | null>(null);
@@ -97,6 +92,9 @@ export default function QC1() {
     Record<number, { prompt: string; image_path?: string; flow_url?: string; reason?: string }>
   >({});
   const [copiedFlowIdx, setCopiedFlowIdx] = useState<number | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [selectedBeatIdx, setSelectedBeatIdx] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const job = useMemo(() => jobs.find((j: any) => String(j.id) === id), [jobs, id]);
 
@@ -107,18 +105,111 @@ export default function QC1() {
     (videoAsset?.path ? `/output/${videoAsset.path.split(/[\\/]/).pop()}` : null);
   const activeVideoUrl = overrideVideoUrl || videoUrl;
   const rawScenes = jobMeta.scenes || [];
+  const displayScenes = editedScenes.length > 0 ? editedScenes : rawScenes;
+
+  const beatTimings = useMemo(() => {
+    let cursor = 0;
+    return displayScenes.map((sc: any) => {
+      const start =
+        typeof sc.start_time === 'number'
+          ? sc.start_time
+          : typeof sc.start === 'number'
+          ? sc.start
+          : cursor;
+      const dur = Number(sc.duration) || 3.0;
+      const end =
+        typeof sc.end_time === 'number'
+          ? sc.end_time
+          : typeof sc.end === 'number'
+          ? sc.end
+          : start + dur;
+      cursor = end;
+      return { start, end, dur };
+    });
+  }, [displayScenes]);
 
   useEffect(() => {
-    if (rawScenes.length > 0) {
+    if (rawScenes.length > 0 && !hasUnsavedEdits) {
       setEditedScenes(rawScenes);
     }
-  }, [id, activeVideoUrl, job]);
+  }, [id, activeVideoUrl, job, hasUnsavedEdits]);
+
+  useEffect(() => {
+    if (selectedBeatIdx >= displayScenes.length && displayScenes.length > 0) {
+      setSelectedBeatIdx(0);
+    }
+  }, [displayScenes.length, selectedBeatIdx]);
+
+  const formatTimecode = (sec: number) => {
+    const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+    const mins = Math.floor(safe / 60);
+    const rem = safe - mins * 60;
+    const whole = Math.floor(rem);
+    const tenths = Math.floor((rem - whole + 1e-6) * 10);
+    return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${tenths}`;
+  };
+
+  const seekToBeat = (idx: number) => {
+    const bounded = Math.max(0, Math.min(displayScenes.length - 1, idx));
+    setSelectedBeatIdx(bounded);
+    const timing = beatTimings[bounded];
+    if (timing) {
+      setCurrentTime(timing.start);
+      if (videoRef.current) {
+        videoRef.current.currentTime = timing.start;
+      }
+    }
+  };
+
+  // Keyboard transport shortcuts: Space = play/pause, Left/Right = step beats
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (isStudioOpen || isDirectorChatOpen) return;
+
+      if (e.code === 'Space' && videoRef.current) {
+        e.preventDefault();
+        if (videoRef.current.paused) {
+          videoRef.current.play().catch(() => {});
+        } else {
+          videoRef.current.pause();
+        }
+      } else if (e.key === 'ArrowRight' && displayScenes.length > 0) {
+        e.preventDefault();
+        seekToBeat(selectedBeatIdx + 1);
+      } else if (e.key === 'ArrowLeft' && displayScenes.length > 0) {
+        e.preventDefault();
+        seekToBeat(selectedBeatIdx - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [displayScenes.length, selectedBeatIdx, isStudioOpen, isDirectorChatOpen, beatTimings]);
+
+  const handleVideoTimeUpdate = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    const t = el.currentTime;
+    setCurrentTime(t);
+    if (beatTimings.length > 0) {
+      const foundIdx = beatTimings.findIndex((b, i) =>
+        i === beatTimings.length - 1 ? t >= b.start : t >= b.start && t < b.end
+      );
+      if (foundIdx !== -1 && foundIdx !== selectedBeatIdx) {
+        setSelectedBeatIdx(foundIdx);
+      }
+    }
+  };
 
   if (!job) {
     return (
       <div className="p-12 text-center text-[var(--mu)]">
-        <Loader2 size={24} className="animate-spin mx-auto mb-2 text-blue-600 dark:text-blue-400" />
-        <p className="text-sm font-medium">Loading storyboard details for Job #{id}...</p>
+        <Loader2 size={20} className="animate-spin mx-auto mb-2 text-[var(--mu)]" />
+        <p className="text-[13px]">Loading storyboard for job #{id}...</p>
       </div>
     );
   }
@@ -128,7 +219,6 @@ export default function QC1() {
     !!publishedStatus ||
     job.current_stage === 'READY_TO_PUBLISH' ||
     job.status === 'COMPLETED';
-  const displayScenes = editedScenes.length > 0 ? editedScenes : rawScenes;
   const stylePreset = jobMeta.style_preset || job.config?.style_preset || 'Dark Documentary';
   const voiceName = jobMeta.voice || job.config?.voice || 'en-US-AndrewMultilingualNeural';
   const formatVoiceShort = (v: string) => {
@@ -144,7 +234,6 @@ export default function QC1() {
   const currentStyleId =
     jobMeta.unified_style || job.config?.unified_style || jobMeta.genre || job.config?.genre || 'auto';
   const styleMeta = resolveStyleMeta(currentStyleId);
-  const StyleIcon = styleMeta.Icon;
 
   const isPreviewSample = Boolean(jobMeta.is_preview_sample || job.config?.preview_sample);
   const fullTargetDuration =
@@ -169,6 +258,7 @@ export default function QC1() {
   };
 
   const handleSceneTextChange = (index: number, newText: string) => {
+    setHasUnsavedEdits(true);
     setEditedScenes((prev) => {
       const updated = [...prev];
       if (updated[index]) {
@@ -179,6 +269,7 @@ export default function QC1() {
   };
 
   const handleScenePromptChange = (index: number, newPrompt: string) => {
+    setHasUnsavedEdits(true);
     setEditedScenes((prev) => {
       const updated = [...prev];
       if (updated[index]) {
@@ -186,6 +277,26 @@ export default function QC1() {
       }
       return updated;
     });
+  };
+
+  const handleSceneDurationDelta = (index: number, delta: number) => {
+    setHasUnsavedEdits(true);
+    setEditedScenes((prev) => {
+      const updated = [...prev];
+      if (updated[index]) {
+        const cur = Number(updated[index].duration) || 3.0;
+        updated[index] = {
+          ...updated[index],
+          duration: Math.max(0.8, Math.min(12.0, Number((cur + delta).toFixed(1))))
+        };
+      }
+      return updated;
+    });
+  };
+
+  const handleDiscardEdits = () => {
+    setEditedScenes(rawScenes);
+    setHasUnsavedEdits(false);
   };
 
   const handleRerollVisual = async (sceneIndex: number) => {
@@ -297,25 +408,29 @@ export default function QC1() {
   const handleRegenerateAudio = async () => {
     if (!id || audioMutation.isPending) return;
     try {
-      await audioMutation.mutateAsync({
+      const res = await audioMutation.mutateAsync({
         jobId: id,
         voice: voiceName,
         scenes: displayScenes
       });
+      if (res?.video_url) {
+        setOverrideVideoUrl(res.video_url);
+      }
+      setHasUnsavedEdits(false);
     } catch (e) {
       console.error('Failed to regenerate audio:', e);
     }
   };
 
   const handlePublish = async () => {
-    if (!id || isPublishing || selectedPlatforms.length === 0) return;
+    if (!id || isPublishing) return;
     setIsPublishing(true);
     try {
       const res = await publishMutation.mutateAsync({
         jobId: id,
-        platforms: selectedPlatforms
+        platforms: ['TikTok', 'YouTube Shorts', 'Instagram Reels']
       });
-      setPublishedStatus(res.message || 'Ready to Publish');
+      setPublishedStatus(res.message || 'Ready to publish');
     } catch (e) {
       console.error(e);
     } finally {
@@ -332,113 +447,127 @@ export default function QC1() {
     }
   };
 
-  const togglePlatform = (platform: string) => {
-    setSelectedPlatforms((prev) =>
-      prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
-    );
-  };
-
   const abTitles: string[] =
     pubKit?.ab_titles?.length > 0
       ? pubKit.ab_titles
       : thumbnailData?.ab_titles && thumbnailData.ab_titles.length > 0
       ? thumbnailData.ab_titles
       : [
-          `${job.niche}: The Untold Evidence File`,
+          `${job.niche}: The Documented File`,
           `Inside ${job.niche} (Full Breakdown)`,
-          `What Really Happened During ${job.niche}`
+          `What Happened During ${job.niche}`
         ];
 
   return (
-    <div className="animate-in fade-in min-h-full flex flex-col pb-12 max-w-7xl mx-auto space-y-6">
+    <div className="min-h-full flex flex-col pb-12 max-w-7xl mx-auto space-y-5">
       {/* Top Header */}
-      <div className="flex justify-between items-center flex-wrap gap-3 pb-4 border-b border-[var(--ln-subtle)]">
+      <div className="flex justify-between items-center flex-wrap gap-3 pb-4 border-b border-[var(--ln)]">
         <div>
           <div className="flex items-center flex-wrap gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--tx)]">{job.niche}</h1>
+            <h1 className="text-xl font-medium tracking-tight text-[var(--tx)]">{job.niche}</h1>
             {isPreviewSample ? (
               <Badge variant="warning">
-                <Clock size={11} />
-                <span>20s Opening Sample</span>
+                <span className="tally" data-state="warn" aria-hidden="true" />
+                <span>20s sample</span>
               </Badge>
             ) : isPublished ? (
-              <Badge variant="success">Published</Badge>
-            ) : isReadyToPublish ? (
-              <Badge variant="success">Ready to Publish</Badge>
-            ) : (
-              <Badge variant="warning">QC1 Review Stage</Badge>
-            )}
-            {jobMeta.fact_dossier && (
               <Badge variant="success">
-                <ShieldCheck size={11} />
-                <span>Verified Fact Dossier</span>
+                <span className="tally" data-state="ok" aria-hidden="true" />
+                <span>Published</span>
+              </Badge>
+            ) : isReadyToPublish ? (
+              <Badge variant="success">
+                <span className="tally" data-state="ok" aria-hidden="true" />
+                <span>Ready to publish</span>
+              </Badge>
+            ) : (
+              <Badge variant="neutral">
+                <span className="tally" data-state="live" aria-hidden="true" />
+                <span>QC1 review</span>
               </Badge>
             )}
-            <Badge variant={styleMeta.variant}>
-              <StyleIcon size={11} />
-              <span>{styleMeta.shortLabel}</span>
-            </Badge>
+            {jobMeta.fact_dossier && <Badge variant="neutral">Verified dossier</Badge>}
+            <Badge variant="neutral">{styleMeta.shortLabel}</Badge>
             <Badge variant={freezeCount === 0 ? 'success' : 'warning'}>
-              <span>{freezeCount === 0 ? 'QA Passed · 0 Freezes' : `${freezeCount} Freeze Warning`}</span>
+              <span
+                className="tally"
+                data-state={freezeCount === 0 ? 'ok' : 'warn'}
+                aria-hidden="true"
+              />
+              <span>{freezeCount === 0 ? '0 freezes' : `${freezeCount} freeze warning`}</span>
             </Badge>
           </div>
-          <p className="text-xs text-[var(--mu)] mt-1">
-            Job #{job.id} · Style: {styleMeta.label} · {stylePreset} · {totalDuration} · Voice:{' '}
-            {formatVoiceShort(voiceName)} · {lufsVal}
-          </p>
+          <div className="text-xs text-[var(--mu)] mt-1">
+            <Meta
+              items={[
+                <span className="font-mono">Job #{job.id}</span>,
+                styleMeta.label,
+                stylePreset,
+                <span className="timecode">{totalDuration}</span>,
+                `Voice: ${formatVoiceShort(voiceName)}`,
+                <span className="timecode">{lufsVal}</span>
+              ]}
+            />
+          </div>
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
           <Button
             type="button"
+            variant="secondary"
             onClick={() => setIsDirectorChatOpen(true)}
-            className="bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 shadow-sm"
-            title="Open Director Command Studio"
+            title="Open director drawer"
           >
-            <Clapperboard size={14} className="text-slate-950" />
-            <span>Director Studio</span>
+            <Clapperboard size={14} className="text-[var(--mu)]" />
+            <span>Director</span>
           </Button>
-
-          {activeVideoUrl && (
-            <a
-              href={`/api/jobs/${id}/export`}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-500 shadow-sm transition-colors cursor-pointer"
-              title="Download Publish-Ready .ZIP Pack (MP4 + Thumb + Captions + 5-Part Publishing Kit)"
-            >
-              <Package size={14} />
-              <span>Export .ZIP Pack</span>
-            </a>
-          )}
-
-          {activeVideoUrl && (
-            <a
-              href={activeVideoUrl}
-              download={`${String(job.niche || 'video').replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 shadow-sm transition-colors cursor-pointer"
-              title="Download MP4 video"
-            >
-              <Download size={14} />
-              <span>MP4</span>
-            </a>
-          )}
 
           <Button
             type="button"
             variant="secondary"
             onClick={() => setShowRedoDrawer((prev) => !prev)}
-            title="Tell the studio what to fix — saves permanently to memory and re-renders"
+            title="Save a permanent rule to memory and re-render"
           >
-            <RotateCcw size={14} />
-            <span>Learn &amp; Redo</span>
+            <RotateCcw size={14} className="text-[var(--mu)]" />
+            <span>Learn &amp; redo</span>
           </Button>
+
+          {latestUndoVersion && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={async () => {
+                if (!id || rollbackMutation.isPending) return;
+                try {
+                  const res = await rollbackMutation.mutateAsync({
+                    jobId: id,
+                    version: latestUndoVersion.version,
+                    reRender: true
+                  });
+                  if (res?.video_url) {
+                    setOverrideVideoUrl(res.video_url);
+                  }
+                } catch (err) {
+                  console.error('Rollback failed:', err);
+                }
+              }}
+              disabled={rollbackMutation.isPending}
+              title={`Revert timeline to snapshot v${latestUndoVersion.version} (${latestUndoVersion.action_label})`}
+            >
+              {rollbackMutation.isPending ? (
+                <Loader2 size={13} className="animate-spin text-[var(--mu)]" />
+              ) : (
+                <RotateCcw size={13} className="text-[var(--mu)]" />
+              )}
+              <span>
+                {rollbackMutation.isPending ? 'Reverting...' : `Undo (v${latestUndoVersion.version})`}
+              </span>
+            </Button>
+          )}
 
           <Button type="button" variant="secondary" onClick={() => setIsStudioOpen(true)}>
-            <ExternalLink size={14} />
-            <span>Studio Inspector</span>
-          </Button>
-
-          <Button type="button" variant="ghost" onClick={() => navigate('/create')}>
-            + New Video
+            <ExternalLink size={14} className="text-[var(--mu)]" />
+            <span>Shot inspector</span>
           </Button>
         </div>
       </div>
@@ -453,53 +582,60 @@ export default function QC1() {
               { jobId: id, reason: txt, auto_redo: true },
               {
                 onSuccess: () => {
-                  setRedoSuccessMsg(`Learned rule ("${txt}") saved permanently to memory! Re-rendering Job #${id} now...`);
+                  setRedoSuccessMsg(`Learned rule ("${txt}") saved to memory. Re-rendering job #${id}...`);
                   setRedoFeedback('');
                   setShowRedoDrawer(false);
-                },
+                }
               }
             );
           }}
-          className="glass-panel p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 border border-amber-500/40"
+          className="glass-panel p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
         >
           <div className="flex-1 space-y-1">
-            <div className="text-xs font-bold text-[var(--tx)]">
-              Teach Self-Learning Memory &amp; Redo Video
+            <div className="text-[13px] font-medium text-[var(--tx)]">
+              Save learned rule and re-render
             </div>
             <input
               type="text"
               value={redoFeedback}
               onChange={(e) => setRedoFeedback(e.target.value)}
-              placeholder="Explain what to fix & remember forever (e.g. 'Keep headlines max 3 words, faster cuts under 2.2s, use teal_split grade')..."
-              className="w-full px-3 py-2 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] text-xs text-[var(--tx)] placeholder:text-[var(--mu)] outline-none"
+              placeholder="Describe what to fix and remember for future renders (e.g. max 3-word headlines, cuts under 2.2s, teal_split grade)"
+              className="glass-input w-full px-3 py-2 text-[13px]"
             />
           </div>
           <Button type="submit" disabled={!redoFeedback.trim() || rejectRedoMutation.isPending}>
             <RotateCw size={13} className={rejectRedoMutation.isPending ? 'animate-spin' : ''} />
-            <span>{rejectRedoMutation.isPending ? 'Saving & Redoing...' : 'Save Rule & Redo'}</span>
+            <span>{rejectRedoMutation.isPending ? 'Saving & re-rendering...' : 'Save rule & redo'}</span>
           </Button>
         </form>
       )}
 
       {redoSuccessMsg && (
-        <div className="glass-panel px-4 py-2.5 border border-emerald-500/40 text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-2">
-          <span>{redoSuccessMsg}</span>
-          <button type="button" onClick={() => setRedoSuccessMsg(null)} className="text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer">
-            ✕
+        <div className="glass-panel px-4 py-2 text-[13px] text-[var(--tx)] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <span className="tally" data-state="ok" aria-hidden="true" />
+            <span>{redoSuccessMsg}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setRedoSuccessMsg(null)}
+            aria-label="Dismiss notice"
+            className="w-7 h-7 grid place-items-center rounded-md text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)] transition-colors cursor-pointer"
+          >
+            <X size={14} />
           </button>
         </div>
       )}
 
-      {/* Upgrade #3: 20-Second Sample Preview Promotion Banner */}
       {isPreviewSample && (
-        <div className="glass-panel p-4 border-amber-500/45 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="glass-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <div className="text-xs font-bold text-[var(--tx)] flex items-center gap-2">
-              <Clock size={14} className="text-amber-600 dark:text-amber-400" />
-              <span>20-Second Opening Sample Preview Ready for Inspection</span>
+            <div className="text-[13px] font-medium text-[var(--tx)] flex items-center gap-2">
+              <span className="tally" data-state="warn" aria-hidden="true" />
+              <span>20s sample ready for review</span>
             </div>
-            <p className="text-[11px] text-[var(--mu)]">
-              Verify the opening hook, voice cadence, and {styleMeta.shortLabel} visual treatment. Ready to encode the full {fullTargetDuration} master?
+            <p className="text-xs text-[var(--mu)]">
+              Check the opening hook, voice cadence, and {styleMeta.shortLabel} treatment before encoding the full {fullTargetDuration} master.
             </p>
           </div>
           <Button
@@ -520,116 +656,256 @@ export default function QC1() {
             )}
             <span>
               {renderFullMutation.isPending
-                ? 'Starting Full Render...'
-                : `Approve & Render Full (${fullTargetDuration})`}
+                ? 'Starting full render...'
+                : `Approve & render full (${fullTargetDuration})`}
             </span>
           </Button>
         </div>
       )}
 
-      {/* Main Grid: Left Video Player + QA Gate | Right 5-Part Publishing Kit & Storyboard */}
-      <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
-        {/* Left Column: Video Player & Post-Render QA Telemetry */}
-        <div className="flex flex-col items-center space-y-3 sticky top-6">
+      {/* Main Grid: Sticky Left Monitor + Beat Strip | Right Tabbed Workspace (Storyboard | Publishing Kit) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 items-start">
+        <div className="flex flex-col items-stretch space-y-3 lg:sticky lg:top-6">
           {(() => {
             const isWidescreen =
               job.config?.format === '16:9' || (job.config as any)?.aspect_ratio === '16:9';
+            const totalCalcEnd =
+              beatTimings.length > 0 ? beatTimings[beatTimings.length - 1].end : 0;
+
             return (
               <>
-                <div className="w-full flex items-center justify-between px-1">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--mu)]">
-                    {isWidescreen ? '16:9 Cinema Player' : '9:16 Reel Player'}
-                  </span>
-                  {!isWidescreen && (
-                    <button
-                      type="button"
-                      onClick={() => setShowSafeZone(!showSafeZone)}
-                      className={`flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
-                        showSafeZone
-                          ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/40'
-                          : 'bg-[var(--gl2)] text-[var(--mu)] border-[var(--input-border)] hover:text-[var(--tx)]'
-                      }`}
-                    >
-                      {showSafeZone ? <Eye size={12} /> : <EyeOff size={12} />}
-                      <span>{showSafeZone ? 'Safe Zone On' : 'Safe Zone Off'}</span>
-                    </button>
+                <div className="glass-panel p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs text-[var(--mu)]">
+                      <span
+                        className="tally"
+                        data-state={activeVideoUrl ? 'ok' : 'live'}
+                        aria-hidden="true"
+                      />
+                      <span className="font-medium text-[var(--tx)]">
+                        {isWidescreen ? '16:9 monitor' : '9:16 monitor'}
+                      </span>
+                      <span className="timecode text-[var(--mu)]">
+                        {formatTimecode(currentTime)}
+                        {totalCalcEnd > 0 ? ` / ${formatTimecode(totalCalcEnd)}` : ''}
+                      </span>
+                    </div>
+
+                    {!isWidescreen && (
+                      <div className="flex items-center gap-1">
+                        {showSafeZone && (
+                          <div
+                            role="group"
+                            aria-label="Safe zone platform"
+                            className="inline-flex items-center rounded-md bg-[var(--gl2)] border border-[var(--input-border)] p-0.5 text-[11px]"
+                          >
+                            {(['TikTok', 'Shorts', 'Reels'] as const).map((plat) => (
+                              <button
+                                key={plat}
+                                type="button"
+                                onClick={() => setSafeZonePlatform(plat)}
+                                className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                                  safeZonePlatform === plat
+                                    ? 'bg-[var(--ac)] text-white font-medium'
+                                    : 'text-[var(--mu)] hover:text-[var(--tx)]'
+                                }`}
+                              >
+                                {plat}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowSafeZone(!showSafeZone)}
+                          aria-label={showSafeZone ? 'Hide safe zone overlay' : 'Show safe zone overlay'}
+                          title={showSafeZone ? 'Hide safe zone overlay' : 'Show safe zone overlay'}
+                          className={`grid place-items-center w-7 h-7 rounded-md border transition-colors cursor-pointer ${
+                            showSafeZone
+                              ? 'bg-[var(--ac-soft)] text-[var(--tx)] border-[var(--ac)]'
+                              : 'bg-[var(--gl2)] text-[var(--mu)] border-[var(--input-border)] hover:text-[var(--tx)]'
+                          }`}
+                        >
+                          {showSafeZone ? <Eye size={13} /> : <EyeOff size={13} />}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isWidescreen ? (
+                    <div className="relative w-full aspect-video rounded-md p-1 bg-[var(--slab)] border border-[var(--ln)] flex items-center justify-center overflow-hidden">
+                      <div className="relative w-full h-full rounded overflow-hidden bg-black flex items-center justify-center">
+                        {activeVideoUrl ? (
+                          <video
+                            ref={videoRef}
+                            controls
+                            playsInline
+                            autoPlay
+                            loop
+                            onTimeUpdate={handleVideoTimeUpdate}
+                            key={activeVideoUrl}
+                            src={activeVideoUrl}
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <div className="text-center p-6 text-slate-400 text-xs flex flex-col items-center gap-2">
+                            <Loader2 size={20} className="animate-spin text-[var(--mu)]" />
+                            <span>Assembling 16:9 video stream...</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="relative w-full max-w-[324px] mx-auto aspect-[9/16] rounded-md p-1 bg-[var(--slab)] border border-[var(--ln)] flex items-center justify-center overflow-hidden">
+                      <div className="relative w-full h-full rounded overflow-hidden bg-black flex items-center justify-center">
+                        {activeVideoUrl ? (
+                          <video
+                            ref={videoRef}
+                            controls
+                            playsInline
+                            autoPlay
+                            loop
+                            onTimeUpdate={handleVideoTimeUpdate}
+                            key={activeVideoUrl}
+                            src={activeVideoUrl}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="text-center p-6 text-slate-400 text-xs flex flex-col items-center gap-2">
+                            <Loader2 size={20} className="animate-spin text-[var(--mu)]" />
+                            <span>Assembling 9:16 video stream...</span>
+                          </div>
+                        )}
+
+                        <SafeZoneOverlay
+                          visible={showSafeZone}
+                          platform={safeZonePlatform}
+                          caption={jobMeta.script?.hook || `The breakdown of ${job.niche}`}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Transport keyboard shortcut hints */}
+                  <div className="flex items-center justify-between text-[11px] text-[var(--faint)] pt-0.5">
+                    <span className="inline-flex items-center gap-1">
+                      <kbd className="px-1.5 py-0.5 rounded bg-[var(--gl2)] border border-[var(--ln)] font-mono">Space</kbd>
+                      <span>play / pause</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <kbd className="px-1 py-0.5 rounded bg-[var(--gl2)] border border-[var(--ln)] font-mono">&larr;</kbd>
+                      <kbd className="px-1 py-0.5 rounded bg-[var(--gl2)] border border-[var(--ln)] font-mono">&rarr;</kbd>
+                      <span>step beat</span>
+                    </span>
+                  </div>
+
+                  {/* Beat Strip */}
+                  {displayScenes.length > 0 && (
+                    <div className="pt-2 border-t border-[var(--ln-subtle)] space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[var(--tx)]">Beat strip</span>
+                        <Meta
+                          className="text-xs text-[var(--mu)]"
+                          items={[
+                            <span className="font-mono">{displayScenes.length} beats</span>,
+                            beatTimings[selectedBeatIdx] && (
+                              <span className="timecode text-[var(--tx)]">
+                                #{selectedBeatIdx + 1} {formatTimecode(beatTimings[selectedBeatIdx].start)}
+                              </span>
+                            )
+                          ]}
+                        />
+                      </div>
+                      <div
+                        className="flex items-stretch gap-1.5 overflow-x-auto pb-1"
+                        role="list"
+                        aria-label="Timeline beat strip"
+                      >
+                        {displayScenes.map((sc: any, bIdx: number) => {
+                          const isActive = selectedBeatIdx === bIdx;
+                          const timing = beatTimings[bIdx];
+                          const cleanPath = sc.image_path
+                            ? sc.image_path.replace(/\\/g, '/').replace(/^\/+/, '')
+                            : '';
+                          const miniThumb = cleanPath ? `/${cleanPath}` : null;
+
+                          return (
+                            <button
+                              key={bIdx}
+                              type="button"
+                              onClick={() => seekToBeat(bIdx)}
+                              title={`Beat ${bIdx + 1}, ${timing ? formatTimecode(timing.start) : ''}`}
+                              className={`w-16 shrink-0 rounded-md border p-1 text-left transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
+                                isActive
+                                  ? 'border-[var(--ac)] bg-[var(--ac-soft)] text-[var(--tx)]'
+                                  : 'border-[var(--ln)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
+                              }`}
+                            >
+                              <div className="w-full h-9 rounded-sm bg-[var(--slab)] overflow-hidden relative flex items-center justify-center">
+                                {miniThumb ? (
+                                  <img
+                                    src={miniThumb}
+                                    alt={`Beat ${bIdx + 1}`}
+                                    className="w-full h-full object-cover"
+                                    onError={(e) => {
+                                      (e.target as HTMLElement).style.display = 'none';
+                                    }}
+                                  />
+                                ) : (
+                                  <span className="font-mono text-[11px] text-[var(--faint)]">
+                                    #{bIdx + 1}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center justify-between gap-0.5 text-[11px] leading-none">
+                                <span className="font-mono font-medium">#{bIdx + 1}</span>
+                                <span className="timecode text-[11px] truncate">
+                                  {timing ? formatTimecode(timing.start) : '--'}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
 
-                {isWidescreen ? (
-                  <div className="relative w-full max-w-[560px] aspect-video rounded-2xl p-2 bg-gradient-to-b from-slate-700 via-slate-800 to-slate-900 border-2 border-slate-600 shadow-2xl flex items-center justify-center overflow-hidden">
-                    <div className="relative w-full h-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
-                      {activeVideoUrl ? (
-                        <video
-                          controls
-                          playsInline
-                          autoPlay
-                          loop
-                          key={activeVideoUrl}
-                          src={activeVideoUrl}
-                          className="w-full h-full object-contain"
-                        />
-                      ) : (
-                        <div className="text-center p-6 text-slate-400 text-xs flex flex-col items-center gap-2">
-                          <Loader2 size={24} className="animate-spin text-blue-500" />
-                          <span>Assembling 16:9 widescreen video stream...</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="relative w-[320px] h-[568px] rounded-[36px] p-2.5 bg-gradient-to-b from-slate-700 via-slate-800 to-slate-900 border-2 border-slate-600 shadow-2xl flex items-center justify-center overflow-hidden">
-                    <div className="absolute top-3.5 left-1/2 -translate-x-1/2 w-24 h-4 bg-black rounded-md z-40 border border-white/10" />
-                    <div className="relative w-full h-full rounded-[26px] overflow-hidden bg-black flex items-center justify-center">
-                      {activeVideoUrl ? (
-                        <video
-                          controls
-                          playsInline
-                          autoPlay
-                          loop
-                          key={activeVideoUrl}
-                          src={activeVideoUrl}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="text-center p-6 text-slate-400 text-xs flex flex-col items-center gap-2">
-                          <Loader2 size={24} className="animate-spin text-blue-500" />
-                          <span>Assembling 9:16 video stream...</span>
-                        </div>
-                      )}
-
-                      <SafeZoneOverlay
-                        visible={showSafeZone}
-                        caption={jobMeta.script?.hook || `The breakdown of ${job.niche}`}
+                {/* Automated MP4 QA & Sound Audit Card */}
+                <div className="w-full glass-panel p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between font-medium text-[var(--tx)]">
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="tally"
+                        data-state={freezeCount === 0 ? 'ok' : 'warn'}
+                        aria-hidden="true"
                       />
-                    </div>
-                  </div>
-                )}
-
-                {/* Upgrade #2 & #5: Automated MP4 QA & 3-Layer Sound Audit Card */}
-                <div className="w-full glass-panel p-3.5 space-y-2 text-[11px]">
-                  <div className="flex items-center justify-between font-bold text-[var(--tx)]">
-                    <span className="flex items-center gap-1.5">
-                      <ShieldCheck size={13} className="text-emerald-600 dark:text-emerald-400" />
-                      <span>Encoded MP4 QA Audit</span>
+                      <span>MP4 QA audit</span>
                     </span>
-                    <span className="font-mono text-emerald-600 dark:text-emerald-400">{lufsVal}</span>
+                    <span className="timecode text-[var(--tx)]">{lufsVal}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                  <div className="grid grid-cols-2 gap-1.5 text-xs">
                     <div className="glass-subcard px-2.5 py-1.5 flex items-center justify-between">
-                      <span className="text-[var(--mu)]">Top-72% Freezes</span>
-                      <b className={freezeCount === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'}>
+                      <span className="text-[var(--mu)]">Top 72% freezes</span>
+                      <span
+                        className={`font-mono font-medium ${
+                          freezeCount === 0 ? 'text-[var(--ok)]' : 'text-[var(--wa)]'
+                        }`}
+                      >
                         {freezeCount}
-                      </b>
+                      </span>
                     </div>
                     <div className="glass-subcard px-2.5 py-1.5 flex items-center justify-between">
-                      <span className="text-[var(--mu)]">Audio Cut</span>
-                      <b className="text-[var(--tx)]">0.40s Climax</b>
+                      <span className="text-[var(--mu)]">Audio cut</span>
+                      <span className="timecode font-medium text-[var(--tx)]">0.40s</span>
                     </div>
                   </div>
                   {selfHealedCount > 0 && (
-                    <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
-                      Auto-healed {selfHealedCount} frozen beat(s) prior to QC1.
+                    <div className="text-xs text-[var(--wa)] flex items-center gap-2">
+                      <span className="tally" data-state="warn" aria-hidden="true" />
+                      <span>
+                        Auto-healed <span className="font-mono">{selfHealedCount}</span> frozen beat(s) before QC1
+                      </span>
                     </div>
                   )}
                 </div>
@@ -638,725 +914,762 @@ export default function QC1() {
           })()}
         </div>
 
-        {/* Right Column: 5-Part Publishing Kit & Storyboard Grid */}
-        <div className="space-y-5 min-w-0">
-          {/* Upgrade #6: Complete 5-Part Publishing Kit */}
-          <Card className="!p-5 space-y-4">
-            <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-[var(--ln-subtle)]">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400">
-                  <ImageIcon size={16} />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-[var(--tx)] flex items-center gap-2">
-                    <span>5-Part Video Publishing Kit</span>
-                    <Badge variant="warning">Synced Skill</Badge>
-                  </h2>
-                  <p className="text-[11px] text-[var(--mu)]">
-                    Matched 16:9 &amp; 9:16 covers, 3 CTR titles, verified MM:SS chapters, pinned debate comment &amp; QA checklist.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center bg-[var(--gl2)] p-0.5 rounded-xl border border-[var(--input-border)] text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setThumbAspect('16:9')}
-                    className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                      thumbAspect === '16:9'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-[var(--mu)] hover:text-[var(--tx)]'
-                    }`}
-                  >
-                    16:9
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setThumbAspect('9:16')}
-                    className={`px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                      thumbAspect === '9:16'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-[var(--mu)] hover:text-[var(--tx)]'
-                    }`}
-                  >
-                    9:16
-                  </button>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => id && regenerateThumbsMutation.mutate(id)}
-                  disabled={regenerateThumbsMutation.isPending || isThumbLoading}
-                  className="!py-1.5 !px-3"
-                  title="Re-render all 3 thumbnail variants"
-                >
-                  <RotateCw
-                    size={12}
-                    className={
-                      regenerateThumbsMutation.isPending
-                        ? 'animate-spin text-amber-500'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }
-                  />
-                  <span>{regenerateThumbsMutation.isPending ? 'Rendering...' : 'Regen Covers'}</span>
-                </Button>
-              </div>
-            </div>
-
-            <div className="-mb-2">
+        {/* Right Column: Storyboard first, Publishing kit second in clean top-level tabs */}
+        <div className="space-y-4 min-w-0">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="-mb-4">
               <Tabs
-                tabs={['Covers & CTR Titles', 'SEO & Verified Chapters', 'Pinned Comment & Checklist']}
-                activeTab={kitTab}
-                onChange={setKitTab}
-                ariaLabel="5-Part Publishing Kit sections"
+                tabs={['Storyboard & beats', 'Publishing kit']}
+                activeTab={workspaceTab}
+                onChange={setWorkspaceTab}
+                ariaLabel="QC1 workspace views"
+                counts={{
+                  'Storyboard & beats': displayScenes.length,
+                  'Publishing kit': abTitles.length
+                }}
               />
             </div>
 
-            {/* KIT TAB 1: COVERS & CTR TITLES */}
-            <div
-              role="tabpanel"
-              aria-label="Covers & CTR Titles"
-              hidden={kitTab !== 'Covers & CTR Titles'}
-            >
-              {kitTab === 'Covers & CTR Titles' && (
-                <div className="space-y-4">
-                  {thumbnailData?.variants && thumbnailData.variants.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {thumbnailData.variants.map((v: any, vIdx: number) => {
-                        const imgUrl = thumbAspect === '16:9' ? v.thumb_16x9 : v.thumb_9x16;
-                        const aspectClass =
-                          thumbAspect === '16:9'
-                            ? 'aspect-video'
-                            : 'aspect-[9/16] max-h-[220px] mx-auto';
-                        const posterCopy = pubKit?.thumbnail_concepts?.[vIdx]?.poster_copy;
-
-                        return (
-                          <div
-                            key={v.id}
-                            className="glass-subcard p-2.5 flex flex-col justify-between space-y-2 group"
-                          >
-                            <div>
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-[11px] font-bold text-[var(--tx)] uppercase tracking-wider truncate">
-                                  #{v.id} · {v.name}
-                                </span>
-                                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[var(--input-bg)] text-amber-600 dark:text-amber-400 border border-[var(--input-border)]">
-                                  {posterCopy || thumbAspect}
-                                </span>
-                              </div>
-
-                              <div
-                                className={`relative rounded-lg overflow-hidden border border-[var(--ln-subtle)] bg-black ${aspectClass} flex items-center justify-center`}
-                              >
-                                <img
-                                  src={imgUrl}
-                                  alt={v.name}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                  onError={(e) => {
-                                    (e.target as HTMLImageElement).style.display = 'none';
-                                  }}
-                                />
-                              </div>
-
-                              <p
-                                className="text-[10px] text-[var(--mu)] mt-1.5 line-clamp-1"
-                                title={v.style}
-                              >
-                                {v.style}
-                              </p>
-                            </div>
-
-                            <a
-                              href={imgUrl}
-                              download={`thumb_job${id}_v${v.id}_${thumbAspect.replace(':', 'x')}.jpg`}
-                              className="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold py-1.5 rounded-lg bg-[var(--input-bg)] border border-[var(--input-border)] hover:bg-blue-600 hover:border-blue-500 text-[var(--tx)] hover:text-white transition-colors"
-                            >
-                              <Download size={11} />
-                              <span>Download {thumbAspect}</span>
-                            </a>
-                          </div>
-                        );
-                      })}
-                    </div>
+            {workspaceTab === 'Storyboard & beats' && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="cursor-pointer inline-flex items-center justify-center gap-1.5 text-[13px] font-medium h-8 px-3 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors">
+                  {uploadAnchorMutation.isPending ? (
+                    <Loader2 size={13} className="animate-spin text-[var(--mu)]" />
                   ) : (
-                    <div className="glass-subcard p-5 text-center text-xs text-[var(--mu)]">
-                      {isThumbLoading
-                        ? 'Loading rendered thumbnail variants...'
-                        : 'No thumbnail variants rendered yet. Click Regen Covers to generate them.'}
-                    </div>
+                    <Upload size={13} className="text-[var(--mu)]" />
                   )}
+                  <span>{uploadAnchorMutation.isPending ? 'Uploading...' : 'Style anchor'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (f && id) {
+                        try {
+                          await uploadAnchorMutation.mutateAsync({ jobId: id, file: f });
+                          setAnchorUploadMsg('Style anchor attached');
+                          setTimeout(() => setAnchorUploadMsg(null), 3000);
+                        } catch {
+                          setAnchorUploadMsg('Upload failed');
+                        }
+                      }
+                    }}
+                  />
+                </label>
 
-                  {/* 3 A/B Test Title Suggestions */}
-                  <div className="glass-subcard p-3.5 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-[var(--tx)]">
-                      <span className="flex items-center gap-1.5">
-                        <ShieldCheck size={13} className="text-amber-600 dark:text-amber-400" />
-                        <span>3 Non-Clickbait High-CTR Title Variants</span>
-                      </span>
-                      <span className="text-[10px] text-[var(--mu)] font-normal">Click to copy</span>
+                <Button
+                  type="button"
+                  variant={hasUnsavedEdits ? 'primary' : 'secondary'}
+                  onClick={handleRegenerateAudio}
+                  disabled={audioMutation.isPending}
+                >
+                  {audioMutation.isPending ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <Mic size={13} />
+                  )}
+                  <span>
+                    {audioMutation.isPending
+                      ? 'Syncing...'
+                      : hasUnsavedEdits
+                      ? 'Save & re-sync voiceover'
+                      : 'Regenerate voiceover'}
+                  </span>
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Tab 1: Storyboard & beats */}
+          <div role="tabpanel" aria-label="Storyboard & beats" hidden={workspaceTab !== 'Storyboard & beats'}>
+            {workspaceTab === 'Storyboard & beats' && (
+              <div className="space-y-4">
+                {hasUnsavedEdits && (
+                  <div className="glass-panel px-4 py-2.5 border-[var(--ac)] flex items-center justify-between gap-3 flex-wrap text-[13px]">
+                    <span className="flex items-center gap-2 text-[var(--tx)]">
+                      <span className="tally" data-state="warn" aria-hidden="true" />
+                      <span>You have unsaved line or timing edits. Re-sync audio and captions to update the MP4.</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button type="button" variant="ghost" onClick={handleDiscardEdits}>
+                        Discard
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={handleRegenerateAudio}
+                        disabled={audioMutation.isPending}
+                      >
+                        {audioMutation.isPending ? 'Syncing...' : 'Save & re-sync'}
+                      </Button>
                     </div>
+                  </div>
+                )}
 
-                    <div className="space-y-1.5">
-                      {abTitles.map((title: string, tIdx: number) => {
-                        const isCopied = copiedTitleIdx === tIdx;
-                        return (
-                          <div
-                            key={tIdx}
-                            className="p-2 rounded-lg bg-[var(--input-bg)] border border-[var(--ln-subtle)] flex items-center justify-between gap-3 text-xs"
+                {(job?.config?.anchor_url || anchorUploadMsg) && (
+                  <div className="glass-panel p-3 flex items-center gap-2.5 text-xs">
+                    {job?.config?.anchor_url && (
+                      <img
+                        src={job.config.anchor_url}
+                        alt="Style anchor"
+                        className="w-8 h-8 rounded object-cover border border-[var(--ln)]"
+                      />
+                    )}
+                    <div>
+                      <span className="font-medium text-[var(--tx)]">Style reference: </span>
+                      <span className="text-[var(--mu)]">
+                        {anchorUploadMsg || 'Reference image attached to guide visuals'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {displayScenes.map((sc: any, idx: number) => {
+                    const isRerolling = activeRerollingIndex === idx;
+                    const isActiveBeat = selectedBeatIdx === idx;
+                    const timing = beatTimings[idx];
+                    const cleanImgPath = sc.image_path
+                      ? sc.image_path.replace(/\\/g, '/').replace(/^\/+/, '')
+                      : '';
+                    const thumbUrl = cleanImgPath ? `/${cleanImgPath}` : null;
+                    const foleyTag = sc.sound_design?.foley_sfx || null;
+                    const hasAudioCut = Boolean(sc.is_climax_entry || sc.sound_design?.audio_cut_before_sec > 0);
+                    const rawBadge = sc.badge ? String(sc.badge) : '';
+                    const displayBadge = rawBadge
+                      ? rawBadge === rawBadge.toUpperCase() && rawBadge.length > 3
+                        ? rawBadge.charAt(0) + rawBadge.slice(1).toLowerCase()
+                        : rawBadge
+                      : `Beat ${idx + 1}`;
+
+                    return (
+                      <Card
+                        key={idx}
+                        onFocusCapture={() => setSelectedBeatIdx(idx)}
+                        onClick={(e: any) => {
+                          const tag = (e.target as HTMLElement)?.tagName;
+                          if (tag !== 'TEXTAREA' && tag !== 'INPUT' && tag !== 'BUTTON' && tag !== 'A' && tag !== 'LABEL') {
+                            seekToBeat(idx);
+                          }
+                        }}
+                        className={`!p-4 flex flex-col justify-between space-y-3 transition-colors ${
+                          isActiveBeat ? '!border-[var(--ac)]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => seekToBeat(idx)}
+                            title="Seek monitor to this beat"
+                            className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
                           >
-                            <span className="text-[11px] text-[var(--tx)] font-medium truncate">
-                              <span className="text-amber-600 dark:text-amber-400 font-bold mr-1.5">
-                                #{tIdx + 1}
-                              </span>
-                              {title}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard.writeText(title);
-                                setCopiedTitleIdx(tIdx);
-                                setTimeout(() => setCopiedTitleIdx(null), 2000);
-                              }}
-                              className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 transition-colors shrink-0 cursor-pointer border ${
-                                isCopied
-                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-[var(--gl2)] border-[var(--input-border)] text-[var(--tx)] hover:border-blue-500'
+                            <span
+                              className={`w-6 h-6 rounded font-mono font-medium text-xs flex items-center justify-center shrink-0 transition-colors ${
+                                isActiveBeat
+                                  ? 'bg-[var(--ac)] text-white'
+                                  : 'bg-[var(--gl2)] text-[var(--mu)]'
                               }`}
                             >
-                              {isCopied ? <Check size={11} /> : <Copy size={11} />}
-                              <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                            </button>
+                              {idx + 1}
+                            </span>
+                            <span className="text-[13px] font-medium text-[var(--tx)] truncate">
+                              {displayBadge}
+                            </span>
+                            {timing && (
+                              <span className="timecode text-xs text-[var(--mu)] shrink-0">
+                                {formatTimecode(timing.start)}-{formatTimecode(timing.end)}
+                              </span>
+                            )}
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {hasAudioCut && <Badge variant="warning">0.4s audio cut</Badge>}
+                            {foleyTag && (
+                              <span className="text-[11px] font-mono text-[var(--mu)] bg-[var(--gl2)] px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                                <Volume2 size={11} />
+                                <span>{String(foleyTag).replace('.wav', '')}</span>
+                              </span>
+                            )}
+                            <div className="inline-flex items-center rounded bg-[var(--gl2)] border border-[var(--ln)] text-[11px] timecode">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSceneDurationDelta(idx, -0.2);
+                                }}
+                                aria-label={`Shorten beat ${idx + 1} by 0.2s`}
+                                className="w-5 h-6 grid place-items-center text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer"
+                              >
+                                <Minus size={10} />
+                              </button>
+                              <span className="px-1 text-[var(--tx)]">
+                                {(Number(sc.duration) || 3.0).toFixed(1)}s
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSceneDurationDelta(idx, 0.2);
+                                }}
+                                aria-label={`Extend beat ${idx + 1} by 0.2s`}
+                                className="w-5 h-6 grid place-items-center text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer"
+                              >
+                                <Plus size={10} />
+                              </button>
+                            </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* KIT TAB 2: SEO DESCRIPTION & VERIFIED MM:SS CHAPTERS */}
-            <div
-              role="tabpanel"
-              aria-label="SEO & Verified Chapters"
-              hidden={kitTab !== 'SEO & Verified Chapters'}
-            >
-              {kitTab === 'SEO & Verified Chapters' && (
-                <div className="space-y-3">
-                  <div className="glass-subcard p-3.5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[var(--tx)] flex items-center gap-1.5">
-                        <FileText size={13} className="text-blue-600 dark:text-blue-400" />
-                        <span>SEO Description &amp; Verified Chapters</span>
-                      </span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="!py-1 !px-2.5 text-[11px]"
-                        onClick={() =>
-                          copyTextWithKey(
-                            'seo',
-                            pubKit?.seo_description || `${job.niche}\n\n00:00 Opening Hook`
-                          )
-                        }
-                      >
-                        {copiedKey === 'seo' ? <Check size={11} /> : <Copy size={11} />}
-                        <span>{copiedKey === 'seo' ? 'Copied SEO Copy' : 'Copy Full Description'}</span>
-                      </Button>
-                    </div>
-                    <pre className="p-3 rounded-xl bg-[var(--input-bg)] border border-[var(--ln-subtle)] text-[11px] font-mono text-[var(--tx)] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
-                      {pubKit?.seo_description || 'Generating SEO description & verified chapters...'}
-                    </pre>
-                  </div>
-
-                  {pubKit?.chapters && pubKit.chapters.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {pubKit.chapters.map((ch: any, ci: number) => (
-                        <div
-                          key={ci}
-                          className="glass-subcard px-3 py-2 flex items-center justify-between text-xs"
-                        >
-                          <span className="font-bold text-[var(--tx)] truncate">{ch.title}</span>
-                          <span className="font-mono text-[11px] text-blue-600 dark:text-blue-400 shrink-0 ml-2">
-                            {ch.timestamp}
-                          </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
 
-            {/* KIT TAB 3: PINNED COMMENT & SAFE-ZONE CHECKLIST */}
-            <div
-              role="tabpanel"
-              aria-label="Pinned Comment & Checklist"
-              hidden={kitTab !== 'Pinned Comment & Checklist'}
-            >
-              {kitTab === 'Pinned Comment & Checklist' && (
-                <div className="space-y-3">
-                  <div className="glass-subcard p-3.5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[var(--tx)] flex items-center gap-1.5">
-                        <MessageSquare size={13} className="text-emerald-600 dark:text-emerald-400" />
-                        <span>Engagement Pinned Comment</span>
-                      </span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="!py-1 !px-2.5 text-[11px]"
-                        onClick={() =>
-                          copyTextWithKey('pinned', pubKit?.pinned_comment || '')
-                        }
-                      >
-                        {copiedKey === 'pinned' ? <Check size={11} /> : <Copy size={11} />}
-                        <span>{copiedKey === 'pinned' ? 'Copied Comment' : 'Copy Comment'}</span>
-                      </Button>
-                    </div>
-                    <p className="text-xs text-[var(--tx)] leading-relaxed p-2.5 rounded-xl bg-[var(--input-bg)] border border-[var(--ln-subtle)]">
-                      {pubKit?.pinned_comment ||
-                        `Looking at the documented timeline of ${job.niche}, do you think the outcome was inevitable or avoidable?`}
+                        <div className="flex gap-3">
+                          <button
+                            type="button"
+                            onClick={() => seekToBeat(idx)}
+                            title="Seek monitor to this beat"
+                            className="relative w-24 h-36 rounded-md bg-[var(--slab)] border border-[var(--ln)] overflow-hidden shrink-0 flex items-center justify-center cursor-pointer"
+                          >
+                            {sc.video_path && (
+                              <span className="absolute top-1 right-1 z-10 bg-black/75 text-white preserve-white font-medium text-[11px] px-1.5 py-0.5 rounded">
+                                Video
+                              </span>
+                            )}
+                            {thumbUrl ? (
+                              <img
+                                src={thumbUrl}
+                                alt={`Beat ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  (e.target as HTMLElement).style.display = 'none';
+                                }}
+                              />
+                            ) : (
+                              <div className="text-[11px] text-[var(--mu)] font-mono text-center p-1">
+                                Plate
+                              </div>
+                            )}
+                            {(isRerolling || activeUploadingIndex === idx) && (
+                              <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-1 text-[11px] text-white preserve-white z-20">
+                                <Loader2 size={16} className="animate-spin" />
+                                <span>{activeUploadingIndex === idx ? 'Stitching...' : 'Re-rolling...'}</span>
+                              </div>
+                            )}
+                          </button>
+
+                          <div className="flex-1 flex flex-col justify-between space-y-2 text-xs min-w-0">
+                            <div className="space-y-1">
+                              <label className="text-xs font-medium text-[var(--mu)]">
+                                Spoken voiceover
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={sc.text || ''}
+                                onChange={(e) => handleSceneTextChange(idx, e.target.value)}
+                                className="glass-input w-full p-2 text-[13px] resize-none"
+                                placeholder="Spoken narration for this beat..."
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-xs font-medium text-[var(--mu)]">
+                                Visual prompt
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={sc.prompt || `${sc.text}, ${stylePreset}`}
+                                onChange={(e) => handleScenePromptChange(idx, e.target.value)}
+                                className="glass-input w-full p-2 text-xs resize-none font-mono"
+                                placeholder="Visual prompt for this beat..."
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center flex-wrap gap-1.5 pt-2.5 border-t border-[var(--ln-subtle)]">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => handleRerollVisual(idx)}
+                            disabled={
+                              isRerolling ||
+                              rerollMutation.isPending ||
+                              activeUploadingIndex === idx ||
+                              activeAiVideoIndex === idx
+                            }
+                            className="!h-7 !px-2.5 !text-xs"
+                          >
+                            <RotateCw
+                              size={12}
+                              className={
+                                isRerolling
+                                  ? 'animate-spin text-[var(--mu)]'
+                                  : 'text-[var(--mu)]'
+                              }
+                            />
+                            <span>{isRerolling ? 'Stitching...' : 'Re-roll'}</span>
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => handleGenerateBeatAiVideo(idx)}
+                            disabled={
+                              activeAiVideoIndex === idx || isRerolling || activeUploadingIndex === idx
+                            }
+                            className="!h-7 !px-2.5 !text-xs"
+                            title="Generate video clip via Hugging Face ZeroGPU (LTX-2.5 / Wan 2.2) for free"
+                          >
+                            {activeAiVideoIndex === idx ? (
+                              <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
+                            ) : (
+                              <Clapperboard size={12} className="text-[var(--mu)]" />
+                            )}
+                            <span>{activeAiVideoIndex === idx ? 'ZeroGPU...' : 'Motion clip'}</span>
+                          </Button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const fiveBlock =
+                                sc.five_block_prompt ||
+                                formatClientFiveBlockPrompt({
+                                  topic: sc.prompt || sc.text || job.niche,
+                                  styleId: currentStyleId,
+                                  stylePreset,
+                                  aspectRatio: job.config?.format || '9:16',
+                                  anchorName: sc.image_path
+                                });
+                              navigator.clipboard.writeText(fiveBlock);
+                              setCopiedFlowIdx(idx);
+                              setTimeout(() => setCopiedFlowIdx(null), 2000);
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 text-xs font-medium h-7 px-2.5 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors cursor-pointer"
+                            title="Copy 5-block prompt and reference frame spec for Google Flow"
+                          >
+                            {copiedFlowIdx === idx ? (
+                              <Check size={12} className="text-[var(--ok)]" />
+                            ) : (
+                              <Copy size={12} className="text-[var(--mu)]" />
+                            )}
+                            <span>{copiedFlowIdx === idx ? 'Copied' : 'Flow prompt'}</span>
+                          </button>
+
+                          <label
+                            className="inline-flex items-center justify-center gap-1.5 text-xs font-medium h-7 px-2.5 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors cursor-pointer"
+                            title="Upload custom video clip (.mp4, .mov) or image"
+                          >
+                            <input
+                              type="file"
+                              accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              disabled={activeUploadingIndex === idx}
+                              onChange={(e) => handleUploadCustomMedia(idx, e)}
+                            />
+                            {activeUploadingIndex === idx ? (
+                              <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
+                            ) : (
+                              <Upload size={12} className="text-[var(--mu)]" />
+                            )}
+                            <span>Replace clip</span>
+                          </label>
+                        </div>
+
+                        {flowHandoffMap[idx] && (
+                          <div className="glass-subcard p-2.5 text-xs space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-[var(--tx)] flex items-center gap-1.5">
+                                <span className="tally" data-state="warn" aria-hidden="true" />
+                                <span>ZeroGPU busy. Use Google Flow handoff:</span>
+                              </span>
+                              <a
+                                href={flowHandoffMap[idx].flow_url || 'https://labs.google/fx/tools/flow'}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(flowHandoffMap[idx].prompt);
+                                }}
+                                className="px-2.5 py-1 rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white font-medium text-xs transition-colors"
+                              >
+                                Copy &amp; open Flow
+                              </a>
+                            </div>
+                            <p className="text-xs text-[var(--mu)]">
+                              5-block prompt ready in clipboard. Render the clip in Google Flow and attach it using Replace clip.
+                            </p>
+                          </div>
+                        )}
+                      </Card>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Tab 2: Publishing kit */}
+          <div role="tabpanel" aria-label="Publishing kit" hidden={workspaceTab !== 'Publishing kit'}>
+            {workspaceTab === 'Publishing kit' && (
+              <Card className="!p-5 space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-[var(--ln-subtle)]">
+                  <div>
+                    <h2 className="text-[15px] font-medium text-[var(--tx)]">Publishing kit</h2>
+                    <p className="text-xs text-[var(--mu)]">
+                      Covers, title variants, verified chapters, pinned comment, and upload checklist
                     </p>
                   </div>
 
-                  {pubKit?.checklist && (
-                    <div className="glass-subcard p-3.5 space-y-2">
-                      <span className="text-xs font-bold text-[var(--tx)] block">
-                        Pre-Publish Safe-Zone &amp; Audio QA Checklist
-                      </span>
-                      <div className="space-y-1.5">
-                        {pubKit.checklist.map((c: any, cIdx: number) => (
-                          <div
-                            key={cIdx}
-                            className="flex items-center justify-between text-[11px] py-1 border-b border-[var(--ln-subtle)] last:border-b-0"
-                          >
-                            <span className="text-[var(--tx)] flex items-center gap-2">
-                              <CheckCircle2
-                                size={13}
-                                className={
-                                  c.passed
-                                    ? 'text-emerald-600 dark:text-emerald-400 shrink-0'
-                                    : 'text-amber-500 shrink-0'
-                                }
-                              />
-                              <span>{c.item}</span>
-                            </span>
-                            <Badge variant={c.passed ? 'success' : 'warning'}>
-                              {c.passed ? 'Verified' : 'Check'}
-                            </Badge>
-                          </div>
-                        ))}
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center bg-[var(--gl2)] p-0.5 rounded-md border border-[var(--input-border)] text-xs font-mono">
+                      <button
+                        type="button"
+                        onClick={() => setThumbAspect('16:9')}
+                        className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
+                          thumbAspect === '16:9'
+                            ? 'bg-[var(--ac)] text-white'
+                            : 'text-[var(--mu)] hover:text-[var(--tx)]'
+                        }`}
+                      >
+                        16:9
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setThumbAspect('9:16')}
+                        className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
+                          thumbAspect === '9:16'
+                            ? 'bg-[var(--ac)] text-white'
+                            : 'text-[var(--mu)] hover:text-[var(--tx)]'
+                        }`}
+                      >
+                        9:16
+                      </button>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => id && regenerateThumbsMutation.mutate(id)}
+                      disabled={regenerateThumbsMutation.isPending || isThumbLoading}
+                      title="Re-render all 3 cover variants"
+                    >
+                      <RotateCw
+                        size={13}
+                        className={
+                          regenerateThumbsMutation.isPending
+                            ? 'animate-spin text-[var(--mu)]'
+                            : 'text-[var(--mu)]'
+                        }
+                      />
+                      <span>{regenerateThumbsMutation.isPending ? 'Rendering...' : 'Regenerate covers'}</span>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="-mb-2">
+                  <Tabs
+                    tabs={['Covers & titles', 'SEO & chapters', 'Pinned comment & checklist']}
+                    activeTab={kitTab}
+                    onChange={setKitTab}
+                    ariaLabel="Publishing kit sections"
+                  />
+                </div>
+
+                <div role="tabpanel" aria-label="Covers & titles" hidden={kitTab !== 'Covers & titles'}>
+                  {kitTab === 'Covers & titles' && (
+                    <div className="space-y-4">
+                      {thumbnailData?.variants && thumbnailData.variants.length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          {thumbnailData.variants.map((v: any, vIdx: number) => {
+                            const imgUrl = thumbAspect === '16:9' ? v.thumb_16x9 : v.thumb_9x16;
+                            const aspectClass =
+                              thumbAspect === '16:9'
+                                ? 'aspect-video'
+                                : 'aspect-[9/16] max-h-[220px] mx-auto';
+                            const posterCopy = pubKit?.thumbnail_concepts?.[vIdx]?.poster_copy;
+
+                            return (
+                              <div
+                                key={v.id}
+                                className="glass-subcard p-2.5 flex flex-col justify-between space-y-2"
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <Meta
+                                      className="text-xs font-medium text-[var(--tx)] truncate"
+                                      items={[
+                                        <span className="font-mono text-[var(--mu)]">#{v.id}</span>,
+                                        v.name
+                                      ]}
+                                    />
+                                    <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--input-bg)] text-[var(--mu)]">
+                                      {posterCopy || thumbAspect}
+                                    </span>
+                                  </div>
+
+                                  <div
+                                    className={`relative rounded-md overflow-hidden bg-[var(--slab)] ${aspectClass} flex items-center justify-center`}
+                                  >
+                                    <img
+                                      src={imgUrl}
+                                      alt={v.name}
+                                      className="w-full h-full object-cover transition-opacity duration-150"
+                                      onError={(e) => {
+                                        (e.target as HTMLImageElement).style.display = 'none';
+                                      }}
+                                    />
+                                  </div>
+
+                                  <p
+                                    className="text-xs text-[var(--mu)] mt-1.5 line-clamp-1"
+                                    title={v.style}
+                                  >
+                                    {v.style}
+                                  </p>
+                                </div>
+
+                                <a
+                                  href={imgUrl}
+                                  download={`thumb_job${id}_v${v.id}_${thumbAspect.replace(':', 'x')}.jpg`}
+                                  className="w-full flex items-center justify-center gap-1.5 text-xs font-medium h-8 rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] hover:border-[var(--ac)] text-[var(--tx)] transition-colors"
+                                >
+                                  <Download size={12} className="text-[var(--mu)]" />
+                                  <span>Download {thumbAspect}</span>
+                                </a>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="glass-subcard p-5 text-center text-[13px] text-[var(--mu)]">
+                          {isThumbLoading
+                            ? 'Loading cover variants...'
+                            : 'No cover variants rendered yet. Select Regenerate covers to create them.'}
+                        </div>
+                      )}
+
+                      <div className="glass-subcard p-3.5 space-y-2">
+                        <div className="flex items-center justify-between text-[13px] font-medium text-[var(--tx)]">
+                          <span>Title variants</span>
+                          <span className="text-xs text-[var(--mu)] font-normal">Select to copy</span>
+                        </div>
+
+                        <div className="divide-y divide-[var(--ln-subtle)]">
+                          {abTitles.map((title: string, tIdx: number) => {
+                            const isCopied = copiedTitleIdx === tIdx;
+                            return (
+                              <div
+                                key={tIdx}
+                                className="py-2 first:pt-1 last:pb-0 flex items-center justify-between gap-3 text-[13px]"
+                              >
+                                <span className="text-[var(--tx)] truncate">
+                                  <span className="font-mono text-xs text-[var(--mu)] mr-2">
+                                    #{tIdx + 1}
+                                  </span>
+                                  {title}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(title);
+                                    setCopiedTitleIdx(tIdx);
+                                    setTimeout(() => setCopiedTitleIdx(null), 2000);
+                                  }}
+                                  className={`px-2.5 h-7 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer border ${
+                                    isCopied
+                                      ? 'border-[var(--ln)] text-[var(--ok)] bg-[var(--input-bg)]'
+                                      : 'bg-[var(--input-bg)] border-[var(--input-border)] text-[var(--tx)] hover:border-[var(--ac)]'
+                                  }`}
+                                >
+                                  {isCopied ? <Check size={12} /> : <Copy size={12} className="text-[var(--mu)]" />}
+                                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
-              )}
-            </div>
-          </Card>
 
-          {/* Storyboard Header */}
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <h2 className="text-base font-bold text-[var(--tx)]">Storyboard &amp; Shot Inspector</h2>
-              <p className="text-xs text-[var(--mu)]">
-                Edit narration lines, copy 5-block Flow prompts, inspect 3-layer Foley cues, or re-roll individual cached beats.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
-              {latestUndoVersion && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={async () => {
-                    if (!id || rollbackMutation.isPending) return;
-                    try {
-                      const res = await rollbackMutation.mutateAsync({
-                        jobId: id,
-                        version: latestUndoVersion.version,
-                        reRender: true
-                      });
-                      if (res?.video_url) {
-                        setOverrideVideoUrl(res.video_url);
-                      }
-                    } catch (err) {
-                      console.error('Rollback failed:', err);
-                    }
-                  }}
-                  disabled={rollbackMutation.isPending}
-                  title={`Revert timeline to snapshot v${latestUndoVersion.version} (${latestUndoVersion.action_label})`}
-                >
-                  {rollbackMutation.isPending ? (
-                    <Loader2 size={13} className="animate-spin text-amber-500" />
-                  ) : (
-                    <RotateCcw size={13} className="text-amber-600 dark:text-amber-400" />
-                  )}
-                  <span>
-                    {rollbackMutation.isPending
-                      ? 'Reverting...'
-                      : `Undo Edit (v${latestUndoVersion.version})`}
-                  </span>
-                </Button>
-              )}
-              <label className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-3 rounded-xl border border-[var(--input-border)] bg-[var(--gl2)] hover:border-blue-500 text-[var(--tx)] transition-colors">
-                {uploadAnchorMutation.isPending ? (
-                  <Loader2 size={13} className="animate-spin text-blue-500" />
-                ) : (
-                  <Upload size={13} className="text-blue-600 dark:text-blue-400" />
-                )}
-                <span>{uploadAnchorMutation.isPending ? 'Uploading...' : 'Style Anchor'}</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (f && id) {
-                      try {
-                        await uploadAnchorMutation.mutateAsync({ jobId: id, file: f });
-                        setAnchorUploadMsg('Style anchor attached!');
-                        setTimeout(() => setAnchorUploadMsg(null), 3000);
-                      } catch {
-                        setAnchorUploadMsg('Upload failed');
-                      }
-                    }
-                  }}
-                />
-              </label>
-
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => handleRegenerateAudio()}
-                disabled={audioMutation.isPending}
-              >
-                {audioMutation.isPending ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Mic size={13} className="text-emerald-600 dark:text-emerald-400" />
-                )}
-                <span>{audioMutation.isPending ? 'Syncing...' : 'Regenerate Voiceover'}</span>
-              </Button>
-            </div>
-          </div>
-
-          {/* Active Style Anchor Banner */}
-          {(job?.config?.anchor_url || anchorUploadMsg) && (
-            <div className="glass-subcard p-3 border-blue-500/40 flex items-center gap-2.5 text-xs">
-              {job?.config?.anchor_url && (
-                <img
-                  src={job.config.anchor_url}
-                  alt="Style Anchor"
-                  className="w-8 h-8 rounded-lg object-cover border border-blue-500/40"
-                />
-              )}
-              <div>
-                <span className="font-bold text-blue-600 dark:text-blue-400">
-                  Style Reference Active:{' '}
-                </span>
-                <span className="text-[var(--tx)]">
-                  {anchorUploadMsg || 'Reference image attached to guide visuals'}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Storyboard Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {displayScenes.map((sc: any, idx: number) => {
-              const isRerolling = activeRerollingIndex === idx;
-              const cleanImgPath = sc.image_path
-                ? sc.image_path.replace(/\\/g, '/').replace(/^\/+/, '')
-                : '';
-              const thumbUrl = cleanImgPath ? `/${cleanImgPath}` : null;
-              const foleyTag = sc.sound_design?.foley_sfx || null;
-              const hasAudioCut = Boolean(sc.is_climax_entry || sc.sound_design?.audio_cut_before_sec > 0);
-
-              return (
-                <Card key={idx} className="!p-4 flex flex-col justify-between space-y-3">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-6 h-6 rounded-lg bg-blue-600/15 border border-blue-500/30 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center justify-center shrink-0">
-                        {idx + 1}
-                      </span>
-                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--tx)] truncate">
-                        {sc.badge || `SHOT ${idx + 1}`}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {hasAudioCut && (
-                        <Badge variant="warning">0.4s AUDIO CUT</Badge>
-                      )}
-                      {foleyTag && (
-                        <span className="text-[10px] font-mono text-[var(--mu)] bg-[var(--gl2)] px-1.5 py-0.5 rounded-md border border-[var(--ln-subtle)] inline-flex items-center gap-1">
-                          <Volume2 size={10} />
-                          <span>{String(foleyTag).replace('.wav', '')}</span>
-                        </span>
-                      )}
-                      <span className="text-[11px] font-mono text-[var(--mu)] bg-[var(--gl2)] px-2 py-0.5 rounded-lg border border-[var(--ln-subtle)]">
-                        {sc.duration ? `${sc.duration}s` : '--'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3">
-                    <div className="relative w-24 h-36 rounded-xl bg-slate-950 border border-[var(--ln-subtle)] overflow-hidden shrink-0 flex items-center justify-center">
-                      {sc.video_path && (
-                        <span className="absolute top-1 right-1 z-10 bg-amber-500 text-slate-950 font-black text-[9px] px-1 py-0.5 rounded shadow">
-                          VIDEO
-                        </span>
-                      )}
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt={`Shot ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = 'none';
-                          }}
-                        />
-                      ) : (
-                        <div className="text-[10px] text-slate-400 font-mono text-center p-1">
-                          Plate
+                <div role="tabpanel" aria-label="SEO & chapters" hidden={kitTab !== 'SEO & chapters'}>
+                  {kitTab === 'SEO & chapters' && (
+                    <div className="space-y-3">
+                      <div className="glass-subcard p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-[var(--tx)]">
+                            Description &amp; verified chapters
+                          </span>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() =>
+                              copyTextWithKey(
+                                'seo',
+                                pubKit?.seo_description || `${job.niche}\n\n00:00 Opening hook`
+                              )
+                            }
+                          >
+                            {copiedKey === 'seo' ? <Check size={12} className="text-[var(--ok)]" /> : <Copy size={12} className="text-[var(--mu)]" />}
+                            <span>{copiedKey === 'seo' ? 'Copied' : 'Copy description'}</span>
+                          </Button>
                         </div>
-                      )}
-                      {(isRerolling || activeUploadingIndex === idx) && (
-                        <div className="absolute inset-0 bg-black/75 flex flex-col items-center justify-center gap-1 text-[10px] text-blue-300 z-20">
-                          <Loader2 size={16} className="animate-spin text-blue-400" />
-                          <span>{activeUploadingIndex === idx ? 'Stitching...' : 'Re-rolling...'}</span>
+                        <pre className="p-3 rounded-md bg-[var(--input-bg)] text-xs font-mono text-[var(--tx)] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                          {pubKit?.seo_description || 'Generating description and chapters...'}
+                        </pre>
+                      </div>
+
+                      {pubKit?.chapters && pubKit.chapters.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {pubKit.chapters.map((ch: any, ci: number) => (
+                            <div
+                              key={ci}
+                              className="glass-subcard px-3 py-2 flex items-center justify-between text-[13px]"
+                            >
+                              <span className="text-[var(--tx)] truncate">{ch.title}</span>
+                              <span className="timecode text-xs text-[var(--mu)] shrink-0 ml-2">
+                                {ch.timestamp}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
+                  )}
+                </div>
 
-                    <div className="flex-1 flex flex-col justify-between space-y-2 text-xs min-w-0">
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-[var(--mu)]">
-                          Spoken Voiceover
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={sc.text || ''}
-                          onChange={(e) => handleSceneTextChange(idx, e.target.value)}
-                          className="glass-input w-full p-2 text-xs resize-none"
-                          placeholder="Spoken narration for this shot..."
-                        />
+                <div role="tabpanel" aria-label="Pinned comment & checklist" hidden={kitTab !== 'Pinned comment & checklist'}>
+                  {kitTab === 'Pinned comment & checklist' && (
+                    <div className="space-y-3">
+                      <div className="glass-subcard p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-[var(--tx)]">
+                            Pinned comment
+                          </span>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() =>
+                              copyTextWithKey('pinned', pubKit?.pinned_comment || '')
+                            }
+                          >
+                            {copiedKey === 'pinned' ? <Check size={12} className="text-[var(--ok)]" /> : <Copy size={12} className="text-[var(--mu)]" />}
+                            <span>{copiedKey === 'pinned' ? 'Copied' : 'Copy comment'}</span>
+                          </Button>
+                        </div>
+                        <p className="text-[13px] text-[var(--tx)] leading-relaxed p-2.5 rounded-md bg-[var(--input-bg)]">
+                          {pubKit?.pinned_comment ||
+                            `Looking at the documented timeline of ${job.niche}, what stands out most to you?`}
+                        </p>
                       </div>
 
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-[var(--mu)]">
-                          Visual Shot Prompt
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={sc.prompt || `${sc.text}, ${stylePreset}`}
-                          onChange={(e) => handleScenePromptChange(idx, e.target.value)}
-                          className="glass-input w-full p-2 text-[11px] resize-none font-mono"
-                          placeholder="Visual prompt for this scene..."
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center flex-wrap gap-1.5 pt-2.5 border-t border-[var(--ln-subtle)]">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => handleRerollVisual(idx)}
-                      disabled={
-                        isRerolling ||
-                        rerollMutation.isPending ||
-                        activeUploadingIndex === idx ||
-                        activeAiVideoIndex === idx
-                      }
-                      className="!py-1.5 !px-2.5"
-                    >
-                      <RotateCw
-                        size={12}
-                        className={
-                          isRerolling
-                            ? 'animate-spin text-blue-500'
-                            : 'text-blue-600 dark:text-blue-400'
-                        }
-                      />
-                      <span>{isRerolling ? 'Stitching...' : 'Re-roll'}</span>
-                    </Button>
-
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => handleGenerateBeatAiVideo(idx)}
-                      disabled={
-                        activeAiVideoIndex === idx || isRerolling || activeUploadingIndex === idx
-                      }
-                      className="!py-1.5 !px-2.5"
-                      title="Generate moving AI video clip via Hugging Face ZeroGPU (LTX-2.5 / Wan 2.2) at $0"
-                    >
-                      {activeAiVideoIndex === idx ? (
-                        <Loader2 size={12} className="animate-spin text-amber-500" />
-                      ) : (
-                        <Clapperboard size={12} className="text-amber-600 dark:text-amber-400" />
+                      {pubKit?.checklist && (
+                        <div className="glass-subcard p-3.5 space-y-2">
+                          <span className="text-[13px] font-medium text-[var(--tx)] block">
+                            Pre-publish QA checklist
+                          </span>
+                          <div className="divide-y divide-[var(--ln-subtle)]">
+                            {pubKit.checklist.map((c: any, cIdx: number) => (
+                              <div
+                                key={cIdx}
+                                className="flex items-center justify-between gap-2 text-xs py-1.5 first:pt-0.5 last:pb-0"
+                              >
+                                <span className="text-[var(--tx)] flex items-center gap-2">
+                                  <span
+                                    className="tally"
+                                    data-state={c.passed ? 'ok' : 'warn'}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{c.item}</span>
+                                </span>
+                                <span
+                                  className={`text-xs ${
+                                    c.passed ? 'text-[var(--ok)]' : 'text-[var(--wa)]'
+                                  }`}
+                                >
+                                  {c.passed ? 'Verified' : 'Review'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       )}
-                      <span>{activeAiVideoIndex === idx ? 'ZeroGPU...' : 'AI Video ($0)'}</span>
-                    </Button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const fiveBlock =
-                          sc.five_block_prompt ||
-                          formatClientFiveBlockPrompt({
-                            topic: sc.prompt || sc.text || job.niche,
-                            styleId: currentStyleId,
-                            stylePreset,
-                            aspectRatio: job.config?.format || '9:16',
-                            anchorName: sc.image_path
-                          });
-                        navigator.clipboard.writeText(fiveBlock);
-                        setCopiedFlowIdx(idx);
-                        setTimeout(() => setCopiedFlowIdx(null), 2000);
-                      }}
-                      className="inline-flex items-center justify-center gap-1 text-xs font-semibold py-1.5 px-2.5 rounded-xl border border-[var(--input-border)] bg-[var(--gl2)] hover:border-blue-500 text-[var(--tx)] transition-all cursor-pointer"
-                      title="Copy standalone 5-block prompt + reference frame spec for Google Flow"
-                    >
-                      {copiedFlowIdx === idx ? (
-                        <Check size={12} className="text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <Copy size={12} className="text-blue-600 dark:text-blue-400" />
-                      )}
-                      <span>{copiedFlowIdx === idx ? '5-Block Copied' : '5-Block Flow'}</span>
-                    </button>
-
-                    <label
-                      className="inline-flex items-center justify-center gap-1 text-xs font-semibold py-1.5 px-2.5 rounded-xl border border-[var(--input-border)] bg-[var(--gl2)] hover:border-blue-500 text-[var(--tx)] transition-all cursor-pointer"
-                      title="Upload custom video clip (.mp4, .mov from Google Flow) or image"
-                    >
-                      <input
-                        type="file"
-                        accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        disabled={activeUploadingIndex === idx}
-                        onChange={(e) => handleUploadCustomMedia(idx, e)}
-                      />
-                      {activeUploadingIndex === idx ? (
-                        <Loader2 size={12} className="animate-spin text-amber-500" />
-                      ) : (
-                        <Upload size={12} className="text-amber-600 dark:text-amber-400" />
-                      )}
-                      <span>Clip</span>
-                    </label>
-
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => handleRegenerateAudio()}
-                      disabled={audioMutation.isPending}
-                      className="!py-1.5 !px-2"
-                      title="Regenerate voiceover"
-                    >
-                      <Mic size={12} className="text-emerald-600 dark:text-emerald-400" />
-                      <span>Voice</span>
-                    </Button>
-                  </div>
-
-                  {flowHandoffMap[idx] && (
-                    <div className="glass-subcard p-2.5 border-amber-500/40 text-[11px] space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-amber-600 dark:text-amber-400">
-                          ZeroGPU Quota / Queue Notice: Use Google Flow Handoff
-                        </span>
-                        <a
-                          href={flowHandoffMap[idx].flow_url || 'https://labs.google/fx/tools/flow'}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={() => {
-                            navigator.clipboard.writeText(flowHandoffMap[idx].prompt);
-                          }}
-                          className="px-2 py-0.5 rounded-lg bg-blue-600 text-white font-semibold text-[10px] hover:bg-blue-500"
-                        >
-                          Copy &amp; Open Google Flow
-                        </a>
-                      </div>
-                      <p className="text-[10px] text-[var(--mu)]">
-                        5-block standalone prompt ready in clipboard. Generate your clip in Google Flow and drop the .mp4 into the Clip button above.
-                      </p>
                     </div>
                   )}
-                </Card>
-              );
-            })}
+                </div>
+              </Card>
+            )}
           </div>
         </div>
       </div>
 
       {/* Bottom Action Bar */}
-      <Card className="!p-4 sticky bottom-4 z-20 shadow-xl">
+      <Card className="!p-4 sticky bottom-4 z-20">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center flex-wrap gap-2.5 text-xs">
-            <span className="font-bold text-[var(--tx)]">Target Platforms:</span>
-            {['TikTok', 'YouTube Shorts', 'Instagram Reels'].map((p) => {
-              const isChecked = selectedPlatforms.includes(p);
-              return (
-                <label
-                  key={p}
-                  className={`flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-xl border transition-colors select-none font-medium ${
-                    isChecked
-                      ? 'bg-blue-600/15 border-blue-500/50 text-[var(--tx)]'
-                      : 'bg-[var(--gl2)] border-[var(--input-border)] text-[var(--mu)] hover:text-[var(--tx)]'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isChecked}
-                    onChange={() => togglePlatform(p)}
-                    className="accent-blue-600 rounded"
-                  />
-                  <span>{p}</span>
-                </label>
-              );
-            })}
+          <div className="text-[13px] text-[var(--mu)]">
+            <Meta
+              items={[
+                <span className="text-[var(--tx)] font-medium">Review sign-off</span>,
+                <span className="timecode">{displayScenes.length} beats</span>,
+                <span className="timecode">{totalDuration}</span>,
+                <span className="timecode">{lufsVal}</span>
+              ]}
+            />
           </div>
 
-          <div className="flex items-center flex-wrap gap-2.5 w-full sm:w-auto justify-end">
+          <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto justify-end">
             <Button
               type="button"
               variant="ghost"
               onClick={handleDeleteTemp}
               disabled={deleteTempMutation.isPending}
-              className="hover:!text-red-500"
-              title="Delete intermediate frames and temp files"
+              className="hover:!text-[var(--er)]"
+              title="Delete intermediate frames and temporary files"
             >
               <Trash2 size={14} />
-              <span>{deleteTempMutation.isPending ? 'Cleaning...' : 'Clean Temp'}</span>
+              <span>{deleteTempMutation.isPending ? 'Cleaning...' : 'Clean temp'}</span>
             </Button>
 
             {activeVideoUrl && (
               <a
-                href={`/api/jobs/${id}/export`}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold py-2 px-3.5 rounded-xl bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:border-blue-500 transition-colors"
+                href={activeVideoUrl}
+                download={`${String(job.niche || 'video').replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`}
+                className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] inline-flex items-center justify-center gap-1.5"
               >
-                <Package size={14} className="text-blue-600 dark:text-blue-400" />
-                <span>Download .ZIP Pack</span>
+                <Download size={14} className="text-[var(--mu)]" />
+                <span>MP4</span>
+              </a>
+            )}
+
+            {activeVideoUrl && (
+              <a
+                href={`/api/jobs/${id}/export`}
+                className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] inline-flex items-center justify-center gap-1.5"
+              >
+                <Package size={14} className="text-[var(--mu)]" />
+                <span>Export ZIP</span>
               </a>
             )}
 
             <Button
               type="button"
+              variant="primary"
               onClick={handlePublish}
-              disabled={isPublishing || selectedPlatforms.length === 0}
-              className="!bg-emerald-600 hover:!bg-emerald-500 !border-emerald-500 text-white !py-2.5 !px-5 shadow-md shadow-emerald-600/20"
+              disabled={isPublishing}
+              className="!px-4"
             >
-              {isPublishing ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+              {isPublishing ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : isPublished || isReadyToPublish ? (
+                <span className="tally" data-state="ok" aria-hidden="true" />
+              ) : (
+                <Check size={14} />
+              )}
               <span>
                 {isPublishing
-                  ? 'Preparing Pack...'
+                  ? 'Preparing pack...'
                   : isPublished
                   ? 'Published'
                   : isReadyToPublish
-                  ? 'Ready to Publish'
-                  : 'Approve & Prepare Pack'}
+                  ? 'Ready to publish'
+                  : 'Approve & prepare pack'}
               </span>
             </Button>
           </div>

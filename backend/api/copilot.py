@@ -1467,6 +1467,24 @@ async def delete_learned_rule_endpoint(rule_file: str):
     return {"status": "success", "deleted": rule_file}
 
 
+class UserPreferencesUpdateRequest(BaseModel):
+    max_headline_words: Optional[int] = None
+    max_beat_duration: Optional[float] = None
+    preferred_grade: Optional[str] = None
+    preferred_voice: Optional[str] = None
+    banned_templates: Optional[List[str]] = None
+    custom_directives: Optional[List[str]] = None
+
+
+@router.put("/preferences")
+async def update_learned_preferences_endpoint(req: UserPreferencesUpdateRequest):
+    """Directly edits or clears learned user preferences in `user_preferences.json`."""
+    from backend.engine.reflexion import update_user_preferences
+    raw = req.model_dump(exclude_unset=True) if hasattr(req, "model_dump") else req.dict(exclude_unset=True)
+    prefs = update_user_preferences(raw)
+    return {"status": "success", "preferences": prefs}
+
+
 class RecutGenreRequest(BaseModel):
     job_id: int
     genre: str = "auto"

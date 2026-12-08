@@ -3,7 +3,7 @@ title: House 5 - Copilot & Reflexion
 house: HOUSE_5_COPILOT_AND_REFLEXION
 type: moc_house
 target_quota: 20000
-current_quota: 3002
+current_quota: 3085
 tags: [house-5, copilot, reflexion, self-healing, mistakes, second-brain]
 ---
 
@@ -16,7 +16,7 @@ House 5 powers the interactive AI Director Chat Drawer (`DirectorChatDrawer.tsx`
 ## 📊 Sub-Room Quota Allocation (4,000 records each)
 | Sub-Room | Focus | Quota | Status |
 |---|---|---|---|
-| `director_chat_commands` | Natural language editing requests mapped to copilot actions | `970 / 4,000` | OPEN |
+| `director_chat_commands` | Natural language editing requests mapped to copilot actions | `1,053 / 4,000` | OPEN |
 | `reflexion_mistake_fixes` | Ground-truth editorial corrections (bad state -> healed state) | `2,032 / 4,000` | OPEN |
 
 ## 🛠️ Valid Copilot Action Schemas

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Film, X, Shield, Eye, EyeOff, Clock, Palette, Volume2, Plus, Minus, Loader2, Check } from 'lucide-react';
-import { Button, Badge, useDialogLightDismissFallback } from './ui';
+import { useState, useEffect, useRef } from 'react';
+import { X, Eye, EyeOff, Plus, Minus, Loader2, Check } from 'lucide-react';
+import { Button, Badge, Meta, useDialogLightDismissFallback } from './ui';
 import SafeZoneOverlay from './SafeZoneOverlay';
 import { useRegenerateAudio } from '../api/client';
 
@@ -81,68 +81,66 @@ export default function VideoStudioModal({ isOpen, onClose, job }: VideoStudioMo
       onClose={onClose}
       className="m-auto p-0 bg-transparent border-0 w-[calc(100%-2rem)] max-w-5xl max-h-[92vh] overflow-visible"
     >
-      <div className="light-adapt-surface acrylic-shell w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
-        
+      <div className="glass-panel light-adapt-surface w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-4 border-b border-[var(--ln-subtle)] flex items-center justify-between bg-[var(--gl)] shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-white text-sm preserve-white shadow-sm">
-              <Film size={18} />
-            </div>
-            <div>
-              <h1 id="studio-modal-title" className="font-bold text-[var(--tx)] text-base flex items-center gap-2">
-                <span>Vertical & Cinema Inspector: {jobNiche}</span>
-                <Badge variant="success">Shot Locked</Badge>
-              </h1>
-              <div className="text-xs text-[var(--mu)]">Frame composition, cut durations, color grading & SFX placement</div>
+        <div className="px-5 py-3.5 border-b border-[var(--ln)] flex items-center justify-between bg-[var(--gl)] shrink-0">
+          <div className="min-w-0">
+            <h1
+              id="studio-modal-title"
+              className="font-medium text-[var(--tx)] text-[15px] flex items-center gap-2 flex-wrap"
+            >
+              <span>Shot inspector: {jobNiche}</span>
+              <Badge variant="success">Shot locked</Badge>
+            </h1>
+            <div className="text-xs text-[var(--mu)] mt-0.5">
+              Frame composition, cut durations, color grade, and SFX cues
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowSafeZone(!showSafeZone)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 h-8 rounded-md text-xs font-medium border transition-colors duration-100 cursor-pointer ${
                 showSafeZone
-                  ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/40'
+                  ? 'bg-[var(--ac-soft)] text-[var(--tx)] border-[var(--ac)]'
                   : 'bg-[var(--gl2)] text-[var(--mu)] border-[var(--input-border)] hover:text-[var(--tx)]'
               }`}
             >
               {showSafeZone ? <Eye size={14} /> : <EyeOff size={14} />}
-              <span>{showSafeZone ? 'Hide Safe Zone' : 'Show Safe Zone'}</span>
+              <span>{showSafeZone ? 'Hide safe zone' : 'Show safe zone'}</span>
             </button>
 
-            <button 
+            <button
               type="button"
               onClick={() => dialogRef.current?.close()}
-              aria-label="Close"
-              className="text-[var(--mu)] hover:text-[var(--tx)] text-lg p-1.5 rounded-lg hover:bg-[var(--gl2)] flex items-center justify-center cursor-pointer"
+              aria-label="Close shot inspector"
+              className="w-8 h-8 grid place-items-center rounded-md text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)] transition-colors duration-100 cursor-pointer"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           </div>
         </div>
 
-        {/* Studio Content */}
-        <div className="flex-1 overflow-y-auto p-6 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 bg-[var(--shell-bg)]">
-          
-          {/* Responsive Preview Mockup (16:9 or 9:16) */}
+        {/* Studio content */}
+        <div className="flex-1 overflow-y-auto p-6 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8 bg-[var(--gl)]">
+          {/* Preview monitor (16:9 or 9:16) */}
           <div className="flex flex-col items-center shrink-0 sticky top-0">
             {(() => {
-              const isWidescreen = job?.config?.format === '16:9' || (job?.config as any)?.aspect_ratio === '16:9';
+              const isWidescreen =
+                job?.config?.format === '16:9' || (job?.config as any)?.aspect_ratio === '16:9';
               return (
                 <>
                   {isWidescreen ? (
-                    /* 16:9 Cinema Container */
-                    <div className="relative w-full max-w-[460px] aspect-video rounded-2xl p-2 bg-gradient-to-b from-slate-700 via-slate-800 to-slate-900 border-2 border-slate-600 shadow-2xl flex items-center justify-center overflow-hidden">
-                      <div className="relative w-full h-full rounded-xl overflow-hidden bg-black flex items-center justify-center">
+                    <div className="relative w-full max-w-[460px] aspect-video rounded-lg p-1.5 bg-[var(--slab)] border border-white/10 flex items-center justify-center overflow-hidden">
+                      <div className="relative w-full h-full rounded-md overflow-hidden bg-black flex items-center justify-center">
                         {videoUrl ? (
-                          <video 
-                            controls 
+                          <video
+                            controls
                             playsInline
                             autoPlay
                             loop
-                            src={videoUrl} 
+                            src={videoUrl}
                             className="w-full h-full object-contain"
                           />
                         ) : (
@@ -153,19 +151,15 @@ export default function VideoStudioModal({ isOpen, onClose, job }: VideoStudioMo
                       </div>
                     </div>
                   ) : (
-                    /* 9:16 Phone Container */
-                    <div className="relative w-[280px] h-[498px] rounded-[32px] p-2 bg-gradient-to-b from-slate-700 via-slate-800 to-slate-900 border-2 border-slate-600 shadow-2xl flex items-center justify-center overflow-hidden">
-                      {/* Dynamic Island / Speaker Notch */}
-                      <div className="absolute top-3 left-1/2 -translate-x-1/2 w-20 h-4 bg-black rounded-md z-40 border border-white/10" />
-
-                      <div className="relative w-full h-full rounded-[24px] overflow-hidden bg-black flex items-center justify-center">
+                    <div className="relative w-[280px] h-[498px] rounded-lg p-1.5 bg-[var(--slab)] border border-white/10 flex items-center justify-center overflow-hidden">
+                      <div className="relative w-full h-full rounded-md overflow-hidden bg-black flex items-center justify-center">
                         {videoUrl ? (
-                          <video 
-                            controls 
+                          <video
+                            controls
                             playsInline
                             autoPlay
                             loop
-                            src={videoUrl} 
+                            src={videoUrl}
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -174,130 +168,139 @@ export default function VideoStudioModal({ isOpen, onClose, job }: VideoStudioMo
                           </div>
                         )}
 
-                        {/* Platform Safe Zone Overlay */}
-                        <SafeZoneOverlay 
-                          visible={showSafeZone}
-                          caption={hookText}
-                        />
+                        <SafeZoneOverlay visible={showSafeZone} caption={hookText} />
                       </div>
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between w-full mt-3 text-xs text-[var(--mu)] px-2 font-mono">
-                    <span className="flex items-center gap-1">
-                      <Shield size={13} className="text-cyan-600 dark:text-cyan-400" />
-                      {isWidescreen ? '1920 x 1080 Widescreen' : '1080 x 1920'}
-                    </span>
-                    <span className="flex items-center gap-1 text-[var(--tx)]">
-                      <Clock size={13} className="text-blue-600 dark:text-blue-400" />
-                      {totalCalculatedDur.toFixed(1)}s Total
-                    </span>
+                  <div className="flex items-center justify-between w-full mt-2.5 text-xs text-[var(--mu)] px-1 timecode">
+                    <Meta
+                      items={[
+                        isWidescreen ? '1920×1080' : '1080×1920',
+                        isWidescreen ? '16:9' : '9:16'
+                      ]}
+                    />
+                    <span className="text-[var(--tx)]">{totalCalculatedDur.toFixed(1)}s total</span>
                   </div>
                 </>
               );
             })()}
           </div>
 
-          {/* Sequence Shots Breakdown & Direct Controls */}
+          {/* Sequence shots breakdown & controls */}
           <div className="flex-1 w-full min-w-0 space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--ln-subtle)]">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[var(--ln)]">
               <div>
-                <h3 className="text-sm font-bold text-[var(--tx)]">Interactive Shot Timeline</h3>
-                <p className="text-[11px] text-[var(--mu)]">Adjust individual cut pacing, color grade treatment, and SFX cues.</p>
+                <h2 className="text-[14px] font-medium text-[var(--tx)]">Shot timeline</h2>
+                <p className="text-xs text-[var(--mu)]">
+                  Adjust cut duration, color grade, and SFX cue per beat
+                </p>
               </div>
-              <Badge variant="info">{localScenes.length} Beats</Badge>
+              <Badge variant="info">
+                <span className="timecode">{localScenes.length}</span> beats
+              </Badge>
             </div>
 
-            <div className="scroll-panel-stable space-y-2.5 max-h-[58vh] pr-1">
+            <div className="scroll-panel-stable space-y-2 max-h-[58vh] pr-1">
               {localScenes.map((sc: any, idx: number) => {
                 return (
                   <div key={idx} className="glass-subcard p-3 space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-6 h-6 rounded-md bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 flex items-center justify-center text-xs font-bold shrink-0">
-                          {idx + 1}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="timecode text-xs text-[var(--mu)] w-5 shrink-0">
+                          {String(idx + 1).padStart(2, '0')}
                         </span>
-                        <span className="text-xs font-semibold text-[var(--tx)] truncate">
-                          {sc.badge || `BEAT ${idx + 1}`}
+                        <span className="text-[13px] font-medium text-[var(--tx)] truncate">
+                          {sc.badge || `Beat ${idx + 1}`}
                         </span>
                       </div>
 
-                      {/* Duration Stepper */}
-                      <div className="flex items-center gap-1.5 bg-[var(--input-bg)] px-2 py-1 rounded-lg border border-[var(--input-border)]">
-                        <span className="text-[10px] text-[var(--mu)] font-mono mr-1">Dur:</span>
+                      {/* Duration stepper */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs text-[var(--mu)] mr-0.5">Duration</span>
                         <button
                           type="button"
                           onClick={() => handleDurationDelta(idx, -0.5)}
-                          className="w-5 h-5 rounded bg-[var(--gl2)] hover:border-blue-500 border border-[var(--ln-subtle)] text-[var(--tx)] flex items-center justify-center text-xs cursor-pointer"
+                          aria-label={`Shorten beat ${idx + 1} by 0.5 seconds`}
                           title="Shorten cut by 0.5s"
+                          className="w-7 h-7 grid place-items-center rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] hover:border-[var(--ac)] text-[var(--tx)] transition-colors duration-100 cursor-pointer"
                         >
-                          <Minus size={11} />
+                          <Minus size={12} />
                         </button>
-                        <span className="text-xs font-mono font-bold text-blue-600 dark:text-sky-300 w-9 text-center">
+                        <span className="text-xs timecode font-medium text-[var(--tx)] w-10 text-center">
                           {(Number(sc.duration) || 1.5).toFixed(1)}s
                         </span>
                         <button
                           type="button"
                           onClick={() => handleDurationDelta(idx, 0.5)}
-                          className="w-5 h-5 rounded bg-[var(--gl2)] hover:border-blue-500 border border-[var(--ln-subtle)] text-[var(--tx)] flex items-center justify-center text-xs cursor-pointer"
+                          aria-label={`Extend beat ${idx + 1} by 0.5 seconds`}
                           title="Extend cut by 0.5s"
+                          className="w-7 h-7 grid place-items-center rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] hover:border-[var(--ac)] text-[var(--tx)] transition-colors duration-100 cursor-pointer"
                         >
-                          <Plus size={11} />
+                          <Plus size={12} />
                         </button>
                       </div>
                     </div>
 
-                    {/* Text or Prompt */}
-                    <p className="text-[11px] text-[var(--tx)] line-clamp-2 bg-[var(--input-bg)] p-2 rounded-lg border border-[var(--ln-subtle)]">
+                    <p className="text-[13px] text-[var(--tx)] line-clamp-2 leading-snug">
                       {sc.text || sc.prompt || 'Visual beat'}
                     </p>
 
-                    {/* Color Grade & SFX Selectors */}
-                    <div className="flex items-center flex-wrap gap-3 pt-1 text-[11px]">
-                      <div className="flex items-center gap-1.5">
-                        <Palette size={12} className="text-[var(--mu)] shrink-0" />
-                        <span className="text-[var(--mu)]">Grade:</span>
+                    {/* Color grade & SFX selectors */}
+                    <div className="flex items-center flex-wrap gap-3 pt-1 text-xs">
+                      <label className="flex items-center gap-1.5">
+                        <span className="text-[var(--mu)]">Grade</span>
                         <select
                           value={sc.grade || 'hard_bw'}
                           onChange={(e) => handleGradeChange(idx, e.target.value)}
-                          className="glass-input !rounded-md px-2 py-0.5 text-[11px] cursor-pointer"
+                          className="glass-input px-2 py-1 text-xs cursor-pointer"
                         >
                           <option value="hard_bw">Hard B&amp;W</option>
-                          <option value="teal_split">Teal Split</option>
+                          <option value="teal_split">Teal split</option>
                           <option value="amber">Amber</option>
                           <option value="natural">Natural</option>
                         </select>
-                      </div>
+                      </label>
 
-                      <div className="flex items-center gap-1.5">
-                        <Volume2 size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span className="text-[var(--mu)]">SFX:</span>
+                      <label className="flex items-center gap-1.5">
+                        <span className="text-[var(--mu)]">SFX</span>
                         <select
                           value={sc.sfx || 'whoosh.wav'}
                           onChange={(e) => handleSfxChange(idx, e.target.value)}
-                          className="glass-input !rounded-md px-2 py-0.5 text-[11px] cursor-pointer"
+                          className="glass-input px-2 py-1 text-xs cursor-pointer"
                         >
                           <option value="whoosh.wav">Whoosh</option>
                           <option value="thud.wav">Thud</option>
                           <option value="click.wav">Click</option>
                           <option value="riser.wav">Riser</option>
                         </select>
-                      </div>
+                      </label>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div className="pt-3 flex items-center justify-between gap-2 border-t border-[var(--ln-subtle)]">
+            <div className="pt-3 flex items-center justify-between gap-2 border-t border-[var(--ln)]">
               <div className="text-xs text-[var(--mu)]" role="status">
-                {applyStatus && <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{applyStatus}</span>}
+                {applyStatus && (
+                  <span
+                    className={
+                      applyStatus.startsWith('Error:')
+                        ? 'text-[var(--er)] font-medium'
+                        : 'text-[var(--ok)] font-medium'
+                    }
+                  >
+                    {applyStatus}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2">
-                <Button onClick={onClose} variant="ghost" className="!text-xs">
+                <Button onClick={onClose} variant="ghost">
                   Close
                 </Button>
                 <Button
+                  variant="primary"
                   onClick={async () => {
                     if (!job?.id || isApplying) return;
                     setIsApplying(true);
@@ -308,7 +311,7 @@ export default function VideoStudioModal({ isOpen, onClose, job }: VideoStudioMo
                         voice: jobMeta.voice,
                         scenes: localScenes
                       });
-                      setApplyStatus("Beats applied & video re-rendered!");
+                      setApplyStatus('Beats applied and video re-rendered');
                       setTimeout(() => setApplyStatus(null), 3000);
                     } catch (e: any) {
                       setApplyStatus(`Error: ${e.message}`);
@@ -317,17 +320,14 @@ export default function VideoStudioModal({ isOpen, onClose, job }: VideoStudioMo
                     }
                   }}
                   disabled={isApplying || regenerateMutation.isPending}
-                  className="bg-blue-600 hover:bg-blue-500 text-white preserve-white flex items-center gap-1.5 text-xs font-semibold !py-1.5 !px-3.5 rounded-lg shadow-sm"
                 >
-                  {isApplying ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-                  <span>{isApplying ? 'Re-rendering 9:16 Video...' : 'Apply Beats & Re-render'}</span>
+                  {isApplying ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  <span>{isApplying ? 'Re-rendering video...' : 'Apply & re-render'}</span>
                 </Button>
               </div>
             </div>
           </div>
-
         </div>
-
       </div>
     </dialog>
   );

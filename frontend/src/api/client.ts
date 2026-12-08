@@ -198,7 +198,8 @@ export function useCreateInstantJob() {
       duration,
       genre,
       preview_sample = false,
-      engine_mode = 'auto'
+      engine_mode = 'auto',
+      custom_script
     }: {
       topic: string;
       voice?: string;
@@ -208,6 +209,7 @@ export function useCreateInstantJob() {
       genre?: string;
       preview_sample?: boolean;
       engine_mode?: string;
+      custom_script?: string;
     }) => {
       const data = await api.post('/api/jobs/instant', {
         topic,
@@ -217,7 +219,8 @@ export function useCreateInstantJob() {
         duration,
         genre,
         preview_sample,
-        engine_mode
+        engine_mode,
+        custom_script
       });
       return data;
     }
@@ -861,6 +864,85 @@ export function useRejectAndRedoJob() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
       queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export interface LocalEngineStatus {
+  id: string;
+  name: string;
+  state: 'ready' | 'sleeping' | 'missing';
+  detail: string;
+}
+
+export function useLocalEngines() {
+  return useQuery({
+    queryKey: ['local-engines'],
+    queryFn: async (): Promise<{ status: string; engines: LocalEngineStatus[] }> => {
+      return await api.get('/api/system/local-engines');
+    },
+    refetchInterval: 30000,
+  });
+}
+
+export function useTestConnection() {
+  return useMutation({
+    mutationFn: async ({
+      provider,
+      api_key,
+    }: {
+      provider: 'ollama' | 'gemini' | 'openrouter' | 'huggingface' | 'pexels' | 'moonshot';
+      api_key?: string;
+    }): Promise<{ status: 'ok' | 'missing' | 'error'; provider: string; detail: string; latency_ms: number }> => {
+      return await api.post('/api/settings/test-connection', { provider, api_key });
+    },
+  });
+}
+
+export function useUpdateLearnedPreferences() {
+  return useMutation({
+    mutationFn: async (updates: {
+      max_headline_words?: number | null;
+      max_beat_duration?: number | null;
+      preferred_grade?: string | null;
+      preferred_voice?: string | null;
+      banned_templates?: string[] | null;
+      custom_directives?: string[] | null;
+    }) => {
+      return await api.put('/api/copilot/preferences', updates);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export function useVoicePreview() {
+  return useMutation({
+    mutationFn: async (voice: string): Promise<{ status: string; voice: string; audio_url: string }> => {
+      return await api.get(`/api/jobs/voice-preview?voice=${encodeURIComponent(voice)}`);
+    },
+  });
+}
+
+export function useCancelJob() {
+  return useMutation({
+    mutationFn: async (jobId: string | number) => {
+      return await api.post(`/api/jobs/${jobId}/cancel`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+}
+
+export function useRetryJob() {
+  return useMutation({
+    mutationFn: async (jobId: string | number) => {
+      return await api.post(`/api/jobs/${jobId}/retry`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
     },
   });
 }

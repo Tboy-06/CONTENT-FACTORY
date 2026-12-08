@@ -106,6 +106,12 @@ async def get_system_failsafe_status() -> JSONResponse:
     from backend.engine.failsafe import get_failsafe_status
     return JSONResponse(get_failsafe_status())
 
+
+@app.get("/api/system/local-engines", tags=["system"])
+async def get_local_engines_status() -> JSONResponse:
+    from backend.api.settings import probe_local_engines
+    return JSONResponse({"status": "ok", "engines": probe_local_engines()})
+
 import shutil
 
 JOBS_SCRATCH_ROOT = settings.jobs_scratch_dir

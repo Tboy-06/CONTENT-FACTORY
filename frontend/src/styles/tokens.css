@@ -1,248 +1,207 @@
+/*
+ * Content Factory studio tokens.
+ * Direction: broadcast editing bay. Flat graphite surfaces, hairline borders,
+ * one cobalt accent for the primary action and playhead, red only for the
+ * record/render tally. Depth comes from surface steps, not shadows or blur.
+ *
+ * Dark is the default. [data-studio-mode="light-glass"] switches to paper.
+ * The legacy mode ids are kept so saved preferences keep working.
+ */
+
 :root {
-  /* Modern Web Guidance: Base root declaration stays light dark and syncs with <meta name="color-scheme"> */
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]) {
-    color-scheme: dark;
-  }
-  &:has(> head > meta[name="color-scheme"][content="light"]) {
-    color-scheme: light;
-  }
+  /* Surfaces, darkest to lightest */
+  --bg: #0e0f11;
+  --gl: #151618;          /* panel */
+  --gl2: #1b1c1f;         /* raised row inside a panel */
+  --slab: #1b1c1f;        /* always-dark media slab (thumbnails, monitor) */
+  --input-bg: #111214;
+  --table-head: #151618;
+  --row-hover: #1f2023;
+  --shell-bg: transparent;
 
-  /* Fallback tokens for older browsers without light-dark() support */
-  --bg: #e8ecf4;
-  --bg-grid: rgba(15, 23, 42, 0.045);
-  --shell-bg: rgba(241, 245, 251, 0.72);
-  --shell-border: rgba(255, 255, 255, 0.9);
-  --shell-shadow: 0 24px 60px -15px rgba(15, 23, 42, 0.14), 0 4px 16px -2px rgba(15, 23, 42, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.95);
-  --gl: rgba(255, 255, 255, 0.65);
-  --gl2: rgba(255, 255, 255, 0.88);
-  --input-bg: rgba(255, 255, 255, 0.82);
-  --input-border: rgba(203, 213, 225, 0.85);
-  --table-head: rgba(241, 245, 249, 0.85);
-  --row-hover: rgba(255, 255, 255, 0.85);
-  --ln: rgba(255, 255, 255, 0.9);
-  --ln-subtle: rgba(148, 163, 184, 0.28);
-  --tx: #0f172a;
-  --mu: #475569;
-  --ac: #2563eb;
-  --ac2: #1d4ed8;
-  --ok: #059669;
-  --wa: #d97706;
-  --er: #dc2626;
-  --card-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.07), inset 0 1px 0.5px rgba(255, 255, 255, 0.95);
+  /* Lines */
+  --ln: rgba(255, 255, 255, 0.08);
+  --ln-subtle: rgba(255, 255, 255, 0.06);
+  --input-border: rgba(255, 255, 255, 0.12);
 
-  @media (prefers-color-scheme: dark) {
-    --bg: #070a12;
-    --bg-grid: rgba(148, 163, 184, 0.05);
-    --shell-bg: rgba(15, 23, 42, 0.68);
-    --shell-border: rgba(255, 255, 255, 0.14);
-    --shell-shadow: 0 28px 70px -15px rgba(0, 0, 0, 0.65), inset 0 1px 0.5px rgba(255, 255, 255, 0.18);
-    --gl: rgba(15, 23, 42, 0.62);
-    --gl2: rgba(30, 41, 59, 0.78);
-    --input-bg: rgba(15, 23, 42, 0.85);
-    --input-border: rgba(71, 85, 105, 0.65);
-    --table-head: rgba(15, 23, 42, 0.88);
-    --row-hover: rgba(30, 41, 59, 0.55);
-    --ln: rgba(255, 255, 255, 0.12);
-    --ln-subtle: rgba(148, 163, 184, 0.18);
-    --tx: #f8fafc;
-    --mu: #94a3b8;
-    --ok: #10b981;
-    --wa: #f59e0b;
-    --er: #ef4444;
-    --card-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.45), inset 0 1px 0.5px rgba(255, 255, 255, 0.12);
-  }
+  /* Text */
+  --tx: #ececea;
+  --mu: #9a9b9f;
+  --faint: #6b6c70;
 
-  /* Modern CSS light-dark() reactive tokens */
-  @supports (color: light-dark(white, black)) {
-    --bg: light-dark(#e8ecf4, #070a12);
-    --bg-grid: light-dark(rgba(15, 23, 42, 0.045), rgba(148, 163, 184, 0.05));
-    --shell-bg: light-dark(rgba(241, 245, 251, 0.72), rgba(15, 23, 42, 0.68));
-    --shell-border: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.14));
-    --gl: light-dark(rgba(255, 255, 255, 0.65), rgba(15, 23, 42, 0.62));
-    --gl2: light-dark(rgba(255, 255, 255, 0.88), rgba(30, 41, 59, 0.78));
-    --input-bg: light-dark(rgba(255, 255, 255, 0.82), rgba(15, 23, 42, 0.85));
-    --input-border: light-dark(rgba(203, 213, 225, 0.85), rgba(71, 85, 105, 0.65));
-    --table-head: light-dark(rgba(241, 245, 249, 0.85), rgba(15, 23, 42, 0.88));
-    --row-hover: light-dark(rgba(255, 255, 255, 0.85), rgba(30, 41, 59, 0.55));
-    --ln: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.12));
-    --ln-subtle: light-dark(rgba(148, 163, 184, 0.28), rgba(148, 163, 184, 0.18));
-    --tx: light-dark(#0f172a, #f8fafc);
-    --mu: light-dark(#475569, #94a3b8);
-    --ok: light-dark(#059669, #10b981);
-    --wa: light-dark(#d97706, #f59e0b);
-    --er: light-dark(#dc2626, #ef4444);
-  }
+  /* Signal */
+  --ac: #4f74f5;
+  --ac2: #3b5fe6;
+  --ac-soft: rgba(79, 116, 245, 0.14);
+  --tally: #e5484d;
+  --ok: #3fa776;
+  --wa: #d39b3a;
+  --er: #e0533d;
+
+  /* Legacy hooks, intentionally inert */
+  --bg-grid: transparent;
+  --shell-border: transparent;
+  --shell-shadow: none;
+  --card-shadow: none;
+
+  /* Shape */
+  --radius-panel: 8px;
+  --radius-control: 6px;
+  --radius-chip: 4px;
 
   accent-color: var(--ac);
 }
 
-:root:has(> head > meta[name="color-scheme"][content="dark"]),
-[data-studio-mode="dark-glass"] {
-  --shell-shadow: 0 28px 70px -15px rgba(0, 0, 0, 0.65), inset 0 1px 0.5px rgba(255, 255, 255, 0.18);
-  --card-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.45), inset 0 1px 0.5px rgba(255, 255, 255, 0.12);
+:root[data-studio-mode="light-glass"] {
+  color-scheme: light;
+  --bg: #f4f4f2;
+  --gl: #ffffff;
+  --gl2: #f8f8f7;
+  --slab: #1b1c1f;
+  --input-bg: #ffffff;
+  --table-head: #f8f8f7;
+  --row-hover: #f1f1ef;
+  --ln: rgba(0, 0, 0, 0.09);
+  --ln-subtle: rgba(0, 0, 0, 0.06);
+  --input-border: rgba(0, 0, 0, 0.14);
+  --tx: #18191b;
+  --mu: #5f6166;
+  --faint: #8a8b8f;
+  --ac: #2f5fe0;
+  --ac2: #264fc0;
+  --ac-soft: rgba(47, 95, 224, 0.1);
+  --ok: #2c8a5c;
+  --wa: #a8741c;
+  --er: #c8412d;
 }
 
-[data-studio-mode="classic-dark"] {
-  color-scheme: dark;
-  --bg: #0b0f19;
-  --bg-grid: transparent;
-  --shell-bg: #0b0f19;
-  --shell-border: #1e293b;
-  --shell-shadow: none;
-  --gl: rgba(15, 23, 42, 0.75);
-  --gl2: rgba(30, 41, 59, 0.85);
-  --input-bg: #020617;
-  --input-border: #334155;
-  --table-head: rgba(11, 14, 23, 0.9);
-  --row-hover: rgba(30, 41, 59, 0.6);
-  --ln: #1e293b;
-  --ln-subtle: #1e293b;
-  --tx: #f8fafc;
-  --mu: #94a3b8;
-  --ac: #2563eb;
-  --ac2: #1d4ed8;
-  --ok: #10b981;
-  --wa: #f59e0b;
-  --er: #ef4444;
-  --card-shadow: none;
+html,
+body {
+  overflow-x: clip;
 }
 
 body {
   background-color: var(--bg);
-  background-image:
-    linear-gradient(to right, var(--bg-grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--bg-grid) 1px, transparent 1px);
-  background-size: 36px 36px;
   color: var(--tx);
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
   margin: 0;
   min-height: 100vh;
-  overflow-x: hidden;
   overflow-y: auto;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
 }
 
-/* Frosted Acrylic Master Shell */
+/* Numbers that change should not jitter */
+.timecode,
+.font-mono,
+table td,
+[data-numeric] {
+  font-variant-numeric: tabular-nums;
+}
+
+.timecode {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+/* Record / render tally light: the studio signature */
+.tally {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--faint);
+  flex-shrink: 0;
+}
+.tally[data-state="live"] { background: var(--tally); }
+.tally[data-state="ok"] { background: var(--ok); }
+.tally[data-state="warn"] { background: var(--wa); }
+
+/* Main shell: no frame, the page sits directly on the background */
 .acrylic-shell {
-  background: var(--shell-bg);
-  backdrop-filter: blur(28px) saturate(160%);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border: 1.5px solid var(--shell-border);
-  box-shadow: var(--shell-shadow);
-  border-radius: 22px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
 }
 
-/* Tactile Glass Panels */
+/* Panel */
 .glass-panel {
   background: var(--gl);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
   border: 1px solid var(--ln);
-  box-shadow: var(--card-shadow);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   color: var(--tx);
 }
 
-[data-studio-mode="classic-dark"] .glass-panel {
-  border-radius: 8px;
-}
-
-/* Unified Theme-Aware Form Inputs & Selects */
+/* Inputs */
 .glass-input {
   background: var(--input-bg);
   border: 1px solid var(--input-border);
   color: var(--tx);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
-.glass-input:focus {
+.glass-input:focus,
+.glass-input:focus-visible {
   border-color: var(--ac);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+  outline: 1px solid var(--ac);
+  outline-offset: 0;
 }
 .glass-input::placeholder {
-  color: var(--mu);
-  opacity: 0.75;
+  color: var(--faint);
 }
 
-/* Tactile Glass Row / Interactive Subcard */
+/* Row inside a panel: a surface step, no second frame */
 .glass-subcard {
   background: var(--gl2);
-  border: 1px solid var(--ln);
+  border: 1px solid transparent;
   color: var(--tx);
-  border-radius: 12px;
-  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  border-radius: var(--radius-control);
+  transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 .glass-subcard:hover {
-  border-color: rgba(37, 99, 235, 0.45);
+  border-color: var(--ln);
 }
 
-/* Iridescent Holographic Feature Cards (Cobalt, Teal & Amber Palette) */
-.iridescent-card-crime {
-  background:
-    radial-gradient(120% 100% at 85% 15%, rgba(56, 189, 248, 0.45) 0%, transparent 55%),
-    radial-gradient(90% 90% at 15% 85%, rgba(251, 191, 36, 0.25) 0%, transparent 55%),
-    linear-gradient(135deg, #091326 0%, #102544 48%, #0c192e 100%);
-  border: 1px solid rgba(186, 230, 253, 0.42);
-  box-shadow: 0 14px 30px -10px rgba(14, 116, 144, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.45);
-  color: #ffffff;
-}
-
-.iridescent-card-edu {
-  background:
-    radial-gradient(110% 100% at 90% 10%, rgba(253, 224, 71, 0.42) 0%, transparent 55%),
-    radial-gradient(100% 90% at 10% 90%, rgba(20, 184, 166, 0.42) 0%, transparent 55%),
-    linear-gradient(135deg, #0d3b4c 0%, #155e75 50%, #0f766e 100%);
-  border: 1px solid rgba(165, 243, 252, 0.52);
-  box-shadow: 0 14px 30px -10px rgba(13, 148, 136, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.5);
-  color: #ffffff;
-}
-
-.iridescent-card-cinema {
-  background:
-    radial-gradient(115% 100% at 82% 18%, rgba(254, 215, 170, 0.55) 0%, transparent 55%),
-    radial-gradient(100% 90% at 15% 85%, rgba(56, 189, 248, 0.3) 0%, transparent 55%),
-    linear-gradient(135deg, #7c2d12 0%, #c2410c 48%, #d97706 100%);
-  border: 1px solid rgba(254, 215, 170, 0.55);
-  box-shadow: 0 14px 30px -10px rgba(194, 65, 12, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.5);
-  color: #ffffff;
-}
-
-/* Prismatic Metallic Bezel Card */
+/* Former gradient cards: flat media slabs that read the same in both modes */
+.iridescent-card-crime,
+.iridescent-card-edu,
+.iridescent-card-cinema,
 .prismatic-launch-card {
   position: relative;
-  background: linear-gradient(145deg, #090d16 0%, #111827 60%, #0b1325 100%);
-  border-radius: 18px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  box-shadow:
-    0 0 0 1.5px rgba(56, 189, 248, 0.55),
-    0 0 22px -2px rgba(6, 182, 212, 0.35),
-    0 14px 32px -8px rgba(15, 23, 42, 0.5),
-    inset 0 1px 1px rgba(255, 255, 255, 0.25);
-  color: #ffffff;
+  background: var(--slab);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-panel);
+  box-shadow: none;
+  color: #ececea;
 }
 
-/* Light-Glass Safety Guard for nested legacy dark-slate classes (QC1, DirectorChatDrawer, VideoStudioModal) */
+/* A single hairline tells the niche cards apart without inventing new hues */
+.iridescent-card-crime { box-shadow: inset 0 2px 0 0 #75767a; }
+.iridescent-card-edu { box-shadow: inset 0 2px 0 0 #c2c2bf; }
+.iridescent-card-cinema { box-shadow: inset 0 2px 0 0 var(--wa); }
+
+/* Light mode guard for legacy dark-coded panels (QC1, director drawer, studio modal) */
 [data-studio-mode="light-glass"] .light-adapt-surface {
   background: var(--gl) !important;
   border-color: var(--ln) !important;
   color: var(--tx) !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .text-white:not(.preserve-white) {
-  color: #0f172a !important;
+  color: var(--tx) !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .text-slate-200,
 [data-studio-mode="light-glass"] .light-adapt-surface .text-slate-300 {
-  color: #1e293b !important;
+  color: #2a2b2e !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .text-slate-400,
 [data-studio-mode="light-glass"] .light-adapt-surface .text-slate-500 {
-  color: #475569 !important;
+  color: var(--mu) !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-900,
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-900\/70,
@@ -250,20 +209,17 @@ body {
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-900\/90,
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-950,
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-950\/80,
-[data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-950\/60,
-[data-studio-mode="light-glass"] .light-adapt-surface .bg-\[\#090d16\],
-[data-studio-mode="light-glass"] .light-adapt-surface .bg-\[\#0b0f19\] {
-  background-color: rgba(255, 255, 255, 0.72) !important;
-  backdrop-filter: blur(16px);
+[data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-950\/60 {
+  background-color: var(--gl2) !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-800,
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-slate-800\/80 {
-  background-color: rgba(241, 245, 249, 0.9) !important;
+  background-color: #ececea !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .border-slate-800,
 [data-studio-mode="light-glass"] .light-adapt-surface .border-slate-700,
 [data-studio-mode="light-glass"] .light-adapt-surface .border-slate-700\/80 {
-  border-color: rgba(203, 213, 225, 0.85) !important;
+  border-color: var(--ln) !important;
 }
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-blue-600,
 [data-studio-mode="light-glass"] .light-adapt-surface .bg-emerald-600,
@@ -276,16 +232,17 @@ body {
   color: var(--tx);
 }
 
-/* Modern Web Guidance: improve-text-layout-and-legibility */
 h1, h2, h3, h4, h5, h6 {
   text-wrap: balance;
+  font-weight: 560;
+  letter-spacing: -0.01em;
 }
 
 p, blockquote, li, .pretty-text {
   text-wrap: pretty;
 }
 
-/* Modern Web Guidance (forms): Accessible visually-hidden radio/checkbox inputs */
+/* Accessible visually hidden radio/checkbox inputs */
 .visually-hidden-input {
   position: absolute;
   clip-path: inset(50%);
@@ -297,17 +254,19 @@ p, blockquote, li, .pretty-text {
   border: 0;
   white-space: nowrap;
 }
-
 .visually-hidden-input:focus-visible + label {
   outline: 2px solid var(--ac);
   outline-offset: 2px;
 }
 
-/* Modern Web Guidance (css-layout): Balanced flex wrapping & stable scroll containers */
+:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
 .pill-row-balance {
   display: flex;
   flex-wrap: wrap;
-  flex-wrap: balance;
 }
 
 .scroll-panel-stable {
@@ -316,7 +275,6 @@ p, blockquote, li, .pretty-text {
   overscroll-behavior: contain;
 }
 
-/* Modern Web Guidance (size-aware-styling): Container query deck wrapper with @media fallback */
 .studio-monitor-card {
   display: flex;
   flex-direction: column;
@@ -333,7 +291,6 @@ p, blockquote, li, .pretty-text {
   .preview-deck-container {
     container: previewdeck / inline-size;
   }
-
   @container previewdeck (min-width: 340px) {
     .studio-monitor-meta {
       display: grid;
@@ -342,62 +299,54 @@ p, blockquote, li, .pretty-text {
   }
 }
 
-/* Modern Web Guidance (tabs): Single-row scrollable tablist with non-color underline indicator */
+/* Tabs: underline only */
 .studio-tablist {
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
   scroll-snap-type: inline proximity;
   scrollbar-width: none;
-  gap: 0.5rem;
+  gap: 0.25rem;
 }
-
 .studio-tablist::-webkit-scrollbar {
   display: none;
 }
-
 .studio-tab {
   position: relative;
   flex: none;
   scroll-snap-align: start;
 }
-
 .studio-tab[aria-selected="true"]::after {
   content: "";
   position: absolute;
-  inset: auto 10px 0 10px;
-  border-block-end: 2.5px solid currentColor;
+  inset: auto 8px -1px 8px;
+  border-block-end: 2px solid var(--ac);
 }
 
-/* Modern Web Guidance (progress): Native <progress> with separate -webkit- and -moz- rules */
+/* Linear progress */
 progress.studio-progress {
   appearance: none;
   border: 0 solid;
   overflow: clip;
   display: block;
   inline-size: 100%;
-  block-size: 7px;
-  border-radius: 6px;
-  background: var(--ln-subtle);
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--ln);
 }
-
 progress.studio-progress::-webkit-progress-bar {
   background: transparent;
 }
-
 progress.studio-progress::-webkit-progress-value {
   background: var(--progress-fill, var(--ac));
-  border-radius: 6px;
-  transition: inline-size 0.3s ease;
+  border-radius: 2px;
 }
-
 progress.studio-progress::-moz-progress-bar {
   background: var(--progress-fill, var(--ac));
-  border-radius: 6px;
-  transition: inline-size 0.3s ease;
+  border-radius: 2px;
 }
 
-/* Modern Web Guidance (progress-ring): Semantic <progress> ring with mask fallback & forced-colors */
+/* Ring progress */
 @property --ring-value {
   syntax: '<number>';
   inherits: true;
@@ -413,8 +362,8 @@ progress.studio-progress::-moz-progress-bar {
 
 progress.progress-ring {
   --ring-size: 52px;
-  --ring-thickness: 5.5px;
-  --ring-track: var(--ln-subtle);
+  --ring-thickness: 4px;
+  --ring-track: var(--ln);
   --ring-fill: var(--ac);
   appearance: none;
   width: var(--ring-size);
@@ -444,16 +393,8 @@ progress.progress-ring {
   }
 }
 
-progress.progress-ring::-webkit-progress-bar {
-  display: none;
-  background: none;
-}
-
-progress.progress-ring::-webkit-progress-value {
-  display: none;
-  background: none;
-}
-
+progress.progress-ring::-webkit-progress-bar,
+progress.progress-ring::-webkit-progress-value,
 progress.progress-ring::-moz-progress-bar {
   display: none;
   background: none;
@@ -478,7 +419,7 @@ progress.progress-ring::-moz-progress-bar {
   pointer-events: none;
 }
 
-/* Modern Web Guidance (responsive-table): Scrollable region with sticky header */
+/* Tables */
 .studio-table-region {
   overflow: auto;
   max-inline-size: 100%;
@@ -486,27 +427,32 @@ progress.progress-ring::-moz-progress-bar {
   overscroll-behavior: contain;
   container-type: inline-size;
 }
-
 .studio-table-region thead {
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
 }
 
-/* Modern Web Guidance: dialog & prevent-page-scroll-under-modal-dialog */
+/* Dialogs */
 dialog:modal {
   overscroll-behavior: contain;
 }
-
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(2, 6, 23, 0.62);
-  backdrop-filter: blur(8px);
+  background-color: rgba(8, 9, 10, 0.7);
 }
 
-/* Modern Web Guidance: same-document-transitions reduced-motion accessibility */
+/* Motion: short, purposeful, and off when asked */
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {

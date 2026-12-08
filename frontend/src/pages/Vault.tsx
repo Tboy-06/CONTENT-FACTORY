@@ -1,34 +1,28 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Film,
   Download,
   Trash2,
   Plus,
   Search,
-  Layers,
-  Brain,
   Package,
-  Radio,
   ArrowRight,
-  ShieldCheck,
   Play,
   ExternalLink,
-  CheckCircle2,
   X,
-  FileText,
   Copy,
-  Check
+  Check,
+  FileText
 } from 'lucide-react';
 import {
   useJobs,
   useDeleteJob,
-  useClearAllJobs,
   useHouseQuotas,
   useContinueHarvesterMilestone,
   useLearnedRules,
   useTeachDirectorRule,
-  useDeleteLearnedRule
+  useDeleteLearnedRule,
+  useUpdateLearnedPreferences
 } from '../api/client';
 import {
   Button,
@@ -37,16 +31,82 @@ import {
   Tabs,
   ConfirmDialog,
   Progress,
-  ProgressRing
+  ProgressRing,
+  Meta
 } from '../components/ui';
 import { resolveStyleMeta } from '../lib/directorStyles';
 
 const STATUS_FILTERS = [
-  { id: 'All', label: 'All Masters' },
-  { id: 'READY', label: 'QC1 / Ready' },
+  { id: 'All', label: 'All videos' },
+  { id: 'READY', label: 'QC1 ready' },
   { id: 'COMPLETED', label: 'Completed' },
   { id: 'PUBLISHED', label: 'Published' }
 ];
+
+const GRADE_OPTIONS = [
+  { id: '', label: 'Auto (match style)' },
+  { id: 'hard_bw', label: 'Hard B&W 35mm' },
+  { id: 'teal_split', label: 'Teal split noir' },
+  { id: 'amber', label: 'Archival amber' },
+  { id: 'cinema_scope', label: 'Cinema scope' },
+  { id: 'action_crush', label: 'Action crush' },
+  { id: 'skit_warm', label: 'Studio warm' }
+];
+
+const VOICE_OPTIONS = [
+  { id: '', label: 'Use project default' },
+  { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew Multilingual' },
+  { id: 'en-US-AvaMultilingualNeural', label: 'Ava Multilingual' },
+  { id: 'en-US-BrianMultilingualNeural', label: 'Brian Multilingual' },
+  { id: 'am_michael', label: 'Kokoro-82M Michael (CPU)' }
+];
+
+const TEMPLATE_OPTIONS = [
+  'red_slam_word',
+  'stat_counter',
+  'quote_box',
+  '3_item_list',
+  'workflow_stepper',
+  'star_badge'
+];
+
+const PRESERVED_ACRONYMS = new Set([
+  'QC',
+  'QC1',
+  'QC2',
+  'MP4',
+  'SRT',
+  'RAG',
+  'SHA-256',
+  'LUFS',
+  'GPU',
+  'CPU',
+  'API',
+  'TTS',
+  'SFX',
+  'BGM',
+  'SEO',
+  'ZIP',
+  'UI'
+]);
+
+function toSentenceLabel(raw?: string, fallback = 'Ready'): string {
+  const cleaned = String(raw || '')
+    .replace(/^HOUSE_\d+_/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  if (!cleaned) return fallback;
+  return cleaned
+    .split(/\s+/)
+    .map((word, idx) => {
+      const upper = word.toUpperCase();
+      if (upper === 'FFMPEG') return 'FFmpeg';
+      if (PRESERVED_ACRONYMS.has(upper)) return upper;
+      const lower = word.toLowerCase();
+      return idx === 0 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
+    })
+    .join(' ');
+}
 
 function resolveVaultVideoUrl(job: any): string | null {
   const videoAsset = job?.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video');
@@ -62,13 +122,13 @@ export default function Vault() {
   const { data: houseQuotas } = useHouseQuotas();
   const { data: learnedRulesData } = useLearnedRules();
   const deleteJobMutation = useDeleteJob();
-  const clearAllMutation = useClearAllJobs();
   const continueMilestoneMutation = useContinueHarvesterMilestone();
   const teachRuleMutation = useTeachDirectorRule();
   const deleteRuleMutation = useDeleteLearnedRule();
-  const [newRuleInput, setNewRuleInput] = useState('');
+  const updatePrefsMutation = useUpdateLearnedPreferences();
 
-  const [activeTab, setActiveTab] = useState('Master Media Archive');
+  const [newRuleInput, setNewRuleInput] = useState('');
+  const [activeTab, setActiveTab] = useState('Media archive');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [formatFilter, setFormatFilter] = useState<'ALL' | '9:16' | '16:9'>('ALL');
@@ -76,8 +136,27 @@ export default function Vault() {
   const [ruleSearch, setRuleSearch] = useState('');
   const [selectedVaultJobId, setSelectedVaultJobId] = useState<number | null>(null);
   const [copiedVaultField, setCopiedVaultField] = useState<string | null>(null);
-  const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
+  const [showDossier, setShowDossier] = useState(false);
   const [jobPendingDelete, setJobPendingDelete] = useState<any | null>(null);
+
+  // Editable structured preferences from user_preferences.json
+  const [prefMaxWords, setPrefMaxWords] = useState<string>('');
+  const [prefMaxDur, setPrefMaxDur] = useState<string>('');
+  const [prefGrade, setPrefGrade] = useState<string>('');
+  const [prefVoice, setPrefVoice] = useState<string>('');
+  const [prefBannedTemplates, setPrefBannedTemplates] = useState<string[]>([]);
+  const [prefsSavedMsg, setPrefsSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const p = learnedRulesData?.preferences;
+    if (p) {
+      setPrefMaxWords(p.max_headline_words ? String(p.max_headline_words) : '');
+      setPrefMaxDur(p.max_beat_duration ? String(p.max_beat_duration) : '');
+      setPrefGrade(p.preferred_grade || '');
+      setPrefVoice(p.preferred_voice || '');
+      setPrefBannedTemplates(Array.isArray(p.banned_templates) ? p.banned_templates : []);
+    }
+  }, [learnedRulesData?.preferences]);
 
   const vaultJobs = useMemo(
     () =>
@@ -122,6 +201,9 @@ export default function Vault() {
   }, [vaultJobs, filteredJobs, selectedVaultJobId]);
 
   const screenedVideoUrl = screenedJob ? resolveVaultVideoUrl(screenedJob) : null;
+  const screenedVideoMeta =
+    screenedJob?.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata || {};
+  const screenedDossier = screenedVideoMeta?.fact_dossier || null;
 
   const qData = houseQuotas?.data;
   const totalRecords = qData?.total_records ?? 0;
@@ -163,141 +245,125 @@ export default function Vault() {
 
   const maxRuleHits = Math.max(...rules.map((r) => Number(r.occurrences || 1)), 5);
 
+  const handleSavePrefs = async () => {
+    await updatePrefsMutation.mutateAsync({
+      max_headline_words: prefMaxWords ? Number(prefMaxWords) : null,
+      max_beat_duration: prefMaxDur ? Number(prefMaxDur) : null,
+      preferred_grade: prefGrade || null,
+      preferred_voice: prefVoice || null,
+      banned_templates: prefBannedTemplates
+    });
+    setPrefsSavedMsg('Preferences updated');
+    setTimeout(() => setPrefsSavedMsg(null), 2500);
+  };
+
+  const toggleBannedTemplate = (tmpl: string) => {
+    setPrefBannedTemplates((prev) =>
+      prev.includes(tmpl) ? prev.filter((t) => t !== tmpl) : [...prev, tmpl]
+    );
+  };
+
   return (
-    <div className="animate-in fade-in min-h-full flex flex-col pb-10 space-y-5">
-      {/* Studio Header */}
+    <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--tx)]">
-              Director Vault &amp; Reflexion Logs
-            </h1>
-            <Badge variant="info">Master Archive + Self-Healing Memory</Badge>
-          </div>
-          <p className="text-[var(--mu)] text-xs mt-0.5">
-            Screen finished documentaries, audit learned Reflexion editorial guardrails, and inspect the 5-House training vault.
+          <h1 className="text-base font-medium text-[var(--tx)]">
+            Finished renders &amp; learned rules
+          </h1>
+          <p className="text-[var(--mu)] text-[13px] mt-0.5">
+            Archive of rendered videos, editable editorial rules, and 5-house training progress
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {vaultJobs.length > 0 && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setIsConfirmClearOpen(true)}
-              disabled={clearAllMutation.isPending}
-              className="hover:!text-red-500"
-            >
-              <Trash2 size={13} />
-              <span>Clear Archive</span>
-            </Button>
-          )}
-          <Button type="button" variant="primary" onClick={() => navigate('/create')}>
-            <Plus size={14} />
-            <span>New Production</span>
-          </Button>
-        </div>
+        <Button type="button" variant="primary" onClick={() => navigate('/create')}>
+          <Plus size={14} />
+          <span>New video</span>
+        </Button>
       </div>
 
-      {/* 3-Zone KPI & ProgressRing Banner */}
-      <div className="glass-panel p-5 grid grid-cols-1 md:grid-cols-3 gap-5 md:divide-x divide-[var(--ln-subtle)]">
-        <div className="flex items-center justify-between gap-3 md:pr-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-              Master Media Archive
-            </span>
-            <div className="text-3xl font-extrabold font-mono text-[var(--tx)] mt-1 tabular-nums">
-              {vaultJobs.length}
-            </div>
-            <p className="text-[11px] text-[var(--mu)] mt-0.5">
-              Finished renders with MP4 &amp; `.ZIP` packs
-            </p>
+      <div className="glass-panel p-5 grid grid-cols-1 md:grid-cols-3 gap-5 md:divide-x divide-[var(--ln)]">
+        <div className="md:pr-5">
+          <span className="text-[12px] text-[var(--mu)]">Archived videos</span>
+          <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1">
+            {vaultJobs.length}
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-blue-600/15 border border-blue-500/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-            <Film size={20} />
-          </div>
+          <p className="text-[12px] text-[var(--mu)] mt-0.5">
+            Finished renders with MP4 and ZIP exports
+          </p>
         </div>
 
-        <div className="flex items-center justify-between gap-3 md:px-5">
-          <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-              Director &amp; Reflexion Rules
-            </span>
-            <div className="text-3xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
-              {totalRules}
-            </div>
-            <p className="text-[11px] text-[var(--mu)] mt-0.5">
-              Active editorial lessons injected into scripts
-            </p>
+        <div className="md:px-5">
+          <span className="text-[12px] text-[var(--mu)]">Learned rules</span>
+          <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1">
+            {totalRules}
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-            <Brain size={20} />
-          </div>
+          <p className="text-[12px] text-[var(--mu)] mt-0.5">
+            Editorial rules applied to new scripts
+          </p>
         </div>
 
         <div className="flex items-center justify-between gap-3 md:pl-5">
           <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--mu)]">
-              5-House Brain Milestone
-            </span>
-            <div className="text-2xl font-extrabold font-mono text-[var(--tx)] mt-1 tabular-nums truncate">
+            <span className="text-[12px] text-[var(--mu)]">5-house dataset</span>
+            <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1 truncate">
               {qData ? totalRecords.toLocaleString() : '--'}
-              <span className="text-xs font-normal text-[var(--mu)]">
+              <span className="text-[13px] font-normal text-[var(--mu)]">
                 {' '}
                 / {milestoneCap > 0 ? milestoneCap.toLocaleString() : '--'}
               </span>
             </div>
-            <p className="text-[11px] text-[var(--mu)] mt-0.5">
-              {isAtMilestone
-                ? 'Checkpoint reached'
-                : isPausedForRender
-                ? 'Paused for active render'
-                : isHarvesterLive
-                ? 'Harvester actively syncing'
-                : 'Harvester idle'}
+            <p className="text-[12px] text-[var(--mu)] mt-0.5 flex items-center gap-2">
+              <span
+                className="tally"
+                data-state={
+                  isAtMilestone || isPausedForRender
+                    ? 'warn'
+                    : isHarvesterLive
+                    ? 'ok'
+                    : undefined
+                }
+                aria-hidden="true"
+              />
+              <span>
+                {isAtMilestone
+                  ? 'Checkpoint reached'
+                  : isPausedForRender
+                  ? 'Paused for active render'
+                  : isHarvesterLive
+                  ? 'Harvester syncing'
+                  : 'Harvester idle'}
+              </span>
             </p>
           </div>
           <ProgressRing
             value={totalRecords}
             max={Math.max(1, milestoneCap)}
-            size={54}
-            color="var(--wa)"
-            label="5-House current milestone completion"
+            size={52}
+            color={isAtMilestone || isPausedForRender ? 'var(--wa)' : 'var(--ac)'}
+            label="5-house current milestone completion"
           />
         </div>
       </div>
 
-      {/* Accessible Single-Row Tab Switcher */}
       <div className="-mb-2">
         <Tabs
-          tabs={[
-            'Master Media Archive',
-            'Director & Reflexion Logs',
-            '5-House Knowledge Matrix'
-          ]}
+          tabs={['Media archive', 'Learned rules', '5-house dataset']}
           activeTab={activeTab}
           onChange={setActiveTab}
-          ariaLabel="Director Vault sections"
+          ariaLabel="Vault sections"
           counts={{
-            'Master Media Archive': vaultJobs.length,
-            'Director & Reflexion Logs': totalRules,
-            '5-House Knowledge Matrix': Object.keys(houses).length || 5
+            'Media archive': vaultJobs.length,
+            'Learned rules': totalRules,
+            '5-house dataset': Object.keys(houses).length || 5
           }}
         />
       </div>
 
-      {/* =================================================================== */}
-      {/* TAB 1: MASTER MEDIA ARCHIVE + INLINE VAULT SCREENING MONITOR        */}
-      {/* =================================================================== */}
-      <div
-        role="tabpanel"
-        aria-label="Master Media Archive"
-        hidden={activeTab !== 'Master Media Archive'}
-      >
-        {activeTab === 'Master Media Archive' && (
+      <div role="tabpanel" aria-label="Media archive" hidden={activeTab !== 'Media archive'}>
+        {activeTab === 'Media archive' && (
           <div className="space-y-4">
             <search
-              aria-label="Filter master archive videos"
+              aria-label="Filter archived videos"
               className="flex flex-wrap items-center justify-between gap-3"
             >
               <div className="pill-row-balance items-center gap-1.5">
@@ -308,9 +374,9 @@ export default function Vault() {
                       key={f.id}
                       type="button"
                       onClick={() => setStatusFilter(f.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                      className={`px-2.5 h-8 rounded-md text-[12px] font-medium border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
+                          ? 'bg-[var(--ac)] text-white border-transparent'
                           : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
                       }`}
                     >
@@ -319,7 +385,7 @@ export default function Vault() {
                   );
                 })}
 
-                <span className="mx-1 h-4 w-px bg-[var(--ln-subtle)]" aria-hidden="true" />
+                <span className="mx-1 h-4 w-px bg-[var(--ln)]" aria-hidden="true" />
 
                 {(['ALL', '9:16', '16:9'] as const).map((fmt) => {
                   const active = formatFilter === fmt;
@@ -328,24 +394,26 @@ export default function Vault() {
                       key={fmt}
                       type="button"
                       onClick={() => setFormatFilter(fmt)}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold border transition-all cursor-pointer ${
+                      className={`px-2.5 h-8 rounded-md text-[12px] font-medium border transition-colors cursor-pointer ${
+                        fmt !== 'ALL' ? 'font-mono' : ''
+                      } ${
                         active
-                          ? 'bg-amber-500 text-slate-950 border-amber-400'
-                          : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:text-[var(--tx)]'
+                          ? 'bg-[var(--ac)] text-white border-transparent'
+                          : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
                       }`}
                     >
-                      {fmt === 'ALL' ? 'All Ratios' : fmt}
+                      {fmt === 'ALL' ? 'All ratios' : fmt}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] min-w-[230px]">
-                <Search size={14} className="text-[var(--mu)] shrink-0" />
+              <div className="flex items-center gap-2 px-3 h-8 rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] focus-within:border-[var(--ac)] transition-colors min-w-[230px]">
+                <Search size={14} className="text-[var(--faint)] shrink-0" />
                 <input
                   type="search"
-                  placeholder="Search master videos..."
-                  className="w-full bg-transparent text-xs outline-none text-[var(--tx)] placeholder:text-[var(--mu)]"
+                  placeholder="Search videos"
+                  className="w-full bg-transparent text-[13px] outline-none text-[var(--tx)] placeholder:text-[var(--faint)]"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -353,7 +421,8 @@ export default function Vault() {
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    className="text-[var(--mu)] hover:text-red-500 cursor-pointer"
+                    aria-label="Clear video search"
+                    className="grid place-items-center w-7 h-7 -mr-1.5 rounded text-[var(--mu)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                   >
                     <X size={13} />
                   </button>
@@ -364,17 +433,16 @@ export default function Vault() {
             {isLoading ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {[...Array(3)].map((_, i) => (
-                  <div key={i} className="glass-panel animate-pulse h-[240px]" />
+                  <div key={i} className="glass-panel h-[240px]" />
                 ))}
               </div>
             ) : filteredJobs.length === 0 ? (
               <EmptyState
-                title="No master videos match this filter"
-                description="Reset your status/ratio filters or launch a new documentary from the Production Deck."
+                title="No videos match this filter"
+                description="Clear the status or ratio filter, or start a new render from Create."
               />
             ) : (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                {/* Media Showcase Grid (8/12) */}
                 <div className="xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {filteredJobs.map((job: any, idx: number) => {
                     const videoAsset = job.assets?.find(
@@ -399,30 +467,30 @@ export default function Vault() {
                       <div
                         key={job.id}
                         onClick={() => setSelectedVaultJobId(job.id)}
-                        className={`glass-panel !p-0 overflow-hidden cursor-pointer transition-all hover:-translate-y-0.5 group flex flex-col justify-between ${
-                          isSelected ? '!border-blue-500 ring-1 ring-blue-500/40 shadow-md' : ''
+                        className={`glass-panel !p-0 overflow-hidden cursor-pointer transition-colors group flex flex-col justify-between ${
+                          isSelected ? '!border-[var(--ac)]' : ''
                         }`}
                       >
                         <div className={`relative h-36 ${cardBannerClass} flex items-center justify-center overflow-hidden`}>
                           <img
                             src={`/output/thumb_${job.id}_v1_16x9.jpg`}
                             alt=""
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            className="w-full h-full object-cover"
                             onError={(e) => {
                               (e.currentTarget as HTMLImageElement).style.display = 'none';
                             }}
                           />
-                          <span className="preserve-white absolute top-2.5 left-2.5 text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-black/60 text-white border border-white/20">
+                          <span className="preserve-white absolute top-2.5 left-2.5 text-[11px] font-mono px-2 py-0.5 rounded bg-black/65 text-white border border-white/15">
                             {job.config?.format || '9:16'}
                           </span>
-                          <span className="preserve-white absolute top-2.5 right-2.5 text-[10px] font-mono font-bold px-2 py-0.5 rounded-lg bg-black/60 text-white border border-white/20">
-                            Job #{job.id}
+                          <span className="preserve-white absolute top-2.5 right-2.5 text-[11px] font-mono px-2 py-0.5 rounded bg-black/65 text-white border border-white/15">
+                            #{job.id}
                           </span>
-                          <span className="preserve-white absolute bottom-2.5 left-2.5 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-black/65 text-sky-200 flex items-center gap-1">
-                            <Play size={10} />
-                            <span>Screen</span>
+                          <span className="preserve-white absolute bottom-2.5 left-2.5 text-[11px] font-medium px-2 py-0.5 rounded bg-black/65 text-white flex items-center gap-1">
+                            <Play size={11} />
+                            <span>Preview</span>
                           </span>
-                          <span className="preserve-white absolute bottom-2.5 right-2.5 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-black/65 text-white">
+                          <span className="preserve-white absolute bottom-2.5 right-2.5 text-[11px] timecode px-2 py-0.5 rounded bg-black/65 text-white">
                             {videoMeta.duration
                               ? `${Math.round(videoMeta.duration)}s`
                               : job.config?.duration || '--'}
@@ -431,11 +499,11 @@ export default function Vault() {
 
                         <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
                           <div>
-                            <h3 className="font-bold text-sm text-[var(--tx)] line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-snug">
+                            <h3 className="font-medium text-[14px] text-[var(--tx)] line-clamp-2 leading-snug">
                               {job.niche}
                             </h3>
 
-                            <div className="flex justify-between items-center text-xs mt-2">
+                            <div className="flex justify-between items-center text-[12px] mt-2">
                               <Badge
                                 variant={
                                   job.status === 'PUBLISHED' || job.status === 'COMPLETED'
@@ -448,16 +516,16 @@ export default function Vault() {
                                 {job.status === 'PUBLISHED'
                                   ? 'Published'
                                   : job.current_stage === 'QC1'
-                                  ? 'QC1 Ready'
-                                  : job.current_stage || 'Ready'}
+                                  ? 'QC1 ready'
+                                  : toSentenceLabel(job.current_stage, 'Ready')}
                               </Badge>
-                              <span className="font-mono text-[10px] text-[var(--mu)] uppercase">
+                              <span className="font-mono text-[12px] text-[var(--mu)]">
                                 {resolveStyleMeta(videoMeta.unified_style || genre).shortLabel}
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--ln-subtle)]">
+                          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--ln)]">
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -465,9 +533,9 @@ export default function Vault() {
                                   e.stopPropagation();
                                   navigate(`/qc1/${job.id}`);
                                 }}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:border-blue-500 cursor-pointer"
+                                className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 h-7 rounded-md bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:border-[var(--ac)] transition-colors cursor-pointer"
                               >
-                                <ExternalLink size={11} />
+                                <ExternalLink size={12} className="text-[var(--mu)]" />
                                 <span>QC1</span>
                               </button>
 
@@ -476,10 +544,10 @@ export default function Vault() {
                                   href={videoUrl}
                                   download={`${String(job.niche || 'video').replace(/[^a-zA-Z0-9_-]/g, '_')}_master.mp4`}
                                   onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25"
+                                  className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 h-7 rounded-md bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:bg-[var(--row-hover)] transition-colors"
                                   title="Download MP4"
                                 >
-                                  <Download size={11} />
+                                  <Download size={12} className="text-[var(--mu)]" />
                                   <span>MP4</span>
                                 </a>
                               )}
@@ -488,11 +556,11 @@ export default function Vault() {
                                 <a
                                   href={`/api/jobs/${job.id}/export`}
                                   onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25"
-                                  title="Download Publish-Ready .ZIP Pack"
+                                  className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 h-7 rounded-md bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:bg-[var(--row-hover)] transition-colors"
+                                  title="Download export ZIP package"
                                 >
-                                  <Package size={11} />
-                                  <span>.ZIP</span>
+                                  <Package size={12} className="text-[var(--mu)]" />
+                                  <span>ZIP</span>
                                 </a>
                               )}
                             </div>
@@ -503,10 +571,11 @@ export default function Vault() {
                                 e.stopPropagation();
                                 setJobPendingDelete(job);
                               }}
-                              className="text-[var(--mu)] hover:text-red-500 p-1.5 transition-colors rounded-lg hover:bg-red-500/10 cursor-pointer"
+                              aria-label={`Delete video #${job.id}`}
                               title="Delete from vault"
+                              className="grid place-items-center w-7 h-7 rounded-md text-[var(--mu)] hover:text-[var(--er)] hover:bg-[var(--gl2)] transition-colors cursor-pointer"
                             >
-                              <Trash2 size={13} />
+                              <Trash2 size={14} />
                             </button>
                           </div>
                         </div>
@@ -515,24 +584,28 @@ export default function Vault() {
                   })}
                 </div>
 
-                {/* Sticky Vault Screening Monitor (4/12) */}
+                {/* Right sticky Preview Monitor + Readable Fact Dossier */}
                 <div className="xl:col-span-4 xl:sticky xl:top-4">
-                  <div className="prismatic-launch-card p-5 space-y-3.5">
+                  <div className="glass-panel p-4 space-y-3.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-xs bg-emerald-400" />
-                        <span>Master Screening Room</span>
+                      <span className="text-[13px] font-medium text-[var(--tx)] flex items-center gap-2">
+                        <span
+                          className="tally"
+                          data-state={screenedVideoUrl ? 'ok' : undefined}
+                          aria-hidden="true"
+                        />
+                        <span>Preview monitor</span>
                       </span>
                       {screenedJob && (
-                        <span className="font-mono text-[11px] text-cyan-300">
-                          Job #{screenedJob.id}
+                        <span className="font-mono text-[12px] text-[var(--mu)]">
+                          #{screenedJob.id}
                         </span>
                       )}
                     </div>
 
                     {screenedJob ? (
                       <>
-                        <div className="rounded-xl overflow-hidden border border-white/15 bg-black flex items-center justify-center min-h-[220px] max-h-[320px]">
+                        <div className="rounded-md overflow-hidden border border-[var(--ln)] bg-black flex items-center justify-center min-h-[220px] max-h-[320px]">
                           {screenedVideoUrl ? (
                             <video
                               key={screenedVideoUrl}
@@ -543,34 +616,85 @@ export default function Vault() {
                               className="w-full max-h-[316px] object-contain"
                             />
                           ) : (
-                            <div className="p-6 text-center text-xs text-slate-400">
-                              Master stream unavailable on disk.
+                            <div className="p-6 text-center text-[12px] text-[#9a9b9f]">
+                              Video file unavailable on disk.
                             </div>
                           )}
                         </div>
 
                         <div>
-                          <h3 className="text-sm font-extrabold text-white leading-snug">
+                          <h3 className="text-[14px] font-medium text-[var(--tx)] leading-snug">
                             {screenedJob.niche}
                           </h3>
-                          <p className="text-[11px] text-slate-300 mt-1 line-clamp-2">
-                            {screenedJob.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata?.script?.hook ||
-                              'Mastered at -14 LUFS with burned-in Montserrat-Black karaoke captions.'}
+                          <p className="text-[12px] text-[var(--mu)] mt-1 line-clamp-2">
+                            {screenedVideoMeta?.script?.hook ||
+                              'Mastered at -14 LUFS with burned-in karaoke captions.'}
                           </p>
                         </div>
 
                         {(() => {
-                          const sMeta = screenedJob.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata || {};
-                          const sKit = sMeta.publishing_kit;
-                          const freezes = Array.isArray(sMeta.qa_report?.principal_picture_freezes)
-                            ? sMeta.qa_report.principal_picture_freezes.length
+                          const sKit = screenedVideoMeta.publishing_kit;
+                          const freezes = Array.isArray(screenedVideoMeta.qa_report?.principal_picture_freezes)
+                            ? screenedVideoMeta.qa_report.principal_picture_freezes.length
                             : 0;
                           return (
                             <div className="space-y-2 pt-1">
-                              <div className="flex items-center justify-between text-[10px] font-mono text-emerald-300 bg-white/8 border border-white/12 rounded-lg px-2.5 py-1.5">
-                                <span>{resolveStyleMeta(sMeta.unified_style || screenedJob.config?.genre).shortLabel}</span>
-                                <span>{freezes === 0 ? 'QA Passed · 0 Freezes' : `${freezes} Freeze Note`}</span>
+                              <div className="glass-subcard flex items-center justify-between text-[12px] font-mono px-3 py-2">
+                                <span className="text-[var(--tx)]">
+                                  {resolveStyleMeta(screenedVideoMeta.unified_style || screenedJob.config?.genre).shortLabel}
+                                </span>
+                                <Meta
+                                  className={freezes === 0 ? 'text-[var(--ok)]' : 'text-[var(--wa)]'}
+                                  items={
+                                    freezes === 0
+                                      ? ['QA passed', '0 freezes']
+                                      : [`${freezes} freeze ${freezes === 1 ? 'note' : 'notes'}`]
+                                  }
+                                />
                               </div>
+
+                              {screenedDossier && (
+                                <div className="space-y-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowDossier((prev) => !prev)}
+                                    className="w-full h-8 px-3 rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[12px] font-medium text-[var(--tx)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                  >
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <FileText size={12} className="text-[var(--mu)]" />
+                                      <span>Research dossier</span>
+                                    </span>
+                                    <span className="font-mono text-[11px] text-[var(--mu)]">
+                                      {showDossier ? 'Hide' : 'Read facts'}
+                                    </span>
+                                  </button>
+
+                                  {showDossier && (
+                                    <div className="scroll-panel-stable glass-subcard p-3 max-h-56 text-xs space-y-2">
+                                      {screenedDossier.summary && (
+                                        <p className="text-[var(--tx)] leading-relaxed">
+                                          {screenedDossier.summary}
+                                        </p>
+                                      )}
+                                      {Array.isArray(screenedDossier.verified_facts) &&
+                                        screenedDossier.verified_facts.length > 0 && (
+                                          <ul className="space-y-1 text-[var(--mu)] list-disc pl-4">
+                                            {screenedDossier.verified_facts.slice(0, 6).map((fact: string, fi: number) => (
+                                              <li key={fi}>{fact}</li>
+                                            ))}
+                                          </ul>
+                                        )}
+                                      {Array.isArray(screenedDossier.dates) &&
+                                        screenedDossier.dates.length > 0 && (
+                                          <div className="text-[11px] font-mono text-[var(--mu)]">
+                                            Dates: {screenedDossier.dates.slice(0, 6).join(', ')}
+                                          </div>
+                                        )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
                               {sKit && (
                                 <div className="grid grid-cols-2 gap-1.5">
                                   <button
@@ -580,10 +704,10 @@ export default function Vault() {
                                       setCopiedVaultField('seo');
                                       setTimeout(() => setCopiedVaultField(null), 2000);
                                     }}
-                                    className="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+                                    className="h-8 px-2.5 rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[12px] font-medium text-[var(--tx)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                                   >
-                                    {copiedVaultField === 'seo' ? <Check size={11} /> : <Copy size={11} />}
-                                    <span>{copiedVaultField === 'seo' ? 'Copied SEO' : 'Copy Chapters'}</span>
+                                    {copiedVaultField === 'seo' ? <Check size={12} /> : <Copy size={12} className="text-[var(--mu)]" />}
+                                    <span>{copiedVaultField === 'seo' ? 'Copied chapters' : 'Copy chapters'}</span>
                                   </button>
                                   <button
                                     type="button"
@@ -592,10 +716,10 @@ export default function Vault() {
                                       setCopiedVaultField('pin');
                                       setTimeout(() => setCopiedVaultField(null), 2000);
                                     }}
-                                    className="py-1.5 px-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-semibold text-white flex items-center justify-center gap-1 cursor-pointer"
+                                    className="h-8 px-2.5 rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[12px] font-medium text-[var(--tx)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                                   >
-                                    {copiedVaultField === 'pin' ? <Check size={11} /> : <Copy size={11} />}
-                                    <span>{copiedVaultField === 'pin' ? 'Copied Pin' : 'Pinned Comment'}</span>
+                                    {copiedVaultField === 'pin' ? <Check size={12} /> : <Copy size={12} className="text-[var(--mu)]" />}
+                                    <span>{copiedVaultField === 'pin' ? 'Copied comment' : 'Pinned comment'}</span>
                                   </button>
                                 </div>
                               )}
@@ -604,20 +728,20 @@ export default function Vault() {
                         })()}
 
                         <div className="grid grid-cols-2 gap-2 pt-1">
-                          <button
+                          <Button
                             type="button"
+                            variant="primary"
                             onClick={() => navigate(`/qc1/${screenedJob.id}`)}
-                            className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <ExternalLink size={13} />
-                            <span>Edit in QC1</span>
-                          </button>
+                            <span>Open in QC1</span>
+                          </Button>
                           <a
                             href={`/api/jobs/${screenedJob.id}/export`}
-                            className="py-2.5 px-3 rounded-xl bg-white text-slate-950 hover:bg-cyan-50 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                            className="h-8 px-3 rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] font-medium text-[13px] flex items-center justify-center gap-1.5 transition-colors"
                           >
-                            <Package size={13} />
-                            <span>Download .ZIP</span>
+                            <Package size={13} className="text-[var(--mu)]" />
+                            <span>Download ZIP</span>
                           </a>
                         </div>
                       </>
@@ -630,18 +754,12 @@ export default function Vault() {
         )}
       </div>
 
-      {/* =================================================================== */}
-      {/* TAB 2: DIRECTOR & REFLEXION LOGS (DEDICATED STUDIO AUDIT CONSOLE)   */}
-      {/* =================================================================== */}
-      <div
-        role="tabpanel"
-        aria-label="Director & Reflexion Logs"
-        hidden={activeTab !== 'Director & Reflexion Logs'}
-      >
-        {activeTab === 'Director & Reflexion Logs' && (
+      {/* Tab 2: Learned rules (left) + Editable Learned Preferences (right) */}
+      <div role="tabpanel" aria-label="Learned rules" hidden={activeTab !== 'Learned rules'}>
+        {activeTab === 'Learned rules' && (
           <div className="space-y-4">
             <search
-              aria-label="Filter Reflexion rules and director logs"
+              aria-label="Filter learned rules"
               className="flex flex-wrap items-center justify-between gap-3"
             >
               <div className="pill-row-balance items-center gap-1.5">
@@ -652,32 +770,33 @@ export default function Vault() {
                       key={cat}
                       type="button"
                       onClick={() => setRuleCategoryFilter(cat)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer uppercase ${
+                      className={`px-2.5 h-8 rounded-md text-[12px] font-medium border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
-                          : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:text-[var(--tx)]'
+                          ? 'bg-[var(--ac)] text-white border-transparent'
+                          : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
                       }`}
                     >
-                      {cat === 'ALL' ? 'All Rule Categories' : `#${cat}`}
+                      {cat === 'ALL' ? 'All categories' : `#${cat}`}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] min-w-[240px]">
-                <Search size={14} className="text-[var(--mu)] shrink-0" />
+              <div className="flex items-center gap-2 px-3 h-8 rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] focus-within:border-[var(--ac)] transition-colors min-w-[240px]">
+                <Search size={14} className="text-[var(--faint)] shrink-0" />
                 <input
                   type="search"
                   value={ruleSearch}
                   onChange={(e) => setRuleSearch(e.target.value)}
-                  placeholder="Search editorial lessons..."
-                  className="w-full bg-transparent text-xs outline-none text-[var(--tx)] placeholder:text-[var(--mu)]"
+                  placeholder="Search learned rules"
+                  className="w-full bg-transparent text-[13px] outline-none text-[var(--tx)] placeholder:text-[var(--faint)]"
                 />
                 {ruleSearch && (
                   <button
                     type="button"
                     onClick={() => setRuleSearch('')}
-                    className="text-[var(--mu)] hover:text-red-500 cursor-pointer"
+                    aria-label="Clear rule search"
+                    className="grid place-items-center w-7 h-7 -mr-1.5 rounded text-[var(--mu)] hover:text-[var(--tx)] transition-colors cursor-pointer"
                   >
                     <X size={13} />
                   </button>
@@ -686,24 +805,17 @@ export default function Vault() {
             </search>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left (7/12): Self-Healing Reflexion Guardrail Cards */}
               <div className="lg:col-span-7 glass-panel p-5 space-y-3.5">
-                <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
-                  <div className="flex items-center gap-2">
-                    <Brain size={16} className="text-emerald-600 dark:text-emerald-400" />
-                    <div>
-                      <h2 className="text-sm font-bold text-[var(--tx)]">
-                        Self-Healing Reflexion &amp; User Memory
-                      </h2>
-                      <p className="text-[11px] text-[var(--mu)]">
-                        Corrections from Copilot chat, QC1 redos, or manual rules below are permanently enforced on future videos
-                      </p>
-                    </div>
+                <div className="flex items-center justify-between pb-3 border-b border-[var(--ln)]">
+                  <div>
+                    <h2 className="text-[15px] font-medium text-[var(--tx)]">Learned rules</h2>
+                    <p className="text-[12px] text-[var(--mu)]">
+                      Corrections from chat, QC1 redos, and manual entries apply to future scripts
+                    </p>
                   </div>
-                  <Badge variant="success">{filteredRules.length} Rules</Badge>
+                  <Badge variant="neutral">{filteredRules.length} rules</Badge>
                 </div>
 
-                {/* Teach Permanent Rule Input */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -714,86 +826,61 @@ export default function Vault() {
                       { onSuccess: () => setNewRuleInput('') }
                     );
                   }}
-                  className="flex items-center gap-2 p-2 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)]"
+                  className="flex items-center gap-2 p-1.5 rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] focus-within:border-[var(--ac)] transition-colors"
                 >
                   <input
                     type="text"
                     value={newRuleInput}
                     onChange={(e) => setNewRuleInput(e.target.value)}
-                    placeholder="Teach permanent rule (e.g. 'Keep headlines max 3 words and prefer teal_split grade')..."
-                    className="flex-1 bg-transparent text-xs outline-none text-[var(--tx)] placeholder:text-[var(--mu)] px-2"
+                    placeholder="Add a permanent rule, e.g. keep headlines under 3 words"
+                    className="flex-1 bg-transparent text-[13px] outline-none text-[var(--tx)] placeholder:text-[var(--faint)] px-2"
                   />
                   <Button type="submit" disabled={!newRuleInput.trim() || teachRuleMutation.isPending}>
-                    <Plus size={13} />
-                    <span>Teach Memory</span>
+                    <Plus size={14} />
+                    <span>Add rule</span>
                   </Button>
                 </form>
 
-                {/* Active Structured Preferences Summary */}
-                {learnedRulesData?.preferences && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                    {learnedRulesData.preferences.max_headline_words && (
-                      <Badge variant="info">Max Headline: {learnedRulesData.preferences.max_headline_words}w</Badge>
-                    )}
-                    {learnedRulesData.preferences.max_beat_duration && (
-                      <Badge variant="info">Max Cut: {learnedRulesData.preferences.max_beat_duration}s</Badge>
-                    )}
-                    {learnedRulesData.preferences.preferred_grade && (
-                      <Badge variant="success">Grade: {learnedRulesData.preferences.preferred_grade}</Badge>
-                    )}
-                    {learnedRulesData.preferences.preferred_voice && (
-                      <Badge variant="neutral">Voice: {learnedRulesData.preferences.preferred_voice}</Badge>
-                    )}
-                  </div>
-                )}
-
                 {filteredRules.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-[var(--mu)]">
-                    No Reflexion rules match this filter yet. Timeline edits and auto-critic catches populate here automatically.
+                  <div className="p-8 text-center text-[13px] text-[var(--mu)]">
+                    No learned rules match this filter yet. Timeline edits and QC catches appear here automatically.
                   </div>
                 ) : (
                   <div className="scroll-panel-stable space-y-3 max-h-[560px] pr-1">
                     {filteredRules.map((rule, i) => (
                       <div key={i} className="glass-subcard p-4 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
+                          <Badge variant="neutral">#{rule.category}</Badge>
                           <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                              <ShieldCheck size={13} />
-                            </span>
-                            <Badge variant="info">#{rule.category}</Badge>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                            <span className="text-[12px] font-mono text-[var(--mu)]">
                               Applied {rule.occurrences}x
                             </span>
                             {rule.file && (
                               <button
                                 type="button"
                                 onClick={() => deleteRuleMutation.mutate(rule.file)}
-                                title="Forget / delete this learned rule"
-                                className="p-1 rounded-lg text-[var(--mu)] hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                aria-label="Delete learned rule"
+                                title="Delete learned rule"
+                                className="grid place-items-center w-7 h-7 rounded-md text-[var(--mu)] hover:text-[var(--er)] hover:bg-[var(--row-hover)] transition-colors cursor-pointer"
                               >
-                                <Trash2 size={12} />
+                                <Trash2 size={13} />
                               </button>
                             )}
                           </div>
                         </div>
 
-                        <p className="text-xs text-[var(--tx)] font-medium leading-relaxed">
-                          {rule.lesson}
-                        </p>
+                        <p className="text-[13px] text-[var(--tx)] leading-relaxed">{rule.lesson}</p>
 
                         <Progress
                           value={Number(rule.occurrences || 1)}
                           max={maxRuleHits}
-                          color="var(--ok)"
+                          color="var(--ac)"
                           label={`Rule recurrence weight ${rule.occurrences}`}
                         />
 
                         {rule.context_topic && (
-                          <div className="text-[11px] text-[var(--mu)] font-mono flex items-center gap-1.5">
-                            <FileText size={11} />
-                            <span>Origin context: {rule.context_topic}</span>
+                          <div className="text-[12px] text-[var(--mu)] font-mono">
+                            Source: {rule.context_topic}
                           </div>
                         )}
                       </div>
@@ -802,100 +889,174 @@ export default function Vault() {
                 )}
               </div>
 
-              {/* Right (5/12): Chronological Director Production Log */}
-              <div className="lg:col-span-5 glass-panel p-5 space-y-3.5">
-                <div className="flex items-center justify-between pb-3 border-b border-[var(--ln-subtle)]">
+              {/* Editable Structured User Preferences */}
+              <div className="lg:col-span-5 glass-panel p-5 space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-[var(--ln)]">
                   <div>
-                    <h2 className="text-sm font-bold text-[var(--tx)]">
-                      Director Production Audit Trail
+                    <h2 className="text-[15px] font-medium text-[var(--tx)]">
+                      Editable preferences
                     </h2>
-                    <p className="text-[11px] text-[var(--mu)]">
-                      Recent render milestones &amp; verification checkpoints
+                    <p className="text-[12px] text-[var(--mu)]">
+                      Deterministic rules enforced on every generated beat
                     </p>
                   </div>
-                  <Badge variant="neutral">{vaultJobs.length} Logged</Badge>
+                  {prefsSavedMsg && (
+                    <span className="text-xs text-[var(--ok)]">{prefsSavedMsg}</span>
+                  )}
                 </div>
 
-                {vaultJobs.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[var(--mu)]">
-                    No completed production logs yet.
+                <div className="space-y-3 text-xs">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="pref-max-words" className="text-[var(--mu)] block mb-1">
+                        Max headline words
+                      </label>
+                      <input
+                        id="pref-max-words"
+                        type="number"
+                        min={2}
+                        max={10}
+                        value={prefMaxWords}
+                        onChange={(e) => setPrefMaxWords(e.target.value)}
+                        placeholder="Auto"
+                        className="glass-input w-full px-3 h-8 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pref-max-dur" className="text-[var(--mu)] block mb-1">
+                        Max beat duration (sec)
+                      </label>
+                      <input
+                        id="pref-max-dur"
+                        type="number"
+                        step="0.2"
+                        min={0.8}
+                        max={6.0}
+                        value={prefMaxDur}
+                        onChange={(e) => setPrefMaxDur(e.target.value)}
+                        placeholder="Auto"
+                        className="glass-input w-full px-3 h-8 text-xs font-mono"
+                      />
+                    </div>
                   </div>
-                ) : (
-                  <div className="scroll-panel-stable space-y-2.5 max-h-[560px] pr-1">
-                    {vaultJobs.slice(0, 12).map((job: any) => {
-                      const videoAsset = job.assets?.find(
-                        (a: any) => a.type === 'VIDEO' || a.type === 'video'
-                      );
-                      const hasDossier = Boolean(videoAsset?.metadata?.fact_dossier);
-                      const createdStr = job.created_at
-                        ? new Date(job.created_at).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })
-                        : 'Recent';
 
-                      return (
-                        <div
-                          key={job.id}
-                          onClick={() => navigate(`/qc1/${job.id}`)}
-                          className="glass-subcard p-3 cursor-pointer flex items-start justify-between gap-3 group"
-                        >
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="w-6 h-6 rounded-lg bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 flex items-center justify-center shrink-0 mt-0.5">
-                              <CheckCircle2 size={13} />
-                            </span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-[var(--tx)] group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
-                                #{job.id} · {job.niche}
-                              </div>
-                              <div className="text-[11px] text-[var(--mu)] font-mono mt-0.5">
-                                {job.config?.format || '9:16'} · {(job.config?.genre || 'crime_doc').replace('_', ' ')} · {createdStr}
-                              </div>
-                              {hasDossier && (
-                                <span className="inline-block mt-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                  Wikipedia Fact Dossier Verified
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <ArrowRight
-                            size={13}
-                            className="text-[var(--mu)] group-hover:text-blue-500 shrink-0 mt-1"
-                          />
-                        </div>
-                      );
-                    })}
+                  <div>
+                    <label htmlFor="pref-grade" className="text-[var(--mu)] block mb-1">
+                      Preferred color grade
+                    </label>
+                    <select
+                      id="pref-grade"
+                      value={prefGrade}
+                      onChange={(e) => setPrefGrade(e.target.value)}
+                      className="glass-input w-full px-3 h-8 text-xs"
+                    >
+                      {GRADE_OPTIONS.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                )}
+
+                  <div>
+                    <label htmlFor="pref-voice" className="text-[var(--mu)] block mb-1">
+                      Preferred narrator voice
+                    </label>
+                    <select
+                      id="pref-voice"
+                      value={prefVoice}
+                      onChange={(e) => setPrefVoice(e.target.value)}
+                      className="glass-input w-full px-3 h-8 text-xs"
+                    >
+                      {VOICE_OPTIONS.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <span className="text-[var(--mu)] block mb-1.5">Banned card templates</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {TEMPLATE_OPTIONS.map((tmpl) => {
+                        const isBanned = prefBannedTemplates.includes(tmpl);
+                        return (
+                          <button
+                            key={tmpl}
+                            type="button"
+                            onClick={() => toggleBannedTemplate(tmpl)}
+                            className={`px-2 py-1 rounded text-[11px] font-mono border cursor-pointer transition-colors ${
+                              isBanned
+                                ? 'bg-red-500/15 border-red-500/40 text-[var(--er)]'
+                                : 'bg-[var(--gl2)] border-[var(--ln)] text-[var(--mu)] hover:text-[var(--tx)]'
+                            }`}
+                          >
+                            {tmpl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[var(--ln)] flex items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={async () => {
+                      setPrefMaxWords('');
+                      setPrefMaxDur('');
+                      setPrefGrade('');
+                      setPrefVoice('');
+                      setPrefBannedTemplates([]);
+                      await updatePrefsMutation.mutateAsync({
+                        max_headline_words: null,
+                        max_beat_duration: null,
+                        preferred_grade: null,
+                        preferred_voice: null,
+                        banned_templates: []
+                      });
+                      setPrefsSavedMsg('Preferences cleared');
+                      setTimeout(() => setPrefsSavedMsg(null), 2500);
+                    }}
+                  >
+                    Reset all
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={updatePrefsMutation.isPending}
+                    onClick={handleSavePrefs}
+                  >
+                    {updatePrefsMutation.isPending ? 'Saving...' : 'Save preferences'}
+                  </Button>
+                </div>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* =================================================================== */}
-      {/* TAB 3: 5-HOUSE KNOWLEDGE MATRIX                                     */}
-      {/* =================================================================== */}
-      <div
-        role="tabpanel"
-        aria-label="5-House Knowledge Matrix"
-        hidden={activeTab !== '5-House Knowledge Matrix'}
-      >
-        {activeTab === '5-House Knowledge Matrix' && (
+      {/* Tab 3: 5-house dataset */}
+      <div role="tabpanel" aria-label="5-house dataset" hidden={activeTab !== '5-house dataset'}>
+        {activeTab === '5-house dataset' && (
           <div className="space-y-5">
-            {/* Truthful Harvester Control Bar */}
             <div className="glass-panel p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Radio
-                    size={14}
-                    className={isHarvesterLive ? 'text-emerald-500 animate-pulse' : 'text-[var(--mu)]'}
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span
+                    className="tally"
+                    data-state={
+                      isAtMilestone || isPausedForRender
+                        ? 'warn'
+                        : isHarvesterLive
+                        ? 'ok'
+                        : undefined
+                    }
+                    aria-hidden="true"
                   />
-                  <span className="text-xs font-bold text-[var(--tx)]">
-                    5-House Dataset Harvester Telemetry
-                  </span>
+                  <span className="text-[14px] font-medium text-[var(--tx)]">Harvester</span>
                   <Badge
                     variant={
                       isAtMilestone
@@ -908,22 +1069,32 @@ export default function Vault() {
                     }
                   >
                     {isAtMilestone
-                      ? 'CHECKPOINT REACHED'
+                      ? 'Checkpoint reached'
                       : isPausedForRender
-                      ? 'PAUSED FOR RENDER'
+                      ? 'Paused for render'
                       : isHarvesterLive
-                      ? 'LIVE HARVESTING'
-                      : 'IDLE'}
+                      ? 'Harvesting'
+                      : 'Idle'}
                   </Badge>
-                  <span className="text-[11px] font-mono text-[var(--mu)]">
+                  <span className="text-[12px] timecode text-[var(--mu)]">
                     {qData ? totalRecords.toLocaleString() : '--'} /{' '}
                     {masterTarget > 0 ? masterTarget.toLocaleString() : '--'} total target
                   </span>
                 </div>
                 {lastHarvested && (
-                  <div className="text-[11px] text-[var(--mu)] truncate max-w-3xl">
-                    Latest record: <b className="text-[var(--tx)]">{lastHarvested.house}</b> /{' '}
-                    {lastHarvested.sub_room} · "{lastHarvested.preview}"
+                  <div className="text-[12px] text-[var(--mu)] truncate max-w-3xl">
+                    <Meta
+                      items={[
+                        <>
+                          Latest:{' '}
+                          <span className="font-medium text-[var(--tx)]">
+                            {toSentenceLabel(lastHarvested.house)}
+                          </span>{' '}
+                          / {lastHarvested.sub_room}
+                        </>,
+                        `"${lastHarvested.preview}"`
+                      ]}
+                    />
                   </div>
                 )}
               </div>
@@ -937,15 +1108,14 @@ export default function Vault() {
                 >
                   <span>
                     {qData?.milestone_step
-                      ? `Advance Milestone (+${qData.milestone_step.toLocaleString()})`
-                      : 'Advance Next Milestone'}
+                      ? `Advance milestone (+${qData.milestone_step.toLocaleString()})`
+                      : 'Advance next milestone'}
                   </span>
                   <ArrowRight size={13} />
                 </Button>
               )}
             </div>
 
-            {/* 5-House ProgressRing Bento Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {Object.entries(houses).map(([houseKey, houseVal]: [string, any], hIdx) => {
                 const count = houseVal?.count ?? 0;
@@ -953,46 +1123,49 @@ export default function Vault() {
                 const masterHouseTarget = houseVal?.target ?? housePhaseTarget;
                 const isFull = houseVal?.status === 'FULL' || (masterHouseTarget > 0 && count >= masterHouseTarget);
                 const subRooms = houseVal?.sub_rooms || {};
-                const title = houseKey.replace(/^HOUSE_\d+_/, '').replace(/_/g, ' ');
+                const title = toSentenceLabel(houseKey, `House ${hIdx + 1}`);
 
                 return (
                   <div key={houseKey} className="glass-panel p-5 flex flex-col justify-between gap-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
-                            H0{hIdx + 1}
-                          </span>
+                          <span className="text-[12px] text-[var(--mu)]">House {hIdx + 1}</span>
                           <Badge variant={isFull ? 'warning' : 'success'}>
-                            {isFull ? 'FULL' : 'OPEN'}
+                            {isFull ? 'Full' : 'Open'}
                           </Badge>
                         </div>
-                        <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--tx)] mt-2 truncate">
+                        <h3 className="text-[15px] font-medium text-[var(--tx)] mt-1.5 truncate">
                           {title}
                         </h3>
-                        <div className="font-mono text-xs text-[var(--mu)] mt-1">
-                          <b className="text-base text-[var(--tx)]">{count.toLocaleString()}</b> /{' '}
-                          {housePhaseTarget.toLocaleString()} phase cap
+                        <div className="timecode text-[12px] text-[var(--mu)] mt-1">
+                          <span className="text-[15px] font-medium text-[var(--tx)]">
+                            {count.toLocaleString()}
+                          </span>{' '}
+                          / {housePhaseTarget.toLocaleString()} phase cap
                         </div>
                       </div>
 
                       <ProgressRing
                         value={count}
                         max={housePhaseTarget}
-                        size={56}
+                        size={54}
                         color={isFull ? 'var(--wa)' : 'var(--ac)'}
                         label={`${title} phase quota progress`}
                       />
                     </div>
 
                     {Object.keys(subRooms).length > 0 && (
-                      <div className="pt-3 border-t border-[var(--ln-subtle)] pill-row-balance gap-1.5">
+                      <div className="pt-3 border-t border-[var(--ln)] pill-row-balance gap-1.5">
                         {Object.entries(subRooms).map(([srKey, srVal]: [string, any]) => (
                           <span
                             key={srKey}
-                            className="text-[10px] font-mono px-2 py-0.5 rounded-lg bg-[var(--gl2)] border border-[var(--ln-subtle)] text-[var(--mu)]"
+                            className="text-[12px] font-mono px-2 py-0.5 rounded bg-[var(--gl2)] text-[var(--mu)]"
                           >
-                            {srKey}: <b className="text-[var(--tx)]">{(srVal?.count ?? 0).toLocaleString()}</b>
+                            {srKey}:{' '}
+                            <span className="font-medium text-[var(--tx)]">
+                              {(srVal?.count ?? 0).toLocaleString()}
+                            </span>
                           </span>
                         ))}
                       </div>
@@ -1005,28 +1178,15 @@ export default function Vault() {
         )}
       </div>
 
-      {/* Native Confirm Dialogs */}
-      <ConfirmDialog
-        isOpen={isConfirmClearOpen}
-        title="Clear All Archived Videos?"
-        description="This clears all rendered job records from the Director Vault while keeping your 5-House training dataset and Reflexion rules intact."
-        confirmLabel="Clear Archive"
-        onConfirm={() => {
-          setIsConfirmClearOpen(false);
-          clearAllMutation.mutate();
-        }}
-        onCancel={() => setIsConfirmClearOpen(false)}
-      />
-
       <ConfirmDialog
         isOpen={Boolean(jobPendingDelete)}
-        title={jobPendingDelete ? `Delete Master #${jobPendingDelete.id}?` : 'Delete Master?'}
+        title={jobPendingDelete ? `Delete video #${jobPendingDelete.id}?` : 'Delete video?'}
         description={
           jobPendingDelete
-            ? `Remove "${jobPendingDelete.niche}" from the Director Vault?`
-            : 'Remove this video from the Director Vault?'
+            ? `Remove "${jobPendingDelete.niche}" from the vault?`
+            : 'Remove this video from the vault?'
         }
-        confirmLabel="Delete Video"
+        confirmLabel="Delete video"
         onConfirm={() => {
           if (jobPendingDelete) {
             deleteJobMutation.mutate(jobPendingDelete.id);

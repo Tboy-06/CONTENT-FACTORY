@@ -503,6 +503,48 @@ def learn_from_user_correction(
     }
 
 
+def update_user_preferences(updates: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Directly updates or clears fields in `director_vault/user_preferences.json`
+    atomically (with `.bak` fail-safe) and invalidates the Vault-RAG cache.
+    """
+    from backend.engine.failsafe import atomic_write_json
+
+    prefs = load_user_preferences()
+    allowed_keys = {
+        "max_headline_words",
+        "max_beat_duration",
+        "preferred_grade",
+        "preferred_voice",
+        "banned_templates",
+        "custom_directives",
+    }
+    for k, val in (updates or {}).items():
+        if k not in allowed_keys:
+            continue
+        if k == "max_headline_words":
+            prefs[k] = max(2, min(10, int(val))) if val not in (None, "", 0) else None
+        elif k == "max_beat_duration":
+            prefs[k] = round(max(0.8, min(6.0, float(val))), 2) if val not in (None, "", 0) else None
+        elif k in ("preferred_grade", "preferred_voice"):
+            cleaned = str(val).strip() if val is not None else ""
+            prefs[k] = cleaned if cleaned else None
+        elif k in ("banned_templates", "custom_directives"):
+            if isinstance(val, list):
+                prefs[k] = [str(x).strip() for x in val if str(x).strip()]
+            elif val is None:
+                prefs[k] = []
+
+    prefs["updated_at"] = datetime.datetime.now(datetime.UTC).isoformat().replace("+00:00", "Z")
+    atomic_write_json(USER_PREFERENCES_FILE, prefs)
+    try:
+        import backend.engine.vault_graph as vg
+        vg._last_build_time = 0.0
+    except Exception:
+        pass
+    return prefs
+
+
 def apply_learned_preferences_to_beats(
     beats: List[Dict[str, Any]],
     topic: str = "Documentary",
