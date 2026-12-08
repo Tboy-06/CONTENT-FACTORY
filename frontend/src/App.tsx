@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -17,16 +17,17 @@ import {
 } from 'lucide-react';
 import { useConnectivity } from './lib/connectivity';
 import { useJobs } from './api/client';
-import Create from './pages/Create';
-import Copilot from './pages/Copilot';
-import Pipeline from './pages/Pipeline';
-import QC1 from './pages/QC1';
-import Vault from './pages/Vault';
-import Settings from './pages/Settings';
-import Dashboard from './pages/Dashboard';
-import Agents from './pages/Agents';
-import Privacy from './pages/Privacy';
-import Terms from './pages/Terms';
+// Each page is loaded on first visit instead of all in one 560 KB bundle.
+const Create = lazy(() => import('./pages/Create'));
+const Copilot = lazy(() => import('./pages/Copilot'));
+const Pipeline = lazy(() => import('./pages/Pipeline'));
+const QC1 = lazy(() => import('./pages/QC1'));
+const Vault = lazy(() => import('./pages/Vault'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Agents = lazy(() => import('./pages/Agents'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const Terms = lazy(() => import('./pages/Terms'));
 
 export type StudioTheme = 'light-glass' | 'dark-glass';
 
@@ -367,6 +368,13 @@ export default function App() {
           className="flex-1 overflow-y-auto outline-none px-6 py-6 relative"
         >
           <div className="acrylic-shell min-h-full max-w-[1480px] mx-auto">
+            <Suspense
+              fallback={
+                <div role="status" aria-live="polite" className="p-6 text-[13px] text-[var(--mu)]">
+                  Loading…
+                </div>
+              }
+            >
             <Routes>
               <Route path="/" element={<Dashboard globalSearch={globalSearch} />} />
               <Route path="/create" element={<Create />} />
@@ -380,6 +388,7 @@ export default function App() {
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
             </Routes>
+            </Suspense>
           </div>
         </main>
       </div>

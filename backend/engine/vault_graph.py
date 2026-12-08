@@ -22,6 +22,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.config import get_settings
 
+import logging
+logger = logging.getLogger(__name__)
+
 _CFG = get_settings()
 VAULT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "director_vault"))
 HARVEST_VAULT_CACHE_DIR = _CFG.harvest_vault_cache_dir
@@ -336,7 +339,7 @@ def get_vault_corpus() -> BM25Corpus:
                         }
                     )
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
 
     # 2. Ingest bounded recent tail (~512 KB / ~350 records) from dataset.jsonl so 20MB-180MB files never stall
     if os.path.exists(DATASET_FILE):
@@ -376,9 +379,9 @@ def get_vault_corpus() -> BM25Corpus:
                             }
                         )
                     except Exception:
-                        pass
+                        logger.debug("Ignored non-fatal error", exc_info=True)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     corpus.build()
     _cached_corpus = corpus
@@ -459,7 +462,7 @@ def query_director_vault(
                 cat = mr.get("category", "editorial")
                 sections.append(f"  - [AVOID ({cat}, caught {occ}x)]: {lesson}")
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     return "\n".join(sections) + "\n"
 
@@ -762,10 +765,10 @@ def log_script_to_vault(job_id: int, title: str, hook: str, style: str, beats: L
         f"# Job #{job_id}: {title}",
         f"Tags: #rendered_video #job_{job_id}",
         f"- Style Reference: [[styles/{style.lower().replace(' ', '_')}]]",
-        f"- Primary Hook: [[hooks/visual_evidence_first]]",
+        "- Primary Hook: [[hooks/visual_evidence_first]]",
         f"- Spoken Hook: \"{hook}\"",
-        f"",
-        f"## 16-Beat Timeline Breakdown"
+        "",
+        "## 16-Beat Timeline Breakdown"
     ]
 
     for b in beats:
@@ -780,4 +783,4 @@ def log_script_to_vault(job_id: int, title: str, hook: str, style: str, beats: L
         with open(note_path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)

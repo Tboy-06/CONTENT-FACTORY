@@ -1,14 +1,21 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Optional
 
 from telegram import Update
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 
 from backend.config import get_settings
 from backend.vault import get_pending_approvals, get_job, get_jobs, log_event
+
+import datetime as _dt_mod
+
+
+def _utcnow():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return _dt_mod.datetime.now(_dt_mod.timezone.utc).replace(tzinfo=None)
+
 
 settings = get_settings()
 
@@ -232,7 +239,6 @@ async def variants_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await update.message.reply_text("Job ID and count must be numbers")
         return
 
-    from backend.vault import log_event
     await log_event("INFO", "telegram", f"Variants requested: {count} for job {job_id}", {"job_id": job_id, "user_id": user_id})
 
     await update.message.reply_text(f"🔄 Requested {count} new variants for job {job_id}. Scriptwriter will generate them.")
@@ -282,11 +288,11 @@ async def cost_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
 
     from backend.vault import get_total_costs
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
-    daily = await get_total_costs(since=datetime.utcnow() - timedelta(days=1))
-    weekly = await get_total_costs(since=datetime.utcnow() - timedelta(days=7))
-    monthly = await get_total_costs(since=datetime.utcnow() - timedelta(days=30))
+    daily = await get_total_costs(since=_utcnow() - timedelta(days=1))
+    weekly = await get_total_costs(since=_utcnow() - timedelta(days=7))
+    monthly = await get_total_costs(since=_utcnow() - timedelta(days=30))
 
     await update.message.reply_html(
         f"💰 <b>Cost Summary</b>\n\n"
@@ -380,9 +386,8 @@ async def handle_video_upload(update: Update, context: ContextTypes.DEFAULT_TYPE
     if user_id not in settings.allowed_user_ids:
         return
 
-    from backend.vault import get_job, add_asset
+    from backend.vault import add_asset
     import os
-    import shutil
 
     jobs = await get_jobs()
     target_job = None

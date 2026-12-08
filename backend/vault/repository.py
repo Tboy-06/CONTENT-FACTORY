@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-import json
+import datetime as _dt_mod
+import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy import delete, desc, func, select, update, text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.vault.models import (
     Analytics,
     Asset,
     Approval,
     ApprovalDecision,
-    AssetType,
     CharacterBible,
     Cost,
     HookFormula,
@@ -29,9 +28,17 @@ from backend.vault.models import (
 from backend.vault.database import get_session
 
 
+logger = logging.getLogger(__name__)
+
+
 # =============================================================================
 # Jobs
 # =============================================================================
+
+def _utcnow():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return _dt_mod.datetime.now(_dt_mod.timezone.utc).replace(tzinfo=None)
+
 
 async def create_job(
     niche: str,
@@ -70,7 +77,7 @@ async def get_jobs(
 
 async def update_job_status(job_id: int, status: JobStatus, current_stage: Optional[str] = None) -> bool:
     async with get_session() as session:
-        stmt = update(Job).where(Job.id == job_id).values(status=status, updated_at=datetime.utcnow())
+        stmt = update(Job).where(Job.id == job_id).values(status=status, updated_at=_utcnow())
         if current_stage:
             stmt = stmt.values(current_stage=current_stage)
         result = await session.execute(stmt)
@@ -131,7 +138,7 @@ async def start_stage(stage_id: int, agent_id: str) -> bool:
         stmt = (
             update(JobStage)
             .where(JobStage.id == stage_id)
-            .values(status=StageStatus.RUNNING, agent_id=agent_id, started_at=datetime.utcnow())
+            .values(status=StageStatus.RUNNING, agent_id=agent_id, started_at=_utcnow())
         )
         result = await session.execute(stmt)
         return result.rowcount > 0
@@ -151,7 +158,7 @@ async def complete_stage(
                 status=status,
                 output_json=output_data or {},
                 error=error,
-                completed_at=datetime.utcnow(),
+                completed_at=_utcnow(),
             )
         )
         result = await session.execute(stmt)
@@ -249,7 +256,7 @@ async def resolve_approval(
             .values(
                 decision=decision,
                 decided_by=decided_by,
-                resolved_at=datetime.utcnow(),
+                resolved_at=_utcnow(),
                 notes=notes,
             )
         )
@@ -524,7 +531,7 @@ async def upsert_hook_formula(formula: HookFormula) -> HookFormula:
 
 async def update_job_config(job_id: int, config: Dict[str, Any]) -> bool:
     async with get_session() as session:
-        stmt = update(Job).where(Job.id == job_id).values(config_json=config, updated_at=datetime.utcnow())
+        stmt = update(Job).where(Job.id == job_id).values(config_json=config, updated_at=_utcnow())
         result = await session.execute(stmt)
         return result.rowcount > 0
 
@@ -547,7 +554,7 @@ async def record_revenue(
             source=source,
             amount=amount,
             currency=currency,
-            date=date or datetime.utcnow(),
+            date=date or _utcnow(),
             metadata_json=metadata or {},
         )
         session.add(rev)
@@ -633,7 +640,7 @@ async def get_skill_manifest(name: str) -> Optional[SkillManifest]:
 # =============================================================================
 
 async def cleanup_old_jobs(days: int = 90) -> int:
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = _utcnow() - timedelta(days=days)
     async with get_session() as session:
         # Delete old completed/failed jobs and cascade
         stmt = delete(Job).where(
@@ -664,7 +671,7 @@ async def delete_job(job_id: int) -> bool:
         try:
             shutil.rmtree(job_dir, ignore_errors=True)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
     return success
 
 
@@ -698,7 +705,7 @@ async def delete_all_jobs(status_filter: Optional[str] = None) -> int:
             try:
                 shutil.rmtree(job_dir, ignore_errors=True)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
     return count
 
 

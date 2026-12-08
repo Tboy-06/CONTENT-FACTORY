@@ -8,11 +8,9 @@ import subprocess
 from typing import Dict, Any, List, Optional
 from PIL import Image, ImageDraw, ImageFont
 
-import edge_tts
 from backend.vault import repository
-from backend.vault.models import JobStatus, ApprovalDecision
-from backend.tools.nuzky_engine import build_nuzky_project, save_nuzky_project, build_opencut_timeline
-from backend.tools.llm import generate_script
+from backend.vault.models import JobStatus
+from backend.tools.nuzky_engine import build_opencut_timeline
 from backend.engine.planner import generate_documentary_plan, save_manifest
 from backend.engine.audio_subs import synthesize_documentary_audio_and_subs
 from backend.engine.assembler import (
@@ -279,6 +277,59 @@ def is_job_cancelled(job_id: int) -> bool:
     return int(job_id) in _CANCELLED_JOB_IDS
 
 
+# Jobs whose instant pipeline is currently executing in this server process.
+_RUNNING_JOB_IDS: set[int] = set()
+
+
+class JobCancelledError(RuntimeError):
+    """Raised inside the pipeline when the user cancels a running job."""
+
+
+def is_job_running(job_id: int) -> bool:
+    return int(job_id) in _RUNNING_JOB_IDS
+
+
+def any_job_running() -> bool:
+    return bool(_RUNNING_JOB_IDS)
+
+
+def _raise_if_cancelled(job_id: int) -> None:
+    if is_job_cancelled(job_id):
+        raise JobCancelledError("Cancelled by user")
+
+
+def is_instant_job_config(cfg: Optional[Dict[str, Any]]) -> bool:
+    """True for jobs owned by the instant pipeline (the scheduler must not touch these)."""
+    cfg = cfg or {}
+    return cfg.get("pipeline") == "instant" or "engine_mode" in cfg
+
+
+def pipeline_kwargs_from_config(
+    topic: Optional[str],
+    cfg: Optional[Dict[str, Any]],
+    **overrides: Any,
+) -> Dict[str, Any]:
+    """
+    Rebuilds `run_instant_pipeline` arguments from a job's saved config, so retry,
+    reject-and-redo, preview promotion and power-cut resume all render the job the
+    same way it was created (including a user's custom script).
+    """
+    cfg = cfg or {}
+    kwargs: Dict[str, Any] = {
+        "topic": topic or "Documentary",
+        "voice": str(cfg.get("voice") or "en-US-AndrewMultilingualNeural"),
+        "style_preset": str(cfg.get("style_preset") or "Dark Documentary"),
+        "aspect_ratio": str(cfg.get("format") or "9:16"),
+        "duration": str(cfg.get("duration") or "45s"),
+        "genre": str(cfg.get("genre") or cfg.get("unified_style") or "auto"),
+        "preview_sample": bool(cfg.get("preview_sample", False)),
+        "engine_mode": str(cfg.get("engine_mode") or "auto"),
+        "custom_script": cfg.get("custom_script") or None,
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
 def build_manifest_from_custom_script(
     topic: str,
     custom_script: str,
@@ -442,7 +493,61 @@ async def run_instant_pipeline(
     4. 2-Pass FFmpeg master assembly with ducked BGM, SFX audio mixing, and subtitle burn
     5. Save OpenCut timeline & register SQLite Vault assets -> Route to QC1
     """
+    job_id = int(job_id)
+    if job_id in _RUNNING_JOB_IDS:
+        logger.warning(f"[Instant Pipeline] Job {job_id} is already rendering; ignoring duplicate start request.")
+        return {"success": False, "job_id": job_id, "error": "Job is already rendering", "stage": "RUNNING"}
+    _RUNNING_JOB_IDS.add(job_id)
+    try:
+        return await _run_instant_pipeline_locked(
+            job_id=job_id,
+            topic=topic,
+            voice=voice,
+            style_preset=style_preset,
+            aspect_ratio=aspect_ratio,
+            duration=duration,
+            genre=genre,
+            preview_sample=preview_sample,
+            engine_mode=engine_mode,
+            resume_checkpoint=resume_checkpoint,
+            custom_script=custom_script,
+        )
+    finally:
+        _RUNNING_JOB_IDS.discard(job_id)
+        clear_job_cancel(job_id)
+        # Only lift the harvester pause when no other render is still going.
+        if not _RUNNING_JOB_IDS:
+            clear_active_render_lock()
+
+
+async def _mark_job_as_instant(job_id: int) -> None:
+    """Tags the job so the background scheduler never runs its legacy agents on it."""
+    try:
+        db_job = await repository.get_job(job_id)
+        if db_job is not None:
+            cfg = dict(db_job.config_json or {})
+            if cfg.get("pipeline") != "instant":
+                cfg["pipeline"] = "instant"
+                await repository.update_job_config(job_id, cfg)
+    except Exception as tag_err:
+        logger.warning(f"[Instant Pipeline] Could not tag Job {job_id} as instant: {tag_err}")
+
+
+async def _run_instant_pipeline_locked(
+    job_id: int,
+    topic: str,
+    voice: str,
+    style_preset: str,
+    aspect_ratio: str,
+    duration: str,
+    genre: str,
+    preview_sample: bool,
+    engine_mode: str,
+    resume_checkpoint: bool,
+    custom_script: Optional[str],
+) -> Dict[str, Any]:
     logger.info(f"[Instant Pipeline] Starting high-retention documentary generation for Job {job_id}: '{topic}' ({aspect_ratio}, {duration}, genre={genre})")
+    await _mark_job_as_instant(job_id)
     repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     output_dir = os.path.join(repo_root, "output")
     job_dir = get_job_scratch_dir(job_id)
@@ -470,8 +575,7 @@ async def run_instant_pipeline(
         manifest_file = os.path.join(job_dir, "manifest.json")
         cached_manifest = safe_load_json(manifest_file, default=None) if resume_checkpoint else None
 
-        if is_job_cancelled(job_id):
-            raise RuntimeError("Cancelled by user")
+        _raise_if_cancelled(job_id)
 
         if cached_manifest and isinstance(cached_manifest, dict) and cached_manifest.get("sentences"):
             logger.info(f"[Instant Pipeline] Fail-Safe Resume: Reusing saved SCRIPT manifest checkpoint for Job #{job_id}")
@@ -512,8 +616,7 @@ async def run_instant_pipeline(
             save_manifest(manifest, job_dir)
             unload_local_brain()
 
-        if is_job_cancelled(job_id):
-            raise RuntimeError("Cancelled by user")
+        _raise_if_cancelled(job_id)
 
         # -------------------------------------------------------------
         # STEP 2: AUDIO SYNTHESIS & KARAOKE SUBTITLES (WITH POWER-CUT CHECKPOINT RESUME)
@@ -544,6 +647,8 @@ async def run_instant_pipeline(
                 "captions_ass": manifest.get("captions_ass_path"),
             })
 
+        _raise_if_cancelled(job_id)
+
         # -------------------------------------------------------------
         # STEP 3: RENDER 16 RAPID VISUAL BEATS (PASS 1)
         # -------------------------------------------------------------
@@ -554,6 +659,7 @@ async def run_instant_pipeline(
         for s_idx, s in enumerate(manifest.get("sentences", [])):
             s_text = s.get("text", "")
             for b_idx, b in enumerate(s.get("beats", [])):
+                _raise_if_cancelled(job_id)
                 rendered_path = await render_beat_pass1(b, job_dir)
                 plate_png = os.path.join(job_dir, "beats", f"{b['id']}_plate.png")
                 preview_url = f"jobs/{job_id}/beats/{b['id']}_plate.png" if os.path.exists(plate_png) else rendered_path.replace("\\", "/")
@@ -575,6 +681,8 @@ async def run_instant_pipeline(
                     "image_path": preview_url,
                     "duration": float(b.get("duration", 1.5))
                 })
+
+        _raise_if_cancelled(job_id)
 
         # -------------------------------------------------------------
         # STEP 4: TIMELINES & 2-PASS MASTER ASSEMBLY (FFMPEG)
@@ -660,6 +768,8 @@ async def run_instant_pipeline(
             "manifest_path": os.path.join(job_dir, "manifest.json"),
         })
 
+        _raise_if_cancelled(job_id)
+
         # Advance stage to QC1 with pending approval
         await repository.create_stage(job_id, "QC1")
         await repository.update_job_status(job_id, JobStatus.RUNNING, "QC1")
@@ -675,8 +785,12 @@ async def run_instant_pipeline(
             "stage": "QC1"
         }
     except Exception as e:
-        logger.error(f"[Instant Pipeline] CRASHED on Job {job_id}: {e}", exc_info=True)
-        stage_label = "CANCELLED" if is_job_cancelled(job_id) else "ERROR"
+        cancelled = isinstance(e, JobCancelledError) or is_job_cancelled(job_id)
+        if cancelled:
+            logger.info(f"[Instant Pipeline] Job {job_id} cancelled by user.")
+        else:
+            logger.error(f"[Instant Pipeline] CRASHED on Job {job_id}: {e}", exc_info=True)
+        stage_label = "CANCELLED" if cancelled else "ERROR"
         await repository.update_job_status(job_id, JobStatus.FAILED, stage_label)
         try:
             db_job = await repository.get_job(job_id)
@@ -686,13 +800,10 @@ async def run_instant_pipeline(
                 await repository.update_job_config(job_id, cfg)
             await repository.log_event(job_id, "ERROR", f"Instant pipeline error: {str(e)[:200]}")
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
         return {
             "success": False,
             "job_id": job_id,
             "error": str(e),
-            "stage": "FAILED"
+            "stage": "CANCELLED" if cancelled else "FAILED"
         }
-    finally:
-        clear_job_cancel(job_id)
-        clear_active_render_lock()

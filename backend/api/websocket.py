@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from typing import Set
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from backend.vault import get_jobs, get_job, get_total_costs, repository
+from backend.vault import get_jobs, repository
 from backend.vault.models import ApprovalDecision, JobStatus
 
 router = APIRouter()

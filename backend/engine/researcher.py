@@ -211,7 +211,7 @@ def fetch_transcript_quote_yt_dlp(topic: str) -> Optional[str]:
             try:
                 os.remove(vtt_file)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
         return quote
     except Exception as e:

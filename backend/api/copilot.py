@@ -20,14 +20,13 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from backend.engine.assembler import (
     assemble_final_pass2,
@@ -40,7 +39,6 @@ from backend.engine.brain import ask_brain
 from backend.engine.reflexion import log_editorial_mistake, get_learned_mistakes
 from backend.engine.vault_graph import query_director_vault
 from backend.vault import repository
-from backend.vault.models import JobStatus
 
 from pathlib import Path
 from backend.config import get_settings
@@ -535,28 +533,9 @@ async def rollback_job_manifest(
 
     manifest_path = os.path.join(job_dir, "manifest.json")
     from backend.engine.failsafe import atomic_write_json
-    from backend.engine.reflexion import learn_from_user_correction
 
-    prev_manifest = None
-    if os.path.exists(manifest_path):
-        try:
-            with open(manifest_path, "r", encoding="utf-8") as pf:
-                prev_manifest = json.load(pf)
-        except Exception:
-            pass
-
+    # An undo is not a stated preference, so it is not saved as a permanent rule.
     atomic_write_json(manifest_path, restored_manifest)
-
-    try:
-        learn_from_user_correction(
-            source="timeline_undo",
-            user_feedback=f"User reverted previous edit back to snapshot v{target_ver}; preserve cleaner prior timeline pacing.",
-            context_topic=str(restored_manifest.get("topic") or f"Job #{job_id}"),
-            before_state={"reverted_beats_count": len((prev_manifest or {}).get("beats", []))},
-            after_state={"restored_version": target_ver},
-        )
-    except Exception:
-        pass
 
     video_url = f"/output/instant_{job_id}.mp4?t={int(time.time())}"
     if re_render:
@@ -634,7 +613,7 @@ async def execute_recut_genre(job_id: int, target_genre: str) -> Dict[str, Any]:
             try:
                 os.remove(old_plate)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
         await render_beat_pass1(b, job_dir)
 
@@ -667,7 +646,7 @@ async def get_or_create_manifest(job_id: int) -> Dict[str, Any]:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # Reconstruct from database
     assets = await repository.get_job_assets(job_id)
@@ -755,7 +734,7 @@ async def execute_modify_timeline_beats(job_id: int, beat_mods: List[Dict[str, A
                 try:
                     os.remove(old_plate)
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
 
             # Reflexion: Distill user editorial correction rule & log permanently
             try:
@@ -832,7 +811,10 @@ async def execute_modify_timeline_beats(job_id: int, beat_mods: List[Dict[str, A
 async def execute_clone_reference_style(topic: str, style_preset: str = "Dark Documentary", voice: str = "en-US-AriaNeural") -> Dict[str, Any]:
     """Clones reference pacing/style into a brand-new instant documentary job."""
     from backend.tools.instant_pipeline import run_instant_pipeline
-    new_job = await repository.create_job(niche=topic)
+    new_job = await repository.create_job(
+        niche=topic,
+        config={"pipeline": "instant", "voice": voice, "style_preset": style_preset},
+    )
     res = await run_instant_pipeline(
         job_id=new_job.id,
         topic=topic,
@@ -1143,7 +1125,7 @@ Output strictly valid JSON:
             try:
                 os.remove(seg_ass)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
     logger.info(f"[copilot] Extracted {len(shorts_results)} viral 9:16 shorts from {os.path.basename(source_video)}")
     return {
@@ -1607,7 +1589,7 @@ async def get_house_quotas_endpoint():
                             "timestamp": data.get("last_updated"),
                         }
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     return {"status": "success", "data": data}
 

@@ -9,7 +9,6 @@ CONTENT-FACTORY Engine: Zero-Cost Visual Cortex Adapter (visual_cortex.py)
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
@@ -17,7 +16,7 @@ import re
 import subprocess
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from backend.engine.ev1_treat import apply_color_grade
 

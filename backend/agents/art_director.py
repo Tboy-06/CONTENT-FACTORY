@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from backend.agents import BaseAgent, AgentResult, Tool, Job
 from backend.agents.llm_client import get_gemini_client
-from backend.vault import add_asset, get_latest_asset, create_character_bible, log_event
+from backend.vault import add_asset, get_latest_asset, log_event
 from backend.config import get_settings
 
 settings = get_settings()

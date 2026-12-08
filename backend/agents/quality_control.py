@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import re
 from difflib import SequenceMatcher
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from backend.agents import BaseAgent, AgentResult, Tool, Job
 from backend.agents.llm_client import get_gemini_client
@@ -115,9 +114,16 @@ class QualityControlAgent(BaseAgent):
 
         # Get reference assets for originality check
         if stage == "QC1":
-            research_assets = await get_latest_asset(job.id, "research_brief")
-            # Would get all research briefs - simplified
-            references = []
+            from backend.vault.repository import get_job_assets
+            research_assets = await get_job_assets(job.id, asset_type="research_brief")
+            for brief in research_assets or []:
+                meta = brief.metadata_json or {}
+                references.append({
+                    "title": str(meta.get("title") or meta.get("topic") or ""),
+                    "description": " ".join(
+                        str(meta.get(k) or "") for k in ("angle", "score_rationale", "description")
+                    ).strip(),
+                })
 
         # Run checks
         results = {}

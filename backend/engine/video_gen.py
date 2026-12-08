@@ -205,7 +205,7 @@ def _instantiate_gradio_client(client_cls: Any, space_id: str, token: Optional[s
         if "hf_token" in sig.parameters:
             return client_cls(space_id, hf_token=token)
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
     try:
         return client_cls(space_id, token=token)
     except TypeError:

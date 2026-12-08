@@ -509,7 +509,7 @@ def group_words_semantically(
             if ext_cues:
                 return ext_cues
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     limit = max_chars or (32 if aspect_ratio == "9:16" else 48)
     cues: List[Dict[str, Any]] = []
@@ -751,7 +751,7 @@ async def process_manifest_audio(
                 try:
                     os.remove(raw_path)
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
             s["voice"] = active_voice
             s["voice_filter"] = "archival_bandpass"
         else:

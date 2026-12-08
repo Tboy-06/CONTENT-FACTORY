@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from datetime import datetime
+from typing import Any, Dict, List
 
 from backend.agents import BaseAgent, AgentResult, Tool, Job
 from backend.agents.llm_client import get_gemini_client
@@ -14,6 +15,15 @@ from backend.tools.youtube_dl import extract_video_metadata
 from backend.vault import add_asset, log_event
 from backend.config import get_settings
 
+import datetime as _dt_mod
+
+
+def _utcnow():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return _dt_mod.datetime.now(_dt_mod.timezone.utc).replace(tzinfo=None)
+
+
+logger = logging.getLogger(__name__)
 settings = get_settings()
 gemini = get_gemini_client()
 youtube_api = get_youtube_api()
@@ -149,8 +159,8 @@ class ResearcherAgent(BaseAgent):
                             "angle": b.get("angle", "Counter-intuitive breakdown"),
                             "reference_url": None,
                             "title": b.get("topic", niche),
-                            "view_count": 500000,
-                            "channel": "Top Creator",
+                            "view_count": 0,  # AI-generated idea: no real view data
+                            "channel": "",
                             "virality_score": int(b.get("virality_score", 85)),
                             "score_rationale": b.get("score_rationale", "High emotional payoff"),
                             "mode": mode,
@@ -165,8 +175,8 @@ class ResearcherAgent(BaseAgent):
                     "angle": "Exposing the hidden mechanics that 99% of people miss",
                     "reference_url": None,
                     "title": f"The Untold Truth About {niche}",
-                    "view_count": 450000,
-                    "channel": "Documentary Masterclass",
+                    "view_count": 0,  # fallback idea: no real view data
+                    "channel": "",
                     "virality_score": 92,
                     "score_rationale": "High curiosity gap and immediate retention hook",
                     "mode": mode,
@@ -207,7 +217,7 @@ class ResearcherAgent(BaseAgent):
         await add_asset(
             job_id=job_id,
             asset_type="research_brief",
-            path=f"research/brief_reference.json",
+            path="research/brief_reference.json",
             metadata=idea,
         )
         return AgentResult(success=True, output={"briefs_count": 1, "briefs": [idea]})
@@ -283,7 +293,7 @@ class ResearcherAgent(BaseAgent):
                     "niche": niche,
                 })
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
         return ideas
 
@@ -324,13 +334,13 @@ class ResearcherAgent(BaseAgent):
         if published:
             try:
                 pub_date = datetime.fromisoformat(published.replace("Z", "+00:00"))
-                days_old = (datetime.utcnow() - pub_date.replace(tzinfo=None)).days
+                days_old = (_utcnow() - pub_date.replace(tzinfo=None)).days
                 if days_old < 7:
                     recency_boost = 10
                 elif days_old < 30:
                     recency_boost = 5
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
         # Heuristic scoring to bypass LLM rate limits (ResourceExhausted)
         base_score = 50

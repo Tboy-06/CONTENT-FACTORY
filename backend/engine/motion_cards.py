@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Optional, List
 from PIL import Image, ImageDraw, ImageFont
 
 logger = logging.getLogger("engine.motion_cards")

@@ -103,7 +103,7 @@ def shutdown_local_brain() -> None:
                 creationflags=_no_win,
             )
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
 
 def unload_local_brain() -> bool:
@@ -208,7 +208,7 @@ def is_ollama_ready(timeout: float = 1.0) -> bool:
     except urllib.error.HTTPError:
         return False  # e.g. 503 Service Unavailable (loading model)
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     # 2. Try standard Ollama root / (returns 200 'Ollama is running')
     try:
@@ -217,7 +217,7 @@ def is_ollama_ready(timeout: float = 1.0) -> bool:
             if resp.status == 200:
                 return True
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     return False
 
@@ -266,7 +266,6 @@ async def call_ollama(
     messages.append({"role": "user", "content": prompt})
 
     def _sync_req():
-        import time
         # 1. Try OpenAI-compatible endpoint (native to llama-server.exe)
         for attempt in range(4):
             try:
@@ -385,7 +384,7 @@ async def call_cloud_free(
             if content and len(content.strip()) > 0:
                 return content.strip()
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # Fallback to optional user API keys if configured (google-genai v3.x)
     try:

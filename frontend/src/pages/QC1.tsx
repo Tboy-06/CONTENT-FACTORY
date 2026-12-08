@@ -196,7 +196,7 @@ export default function QC1() {
     const t = el.currentTime;
     setCurrentTime(t);
     if (beatTimings.length > 0) {
-      const foundIdx = beatTimings.findIndex((b, i) =>
+      const foundIdx = beatTimings.findIndex((b: { start: number; end: number }, i: number) =>
         i === beatTimings.length - 1 ? t >= b.start : t >= b.start && t < b.end
       );
       if (foundIdx !== -1 && foundIdx !== selectedBeatIdx) {

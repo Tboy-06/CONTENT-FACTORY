@@ -135,7 +135,7 @@ def resolve_openrouter_api_key() -> Optional[str]:
         if _is_valid_key_string(cfg_key):
             return cfg_key.strip()
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     home = Path.home()
     project_root = Path(__file__).resolve().parent.parent.parent
@@ -151,7 +151,7 @@ def resolve_openrouter_api_key() -> Optional[str]:
                         if _is_valid_key_string(raw_v):
                             return raw_v
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # Check Antigravity Ruflo plugin openrouter.config.json
     plugin_cfg = home / ".gemini" / "config" / "plugins" / "ruflow" / "openrouter.config.json"
@@ -162,7 +162,7 @@ def resolve_openrouter_api_key() -> Optional[str]:
             if _is_valid_key_string(raw_v):
                 return raw_v
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     return None
 
@@ -393,13 +393,13 @@ def record_openrouter_status(status_code: int, reason: str = "") -> None:
             _CIRCUIT_BREAKER["last_status_code"] = 402
             _CIRCUIT_BREAKER["last_reason"] = reason or "HTTP 402: Daily free cap exhausted or payment required (15m auto-skip)"
             _CIRCUIT_BREAKER["triggered_at"] = now
-            logger.warning(f"[OpenRouterDiscovery] Circuit breaker tripped (402): auto-skipping to local engines for 15m.")
+            logger.warning("[OpenRouterDiscovery] Circuit breaker tripped (402): auto-skipping to local engines for 15m.")
         elif status_code == 429:
             _CIRCUIT_BREAKER["cooldown_until"] = max(_CIRCUIT_BREAKER["cooldown_until"], now + COOLDOWN_429_SECONDS)
             _CIRCUIT_BREAKER["last_status_code"] = 429
             _CIRCUIT_BREAKER["last_reason"] = reason or "HTTP 429: Upstream free rate limit hit (60s auto-skip)"
             _CIRCUIT_BREAKER["triggered_at"] = now
-            logger.warning(f"[OpenRouterDiscovery] Circuit breaker tripped (429): auto-skipping to local engines for 60s.")
+            logger.warning("[OpenRouterDiscovery] Circuit breaker tripped (429): auto-skipping to local engines for 60s.")
 
 
 def is_openrouter_on_cooldown() -> bool:

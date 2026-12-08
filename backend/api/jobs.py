@@ -1,16 +1,18 @@
 import os
+import time
+import json
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import logging
 import asyncio
-from datetime import datetime
 
 from backend.vault import repository
+from backend.engine.background import spawn
 from backend.vault.models import JobStatus, ApprovalDecision
 from backend.scheduler import process_job_stage, _db_job_to_agent_job
 from backend.agents.niche_scorer import niche_scorer_agent
-from backend.tools.instant_pipeline import run_instant_pipeline, render_scene_card, render_video_from_scenes, get_audio_duration
+from backend.tools.instant_pipeline import run_instant_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +174,7 @@ async def create_instant_job(req: InstantJobRequest):
         "platforms": platforms,
         "premium": False,
         "mode": "20s Sample Preview" if req.preview_sample else "Instant 1-Click",
-        "voice": req.voice or "en-US-AriaNeural",
+        "voice": req.voice or "en-US-AndrewMultilingualNeural",
         "style_preset": req.style_preset or "Dark Documentary",
         "genre": req.genre or "auto",
         "unified_style": unified_style,
@@ -180,15 +182,16 @@ async def create_instant_job(req: InstantJobRequest):
         "full_target_duration": duration,
         "engine_mode": req.engine_mode or "auto",
         "custom_script": (req.custom_script or "").strip() or None,
+        "pipeline": "instant",
     }
     job = await repository.create_job(niche=req.topic, config=config, priority=1)
     await repository.update_job_status(job.id, JobStatus.RUNNING, "SCRIPT")
     
     # Launch instant documentary pipeline in background
-    asyncio.create_task(run_instant_pipeline(
+    spawn(run_instant_pipeline(
         job.id,
         req.topic,
-        req.voice or "en-US-AriaNeural",
+        req.voice or "en-US-AndrewMultilingualNeural",
         req.style_preset or "Dark Documentary",
         aspect_ratio,
         duration,
@@ -222,13 +225,14 @@ async def create_job(req: JobCreateRequest):
         "genre": req.genre or "auto",
         "preview_sample": bool(req.preview_sample),
         "engine_mode": req.engine_mode or "auto",
+        "pipeline": "instant",
     }
     
     job = await repository.create_job(niche=req.niche, config=config, priority=0)
     await repository.update_job_status(job.id, JobStatus.RUNNING, "SCRIPT")
 
     # Route directly through the unified 2-pass Documentary Engine so Copilot jobs never hang at SCRIPT
-    asyncio.create_task(run_instant_pipeline(
+    spawn(run_instant_pipeline(
         job.id,
         req.niche,
         req.voice or "en-US-AriaNeural",
@@ -264,7 +268,7 @@ async def advance_job(job_id: int):
         raise HTTPException(status_code=400, detail="Cannot advance while waiting for approval")
         
     agent_job = _db_job_to_agent_job(job)
-    asyncio.create_task(process_job_stage(agent_job))
+    spawn(process_job_stage(agent_job))
     return {"status": "success", "message": "Advancing stage"}
 
 @router.post('/{job_id}/approve')
@@ -284,7 +288,7 @@ async def approve_job(job_id: int, req: ApproveRequest):
     # Auto-advance
     agent_job = _db_job_to_agent_job(job)
     agent_job.status = JobStatus.RUNNING.value
-    asyncio.create_task(process_job_stage(agent_job))
+    spawn(process_job_stage(agent_job))
     
     return {"status": "success"}
 
@@ -314,37 +318,44 @@ async def reject_job(job_id: int, req: RejectRequest):
     except Exception as learn_err:
         logger.warning(f"[jobs] Could not log rejection lesson: {learn_err}")
 
-    prev_stage = "SCRIPT"
-    if job.current_stage == "QC2":
-        prev_stage = "VIDEO"
+    from backend.tools.instant_pipeline import (
+        is_instant_job_config,
+        is_job_running,
+        pipeline_kwargs_from_config,
+    )
 
-    await repository.update_job_status(job_id, JobStatus.RUNNING, prev_stage)
-    await repository.log_event("INFO", "User", f"Job {job_id} rejected, learned rule & reverting to {prev_stage}. Reason: {req.reason}")
+    cfg_json = dict(job.config_json or {})
+    redo_started = False
 
-    # Automatically re-generate the video with the newly learned preference applied
-    if req.auto_redo:
-        cfg_json = job.config_json or {}
-
-        async def _redo_bg():
-            from backend.tools.instant_pipeline import run_instant_pipeline
-            await run_instant_pipeline(
-                job_id=job_id,
-                topic=job.niche or "Documentary",
-                voice=cfg_json.get("voice", "en-US-AndrewMultilingualNeural"),
-                style_preset=cfg_json.get("style_preset", "Dark Documentary"),
-                aspect_ratio=cfg_json.get("format", "9:16"),
-                duration=cfg_json.get("duration", "45s"),
-                genre=cfg_json.get("unified_style") or cfg_json.get("genre") or "auto",
-                preview_sample=bool(cfg_json.get("preview_sample", False)),
-                engine_mode=cfg_json.get("engine_mode", "auto"),
-                resume_checkpoint=False,
+    if is_instant_job_config(cfg_json):
+        # Instant-pipeline job: never hand it to the legacy scheduler agents.
+        if is_job_running(job_id):
+            raise HTTPException(status_code=409, detail="Job is still rendering; cancel it before rejecting.")
+        if req.auto_redo:
+            # Re-render from scratch with the newly learned preference applied.
+            await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
+            spawn(
+                run_instant_pipeline(job_id=job_id, resume_checkpoint=False, **pipeline_kwargs_from_config(job.niche, cfg_json)),
+                name=f"redo-job-{job_id}",
             )
-
-        asyncio.create_task(_redo_bg())
+            redo_started = True
+            await repository.log_event("INFO", "User", f"Job {job_id} rejected and re-rendering. Reason: {req.reason}")
+        else:
+            cfg_json["last_error"] = f"Rejected: {req.reason}"[:260]
+            await repository.update_job_config(job_id, cfg_json)
+            await repository.update_job_status(job_id, JobStatus.FAILED, "REJECTED")
+            await repository.log_event("INFO", "User", f"Job {job_id} rejected. Reason: {req.reason}")
+    else:
+        # Legacy agent pipeline: revert to the previous stage for the scheduler to redo.
+        prev_stage = "SCRIPT"
+        if job.current_stage == "QC2":
+            prev_stage = "VIDEO"
+        await repository.update_job_status(job_id, JobStatus.RUNNING, prev_stage)
+        await repository.log_event("INFO", "User", f"Job {job_id} rejected, reverting to {prev_stage}. Reason: {req.reason}")
 
     return {
         "status": "success",
-        "auto_redo_started": req.auto_redo,
+        "auto_redo_started": redo_started,
         "learned_memory": learned_memory,
     }
 
@@ -360,7 +371,7 @@ async def upload_premium(job_id: int):
     agent_job = _db_job_to_agent_job(job)
     agent_job.status = JobStatus.RUNNING.value
     agent_job.current_stage = "QC2"
-    asyncio.create_task(process_job_stage(agent_job))
+    spawn(process_job_stage(agent_job))
     
     return {"status": "success"}
 
@@ -583,7 +594,7 @@ async def _rebuild_job_via_pass2(
     if not ok or not os.path.exists(final_video_path):
         raise HTTPException(status_code=500, detail="Failed to assemble documentary master video")
 
-    ts = int(datetime.utcnow().timestamp())
+    ts = int(time.time())
     total_dur = float(manifest.get("actual_duration") or manifest.get("total_duration") or 45.0)
     return f"/output/instant_{job_id}.mp4?t={ts}", scenes, total_dur
 
@@ -646,11 +657,21 @@ async def get_voice_preview(voice: str = "en-US-AndrewMultilingualNeural"):
         try:
             import edge_tts
             comm = edge_tts.Communicate(ALLOWED_STUDIO_VOICES[voice], voice)
-            await asyncio.wait_for(comm.save(mp3_path), timeout=7.0)
-            if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 1024:
+            # Download to a temp name first so a timeout never leaves a half-written
+            # MP3 that would then be served from cache forever.
+            tmp_mp3 = f"{mp3_path}.part"
+            await asyncio.wait_for(comm.save(tmp_mp3), timeout=7.0)
+            if os.path.exists(tmp_mp3) and os.path.getsize(tmp_mp3) > 1024:
+                os.replace(tmp_mp3, mp3_path)
                 return {"status": "success", "voice": voice, "audio_url": f"/temp/voice_previews/{safe_name}.mp3"}
         except Exception as err:
             logger.warning(f"[voice-preview] Edge-TTS fallback to local tone for {voice}: {err}")
+        finally:
+            try:
+                if os.path.exists(f"{mp3_path}.part"):
+                    os.remove(f"{mp3_path}.part")
+            except OSError:
+                pass
 
     tone_map = {
         "en-US-AndrewMultilingualNeural": 185.0,
@@ -849,7 +870,7 @@ async def reroll_visual(job_id: int, req: RerollVisualRequest):
                 lesson_rule=f"Scene visual prompt revised: prefer '{req.custom_prompt[:60]}' for authentic archival atmosphere."
             )
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
         sc["prompt"] = req.custom_prompt
     sc.pop("video_path", None)
 
@@ -892,7 +913,7 @@ async def upload_custom_scene_media(
     sc = scenes[scene_index]
     aspect_ratio = meta.get("aspect_ratio", "9:16")
     duration = float(sc.get("duration", 4.0))
-    ts = int(datetime.utcnow().timestamp())
+    ts = int(time.time())
 
     os.makedirs(AI_CLIPS_CACHE_DIR, exist_ok=True)
     raw_ext = os.path.splitext(file.filename or "")[1].lower() or ".mp4"
@@ -978,16 +999,13 @@ async def regenerate_audio(job_id: int, req: RegenerateAudioRequest):
     meta["video_url"] = video_url
     await repository.update_asset_metadata(video_asset.id, meta)
 
+    # Remember the chosen narrator as a preference (a voice switch is not a mistake,
+    # so it is not written to the mistakes folder or the training dataset).
     try:
-        from backend.engine.reflexion import learn_from_user_correction
-        learn_from_user_correction(
-            source="voice_override",
-            user_feedback=f"User switched narrator voice to {voice} for '{job.niche}'",
-            context_topic=job.niche or "Documentary",
-            after_state={"voice": voice},
-        )
-    except Exception:
-        pass
+        from backend.engine.reflexion import update_user_preferences
+        update_user_preferences({"preferred_voice": voice})
+    except Exception as pref_err:
+        logger.warning(f"[jobs] Could not save preferred voice: {pref_err}")
 
     return {"status": "success", "duration": total_audio_duration, "video_url": video_url, "scenes": scenes}
 
@@ -1040,9 +1058,13 @@ async def publish_job(job_id: int, req: PublishRequest):
                 "Content-Type": "application/json",
             },
         )
-        with urllib.request.urlopen(api_req, timeout=15) as resp:
-            resp_data = json.loads(resp.read().decode("utf-8"))
-            external_post_id = resp_data.get("id") or resp_data.get("post_id")
+        def _post_to_uploader() -> Dict[str, Any]:
+            with urllib.request.urlopen(api_req, timeout=15) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        # Run the blocking HTTP call off the event loop so the server stays responsive
+        resp_data = await asyncio.to_thread(_post_to_uploader)
+        external_post_id = resp_data.get("id") or resp_data.get("post_id")
 
         if not external_post_id:
             await repository.update_job_status(job_id, JobStatus.COMPLETED, "PUBLISH_FAILED")
@@ -1161,7 +1183,7 @@ async def get_job_thumbnails(job_id: int):
             with open(manifest_path, "r", encoding="utf-8") as f:
                 manifest = json.load(f)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     if not manifest:
         manifest = {
@@ -1196,7 +1218,7 @@ async def regenerate_job_thumbnails(job_id: int):
             with open(manifest_path, "r", encoding="utf-8") as f:
                 manifest = json.load(f)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     if not manifest:
         manifest = {
@@ -1289,7 +1311,7 @@ async def build_job_export_zip(job_id: int, job_dir_override: Optional[str] = No
             with open(manifest_path, "r", encoding="utf-8") as mf:
                 manifest = json.load(mf)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # 1. Locate final video file
     video_candidates = [
@@ -1419,7 +1441,7 @@ async def get_job_publishing_kit(job_id: int):
             with open(manifest_path, "r", encoding="utf-8") as mf:
                 manifest = json.load(mf)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
     if not manifest:
         manifest = {
             "topic": meta.get("title") or job.niche,
@@ -1440,9 +1462,13 @@ async def promote_preview_sample_to_full_render(job_id: int):
     """
     Promotes an approved 20-second Sample Preview job to its full target duration (`45s`, `60s`, `3m`, `5m`).
     """
+    from backend.tools.instant_pipeline import is_job_running, pipeline_kwargs_from_config
+
     job = await repository.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    if is_job_running(job_id):
+        raise HTTPException(status_code=409, detail="Job is already rendering")
 
     cfg = dict(job.config_json or {})
     full_duration = str(cfg.get("full_target_duration") or cfg.get("duration") or "60s")
@@ -1451,17 +1477,13 @@ async def promote_preview_sample_to_full_render(job_id: int):
     await repository.update_job_config(job_id, cfg)
     await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
 
-    asyncio.create_task(run_instant_pipeline(
-        job_id=job_id,
-        topic=job.niche,
-        voice=str(cfg.get("voice") or "en-US-AndrewMultilingualNeural"),
-        style_preset=str(cfg.get("style_preset") or "Dark Documentary"),
-        aspect_ratio=str(cfg.get("format") or "9:16"),
-        duration=full_duration,
-        genre=str(cfg.get("genre") or "auto"),
-        preview_sample=False,
-        engine_mode=str(cfg.get("engine_mode") or "auto"),
-    ))
+    spawn(
+        run_instant_pipeline(
+            job_id=job_id,
+            **pipeline_kwargs_from_config(job.niche, cfg, duration=full_duration, preview_sample=False),
+        ),
+        name=f"promote-job-{job_id}",
+    )
     return {
         "status": "RUNNING",
         "job_id": job_id,
@@ -1472,50 +1494,55 @@ async def promote_preview_sample_to_full_render(job_id: int):
 
 @router.post('/{job_id}/cancel')
 async def cancel_running_job(job_id: int):
-    from backend.tools.instant_pipeline import request_job_cancel
+    """
+    Cancels a job. A job that is rendering right now is asked to stop at its next
+    checkpoint (the pipeline then marks it CANCELLED itself); a job that is not
+    rendering is marked CANCELLED immediately.
+    """
+    from backend.tools.instant_pipeline import any_job_running, is_job_running, request_job_cancel
     from backend.engine.assembler import clear_active_render_lock
 
     job = await repository.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    request_job_cancel(job_id)
     cfg = dict(job.config_json or {})
     cfg["last_error"] = "Cancelled by user"
     await repository.update_job_config(job_id, cfg)
+
+    if is_job_running(job_id):
+        request_job_cancel(job_id)
+        await repository.update_job_status(job_id, JobStatus.RUNNING, "CANCELLING")
+        return {"status": "CANCELLING", "job_id": job_id}
+
     await repository.update_job_status(job_id, JobStatus.FAILED, "CANCELLED")
-    try:
-        clear_active_render_lock()
-    except Exception:
-        pass
+    if not any_job_running():
+        try:
+            clear_active_render_lock()
+        except Exception as lock_err:
+            logger.warning(f"[jobs] Could not clear render lock after cancel: {lock_err}")
     return {"status": "CANCELLED", "job_id": job_id}
 
 
 @router.post('/{job_id}/retry')
 async def retry_job_from_checkpoint(job_id: int):
-    from backend.tools.instant_pipeline import clear_job_cancel
+    from backend.tools.instant_pipeline import clear_job_cancel, is_job_running, pipeline_kwargs_from_config
 
     job = await repository.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    if is_job_running(job_id):
+        raise HTTPException(status_code=409, detail="Job is still rendering; wait for it to stop before retrying.")
 
     clear_job_cancel(job_id)
     cfg = dict(job.config_json or {})
     cfg.pop("last_error", None)
+    cfg["resume_attempts"] = 0
     await repository.update_job_config(job_id, cfg)
     await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
 
-    asyncio.create_task(run_instant_pipeline(
-        job_id=job_id,
-        topic=job.niche,
-        voice=str(cfg.get("voice") or "en-US-AndrewMultilingualNeural"),
-        style_preset=str(cfg.get("style_preset") or "Dark Documentary"),
-        aspect_ratio=str(cfg.get("format") or "9:16"),
-        duration=str(cfg.get("duration") or "45s"),
-        genre=str(cfg.get("genre") or "auto"),
-        preview_sample=bool(cfg.get("preview_sample", False)),
-        engine_mode=str(cfg.get("engine_mode") or "auto"),
-        resume_checkpoint=True,
-        custom_script=cfg.get("custom_script"),
-    ))
+    spawn(
+        run_instant_pipeline(job_id=job_id, resume_checkpoint=True, **pipeline_kwargs_from_config(job.niche, cfg)),
+        name=f"retry-job-{job_id}",
+    )
     return {"status": "RUNNING", "job_id": job_id, "resume_checkpoint": True}

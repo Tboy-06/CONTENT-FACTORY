@@ -5,9 +5,6 @@ import json
 import logging
 import os
 import subprocess
-import tempfile
-import shutil
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -388,7 +385,7 @@ class VideoEditorAgent(BaseAgent):
                         if not os.path.exists(img_path):
                             os.makedirs("temp", exist_ok=True)
                             color = ["#FF6B6B", "#4ECDC4", "#45B7D1", "#FFBE0B", "#A0E7E5", "#B4F8C8"][i % 6]
-                            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s={width}x{height}:d={shot.get('duration', 4)}", "-vframes", "1", img_path], capture_output=True)
+                            await asyncio.to_thread(subprocess.run, ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s={width}x{height}:d={shot.get('duration', 4)}", "-vframes", "1", img_path], capture_output=True)
                     input_parts.extend(["-loop", "1", "-t", str(shot.get("duration", 4)), "-i", img_path])
 
             # Build video filter chain
@@ -446,13 +443,13 @@ class VideoEditorAgent(BaseAgent):
                 # Mix audio: main audio + background music at lower volume
                 # This would need filter_complex adjustment
 
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            result = await asyncio.to_thread(subprocess.run, cmd, capture_output=True, text=True, timeout=300)
 
             if result.returncode != 0:
                 return {"success": False, "error": result.stderr}
 
             # Get duration
-            probe = subprocess.run(
+            probe = await asyncio.to_thread(subprocess.run, 
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", output_path],
                 capture_output=True, text=True
             )

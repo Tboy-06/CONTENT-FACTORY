@@ -62,7 +62,7 @@ def log_editorial_mistake(
     rule_filename = f"rule_{slug}.md"
     rule_filepath = os.path.join(VAULT_MISTAKES_DIR, rule_filename)
 
-    now_iso = datetime.datetime.utcnow().isoformat() + "Z"
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     total_occurrences = occurrences
 
     # If rule already exists, increment occurrences and retain initial creation date
@@ -389,22 +389,60 @@ def delete_learned_mistake(rule_file: str) -> bool:
     return False
 
 
+# Phrases that mark a lasting preference ("from now on...", "never use...").
+# Ordinary edit requests ("make it dark", "change the voice") are NOT lessons and
+# must not be stored as permanent rules or training data.
 _CORRECTION_TRIGGER_KEYWORDS = (
-    "redo", "fix", "mistake", "wrong", "always", "never", "don't", "dont", "stop",
-    "too fast", "too slow", "too long", "too short", "shorter", "faster", "slower",
-    "prefer", "remember", "from now on", "make sure", "keep ", "avoid", "change ",
-    "replace", "better", "ugly", "dark", "bright", "grade", "headline", "hook", "voice",
+    "always", "never", "from now on", "remember", "i prefer", "i'd prefer", "we prefer",
+    "don't ever", "dont ever", "stop using", "stop adding", "avoid ", "no more ",
+    "too fast", "too slow", "too long", "too short", "every time", "in future", "going forward",
 )
+
+_BEAT_NOUN_RE = r"(?:beats?|cuts?|scenes?|shots?|clips?|plates?)"
+_HEADLINE_NOUN_RE = r"(?:headlines?|titles?|cards?|on-screen text|text on screen)"
 
 
 def should_learn_from_prompt(prompt: str, has_executed_edits: bool = False) -> bool:
-    """Returns True when a user prompt expresses a reusable editing preference or correction."""
+    """
+    Returns True only when a user prompt states a reusable preference or correction.
+    `has_executed_edits` is accepted for compatibility but no longer forces learning:
+    doing an edit once is not the same as asking for it on every future video.
+    """
     p = (prompt or "").strip().lower()
     if not p or len(p) < 6:
         return False
-    if has_executed_edits:
-        return True
     return any(kw in p for kw in _CORRECTION_TRIGGER_KEYWORDS)
+
+
+def _extract_headline_word_limit(fb_lower: str) -> Optional[int]:
+    """'keep headlines under 4 words' -> 4. Ignores word limits that are not about headlines."""
+    if not re.search(_HEADLINE_NOUN_RE, fb_lower):
+        return None
+    m = re.search(r"(?:max(?:imum)?|under|at most|no more than|keep[^.]{0,30}?)\s*(\d+)\s+words?", fb_lower)
+    if not m:
+        return None
+    val = int(m.group(1))
+    return max(2, min(8, val)) if val <= 12 else None
+
+
+def _extract_beat_duration_cap(fb_lower: str) -> Optional[float]:
+    """
+    'keep each cut under 2.5 seconds' -> 2.5. Only reads limits about individual
+    beats/cuts/scenes, so 'make the video under 60 seconds' is ignored.
+    """
+    num = r"(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)\b"
+    limit = r"(?:under|max(?:imum)?|faster than|below|shorter than|at most|no longer than|<=?)\s*"
+    patterns = (
+        _BEAT_NOUN_RE + r"[^.]{0,40}?" + limit + num,  # "cuts ... under 2s"
+        limit + num + r"[^.]{0,20}?\b(?:per|each|every|a)\s+" + _BEAT_NOUN_RE,  # "under 2s per cut"
+    )
+    for pat in patterns:
+        m = re.search(pat, fb_lower)
+        if m:
+            val = float(m.group(1))
+            if 0 < val <= 10:
+                return round(max(0.8, min(5.0, val)), 2)
+    return None
 
 
 def learn_from_user_correction(
@@ -429,16 +467,17 @@ def learn_from_user_correction(
     prefs = load_user_preferences()
 
     # 1. Extract headline word-count limit (e.g., "max 3 words", "under 4 words", "shorter headlines")
-    m_words = re.search(r"(?:max|under|at most|keep headlines?(?:\s+\w+){0,2})\s+(\d+)\s+words?", fb_lower)
-    if m_words:
-        prefs["max_headline_words"] = max(2, min(8, int(m_words.group(1))))
+    word_limit = _extract_headline_word_limit(fb_lower)
+    if word_limit:
+        prefs["max_headline_words"] = word_limit
     elif "shorter headline" in fb_lower or "headline too long" in fb_lower:
         prefs["max_headline_words"] = 4
 
     # 2. Extract beat duration cap (e.g., "under 2.4s", "faster than 2.5 seconds", "too slow")
-    m_dur = re.search(r"(?:under|max|faster than|below|<=?)\s*(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)\b", fb_lower)
-    if m_dur:
-        prefs["max_beat_duration"] = max(0.8, min(5.0, float(m_dur.group(1))))
+    # Only per-beat limits count; a total video length ("under 60 seconds") is ignored
+    beat_cap = _extract_beat_duration_cap(fb_lower)
+    if beat_cap:
+        prefs["max_beat_duration"] = beat_cap
     elif "too slow" in fb_lower or "faster pacing" in fb_lower or "faster cuts" in fb_lower:
         prefs["max_beat_duration"] = 2.2
 
@@ -469,7 +508,7 @@ def learn_from_user_correction(
     if concise_rule not in directives:
         directives.insert(0, concise_rule)
     prefs["custom_directives"] = directives[:20]
-    prefs["updated_at"] = datetime.datetime.utcnow().isoformat() + "Z"
+    prefs["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
     atomic_write_json(USER_PREFERENCES_FILE, prefs)
 
@@ -491,7 +530,7 @@ def learn_from_user_correction(
         import backend.engine.vault_graph as vg
         vg._last_build_time = 0.0
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     return {
         "learned": True,
@@ -541,7 +580,7 @@ def update_user_preferences(updates: Dict[str, Any]) -> Dict[str, Any]:
         import backend.engine.vault_graph as vg
         vg._last_build_time = 0.0
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
     return prefs
 
 

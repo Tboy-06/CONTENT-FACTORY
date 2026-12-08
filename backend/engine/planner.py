@@ -388,8 +388,8 @@ def generate_fallback_manifest(
                 {
                     "id": "beat_14",
                     "type": "treated_image",
-                    "visual_prompt": f"cinematic silhouette overlooking modern city skyline, twilight volumetric fog, 35mm grain",
-                    "prompt": f"cinematic silhouette overlooking modern city skyline, twilight atmosphere",
+                    "visual_prompt": "cinematic silhouette overlooking modern city skyline, twilight volumetric fog, 35mm grain",
+                    "prompt": "cinematic silhouette overlooking modern city skyline, twilight atmosphere",
                     "grade": "hard_bw",
                     "camera_movement": "orbital",
                     "duration": 1.5,
@@ -428,21 +428,21 @@ def generate_fallback_manifest(
     if duration_target > 60:
         extra_acts = [
             (9, f"Phase two examined the core framework of {topic_clean} from primary records.", "stat_counter", "STRUCTURAL REVIEW", metric_1[:22], "blueprints and archival drafts", "amber"),
-            (10, f"Analysts cross-checked each sequence to verify the timeline.", "treated_image", None, None, f"analysts reviewing {topic_clean} archival records", "hard_bw"),
-            (11, f"A closer inspection revealed an overlooked detail in the conventional account.", "motion_card", "KEY FINDING", "ARCHIVE COMPARISON", None, "teal_split"),
-            (12, f"Subsequent evaluations documented the findings for further scrutiny.", "stat_counter", "EVALUATION STATUS", metric_2[:22], None, "amber"),
+            (10, "Analysts cross-checked each sequence to verify the timeline.", "treated_image", None, None, f"analysts reviewing {topic_clean} archival records", "hard_bw"),
+            (11, "A closer inspection revealed an overlooked detail in the conventional account.", "motion_card", "KEY FINDING", "ARCHIVE COMPARISON", None, "teal_split"),
+            (12, "Subsequent evaluations documented the findings for further scrutiny.", "stat_counter", "EVALUATION STATUS", metric_2[:22], None, "amber"),
             (13, f"Observers worked to trace how {topic_clean} progressed across each stage.", "3_item_list", "CORE FACTORS", "ORIGIN · TIMELINE · IMPACT", None, "teal_split"),
-            (14, f"By the time the full record surfaced, the implications were clear.", "treated_image", None, None, f"archival vault symbolizing history of {topic_clean}", "hard_bw"),
+            (14, "By the time the full record surfaced, the implications were clear.", "treated_image", None, None, f"archival vault symbolizing history of {topic_clean}", "hard_bw"),
             (15, f"Then came the pivotal turning point that tested {topic_clean}.", "red_slam_word", "THE TURNING POINT", "CRITICAL INFLECTION", None, "amber"),
-            (16, f"Under heightened scrutiny, earlier assumptions had to be revised.", "treated_image", None, None, f"dramatic industrial landscape representing {topic_clean}", "teal_split"),
+            (16, "Under heightened scrutiny, earlier assumptions had to be revised.", "treated_image", None, None, f"dramatic industrial landscape representing {topic_clean}", "teal_split"),
             (17, f"The documented record of {topic_clean} remained central to the investigation.", "stat_counter", "RECORD STATUS", "UNVERIFIED DRAFT", None, "amber"),
-            (18, f"This sequence demonstrated how the broader narrative evolved.", "quote_box", "FIELD REPORT", "TIMELINE UPDATED", None, "hard_bw"),
-            (19, f"Institutions and researchers continued to catalog the aftermath.", "treated_image", None, None, f"global archival map documenting {topic_clean}", "teal_split"),
+            (18, "This sequence demonstrated how the broader narrative evolved.", "quote_box", "FIELD REPORT", "TIMELINE UPDATED", None, "hard_bw"),
+            (19, "Institutions and researchers continued to catalog the aftermath.", "treated_image", None, None, f"global archival map documenting {topic_clean}", "teal_split"),
             (20, f"The primary takeaway surrounding {topic_clean} continues to inform current analysis.", "motion_card", "FINAL VERDICT", "CASE REVIEWED", None, "amber"),
             (21, f"Looking forward, the questions raised by {topic_clean} remain active.", "3_item_list", "CORE LESSONS", "VERIFY · DOCUMENT · ANALYZE", None, "hard_bw"),
-            (22, f"Careful examination of primary sources is essential before drawing conclusions.", "stat_counter", "SOURCE STATUS", "PRIMARY VERIFICATION", None, "teal_split"),
+            (22, "Careful examination of primary sources is essential before drawing conclusions.", "stat_counter", "SOURCE STATUS", "PRIMARY VERIFICATION", None, "teal_split"),
             (23, f"New evidence around {topic_clean} continues to be indexed and reviewed.", "treated_image", None, None, f"cinematic horizon illumination representing {topic_clean}", "amber"),
-            (24, f"Review and edit this draft manifest before final documentary publication.", "red_slam_word", "DRAFT REVIEW", "VERIFICATION REQUIRED", None, "amber"),
+            (24, "Review and edit this draft manifest before final documentary publication.", "red_slam_word", "DRAFT REVIEW", "VERIFICATION REQUIRED", None, "amber"),
         ]
 
         beat_counter = 17

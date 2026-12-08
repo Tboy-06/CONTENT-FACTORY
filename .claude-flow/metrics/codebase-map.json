@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-12-08T19:09:30.027Z",
+  "projectRoot": "D:\\CONTENT-FACTORY",
+  "structure": {
+    "hasPackageJson": false,
+    "hasTsConfig": false,
+    "hasClaudeConfig": true,
+    "hasClaudeFlow": true
+  },
+  "scannedAt": 1796756970028
+}

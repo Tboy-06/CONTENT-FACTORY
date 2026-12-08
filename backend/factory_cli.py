@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import logging
 import os
 import sys
@@ -51,7 +50,7 @@ async def run_pipeline(topic: str, voice: str = "en-US-ChristopherNeural") -> st
     manifest = await process_manifest_audio(manifest, job_dir, voice=voice)
     save_manifest(manifest, job_dir)
     print(f"  [OK] Audio synthesized ({manifest['total_duration']:.2f}s total duration)")
-    print(f"  [OK] Word-synced .ASS captions compiled")
+    print("  [OK] Word-synced .ASS captions compiled")
 
     # Step 3: Pass 1 Beat Rendering
     print("\n[Step 3/4] Rendering Pass 1 Kinetic Motion Cards & Treated Visual Beats...")

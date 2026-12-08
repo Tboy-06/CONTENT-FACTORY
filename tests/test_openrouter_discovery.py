@@ -8,11 +8,9 @@ import pytest
 from backend.engine.openrouter_discovery import (
     is_strictly_free,
     classify_catalog_into_stages,
-    get_free_models_for,
     record_openrouter_status,
     is_openrouter_on_cooldown,
     reset_circuit_breaker,
-    get_capabilities_report,
 )
 
 

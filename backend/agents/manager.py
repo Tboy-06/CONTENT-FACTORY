@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from backend.agents import BaseAgent, AgentResult, Tool, Job
 from backend.agents.llm_client import get_gemini_client
-from backend.vault import create_job, create_stage, get_job, update_job_status
+from backend.vault import create_job, create_stage, get_job
 from backend.config import get_settings
 
 settings = get_settings()

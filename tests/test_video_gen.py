@@ -1,7 +1,7 @@
 import os
-import json
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_config_has_hf_token_and_paid_gemini_video_flag():
@@ -119,7 +119,7 @@ def test_pro_fonts_bundled_and_active_word_karaoke_ass(tmp_path):
     from backend.engine import audio_subs, motion_cards
 
     for font_file in ("Anton-Regular.ttf", "Montserrat-Black.ttf", "Inter-Bold.ttf"):
-        fp = os.path.join(r"D:\CONTENT-FACTORY\assets\fonts", font_file)
+        fp = os.path.join(REPO_ROOT, "assets", "fonts", font_file)
         assert os.path.exists(fp) and os.path.getsize(fp) > 20000
 
     fonts = motion_cards.get_fonts()

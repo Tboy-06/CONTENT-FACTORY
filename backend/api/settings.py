@@ -4,6 +4,9 @@ from typing import Dict, Any, Optional, List
 from backend.config import get_settings as get_backend_settings
 import os
 
+import logging
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 SECRET_FIELD_NAMES = {
@@ -193,7 +196,7 @@ async def update_settings(req: SettingsUpdate):
             with open(env_path, "w", encoding="utf-8") as f:
                 f.writelines(new_lines)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # Always mask secrets before returning response payload
     safe_response_data = {

@@ -25,11 +25,15 @@ import os
 import shutil
 import subprocess
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 from backend.config import get_settings
 
 logger = logging.getLogger("engine.failsafe")
+
+# A render interrupted this many times in a row is marked failed instead of resumed again.
+MAX_AUTO_RESUME_ATTEMPTS = 2
 
 _NO_WIN = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 
@@ -56,7 +60,8 @@ def atomic_write_json(path: str, data: Any, indent: int = 2) -> str:
         os.makedirs(parent, exist_ok=True)
 
     bak_path = f"{abs_path}.bak"
-    tmp_path = f"{abs_path}.tmp.{os.getpid()}"
+    # Unique per write, so two threads saving the same file never share a temp file
+    tmp_path = f"{abs_path}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
 
     # Preserve existing valid primary file into .bak before replacing
     if os.path.exists(abs_path) and os.path.getsize(abs_path) > 2:
@@ -65,7 +70,7 @@ def atomic_write_json(path: str, data: Any, indent: int = 2) -> str:
                 json.load(existing_f)
             shutil.copy2(abs_path, bak_path)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     serialized = json.dumps(data, indent=indent, ensure_ascii=False)
     with open(tmp_path, "w", encoding="utf-8") as tf:
@@ -83,7 +88,7 @@ def atomic_write_json(path: str, data: Any, indent: int = 2) -> str:
         try:
             shutil.copy2(abs_path, bak_path)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     return abs_path
 
@@ -237,7 +242,7 @@ def write_render_lock(lock_path: str, job_id: int | str, stage: str = "FFMPEG") 
     try:
         atomic_write_json(lock_path, payload)
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
 
 def cleanup_stale_render_lock(lock_path: str, max_stale_seconds: float = 900.0) -> bool:
@@ -322,7 +327,7 @@ async def run_startup_failsafe_recovery() -> Dict[str, Any]:
     """
     global _LAST_RECOVERY_REPORT
     cfg = get_settings()
-    now_iso = datetime.datetime.utcnow().isoformat() + "Z"
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     repaired_files: List[str] = []
     resumed_jobs: List[int] = []
 
@@ -358,36 +363,59 @@ async def run_startup_failsafe_recovery() -> Dict[str, Any]:
         async with get_session() as session:
             await session.execute(text("PRAGMA wal_checkpoint(PASSIVE);"))
 
+        from backend.engine.background import spawn
+        from backend.tools.instant_pipeline import (
+            is_instant_job_config,
+            is_job_running,
+            pipeline_kwargs_from_config,
+            run_instant_pipeline,
+        )
+
         jobs = await repository.get_jobs(limit=50)
-        interrupted_stages = {"IDEA", "RESEARCH", "SCRIPT", "AUDIO", "VISUALS", "FFMPEG", "RENDERING"}
+        interrupted_stages = {"SCRIPT", "AUDIO", "PLATES", "VISUALS", "FFMPEG", "RENDERING", "CANCELLING"}
         for j in jobs:
             st_val = j.status.value.upper() if j.status else ""
             cur_stg = (j.current_stage or "").upper()
-            if st_val == "RUNNING" and cur_stg in interrupted_stages:
-                resumed_jobs.append(j.id)
-                cfg_json = j.config_json or {}
-                logger.warning(
-                    f"[FailSafe] Detected power-interrupted Job #{j.id} ('{j.niche}' at stage={cur_stg}); "
-                    f"scheduling automatic checkpoint resume!"
+            cfg_json = dict(j.config_json or {})
+            # Only instant-pipeline renders are resumed here; legacy agent jobs are
+            # picked up by the scheduler as before.
+            if st_val != "RUNNING" or cur_stg not in interrupted_stages or not is_instant_job_config(cfg_json):
+                continue
+            if is_job_running(j.id):
+                continue
+
+            if cur_stg == "CANCELLING":
+                # The user cancelled it before the power went out: finish the cancel.
+                await repository.update_job_status(j.id, JobStatus.FAILED, "CANCELLED")
+                continue
+
+            attempts = int(cfg_json.get("resume_attempts") or 0)
+            if attempts >= MAX_AUTO_RESUME_ATTEMPTS:
+                cfg_json["last_error"] = (
+                    f"Stopped auto-resuming after {attempts} interrupted attempts; use Retry to try again."
+                )
+                await repository.update_job_config(j.id, cfg_json)
+                await repository.update_job_status(j.id, JobStatus.FAILED, "ERROR")
+                logger.warning(f"[FailSafe] Job #{j.id} interrupted {attempts} times; marked failed instead of looping.")
+                continue
+
+            cfg_json["resume_attempts"] = attempts + 1
+            await repository.update_job_config(j.id, cfg_json)
+            resumed_jobs.append(j.id)
+            logger.warning(
+                f"[FailSafe] Detected power-interrupted Job #{j.id} ('{j.niche}' at stage={cur_stg}); "
+                f"scheduling automatic checkpoint resume (attempt {attempts + 1}/{MAX_AUTO_RESUME_ATTEMPTS})."
+            )
+
+            async def _resume_one(job_obj=j, job_cfg=cfg_json):
+                await asyncio.sleep(2.0)
+                await run_instant_pipeline(
+                    job_id=job_obj.id,
+                    resume_checkpoint=True,
+                    **pipeline_kwargs_from_config(job_obj.niche, job_cfg),
                 )
 
-                async def _resume_one(job_obj=j, job_cfg=cfg_json):
-                    await asyncio.sleep(2.0)
-                    from backend.tools.instant_pipeline import run_instant_pipeline
-                    await run_instant_pipeline(
-                        job_id=job_obj.id,
-                        topic=job_obj.niche or "Documentary",
-                        voice=job_cfg.get("voice", "en-US-AndrewMultilingualNeural"),
-                        style_preset=job_cfg.get("style_preset", "Dark Documentary"),
-                        aspect_ratio=job_cfg.get("format", "9:16"),
-                        duration=job_cfg.get("duration", "45s"),
-                        genre=job_cfg.get("unified_style") or job_cfg.get("genre") or "auto",
-                        preview_sample=bool(job_cfg.get("preview_sample", False)),
-                        engine_mode=job_cfg.get("engine_mode", "auto"),
-                        resume_checkpoint=True,
-                    )
-
-                asyncio.create_task(_resume_one())
+            spawn(_resume_one(), name=f"resume-job-{j.id}")
     except Exception as db_err:
         logger.warning(f"[FailSafe] Startup DB recovery scan note: {db_err}")
 

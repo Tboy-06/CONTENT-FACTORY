@@ -9,10 +9,35 @@ export const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Throws an Error carrying the backend's own message (FastAPI `detail`) so the UI
+ * can show *why* a request failed instead of a generic "POST ... failed".
+ */
+async function ensureOk(res: Response, method: string, url: string): Promise<Response> {
+  if (res.ok) return res;
+  let detail = '';
+  try {
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text);
+      const d = parsed?.detail ?? parsed?.message ?? parsed?.error;
+      detail = typeof d === 'string' ? d : d ? JSON.stringify(d) : text;
+    } catch {
+      detail = text;
+    }
+  } catch {
+    // body unreadable; fall back to the status text below
+  }
+  const reason = (detail || res.statusText || 'Request failed').slice(0, 300);
+  const err = new Error(`${reason} (${method} ${url} → ${res.status})`) as Error & { status?: number; detail?: string };
+  err.status = res.status;
+  err.detail = detail;
+  throw err;
+}
+
 export const api = {
   get: async (url: string) => {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`GET ${url} failed`);
+    const res = await ensureOk(await fetch(url), 'GET', url);
     return res.json();
   },
   post: async (url: string, body?: any) => {
@@ -21,7 +46,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) throw new Error(`POST ${url} failed`);
+    await ensureOk(res, 'POST', url);
     return res.json();
   },
   put: async (url: string, body?: any) => {
@@ -30,14 +55,14 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) throw new Error(`PUT ${url} failed`);
+    await ensureOk(res, 'PUT', url);
     return res.json();
   },
   delete: async (url: string) => {
     const res = await fetch(url, {
       method: 'DELETE',
     });
-    if (!res.ok) throw new Error(`DELETE ${url} failed`);
+    await ensureOk(res, 'DELETE', url);
     return res.json();
   },
   upload: async (url: string, formData: FormData) => {
@@ -45,7 +70,7 @@ export const api = {
       method: 'POST',
       body: formData,
     });
-    if (!res.ok) throw new Error(`UPLOAD ${url} failed`);
+    await ensureOk(res, 'UPLOAD', url);
     return res.json();
   }
 };

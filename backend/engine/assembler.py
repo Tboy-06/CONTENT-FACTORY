@@ -21,7 +21,6 @@ from typing import Any, Dict, List, Optional
 
 from backend.engine.ev1_treat import (
     apply_color_grade,
-    build_cosine_zoompan_filter,
     build_snap_zoom_filter,
     build_camera_shake_filter,
     build_cinema_anamorphic_bars
@@ -136,7 +135,7 @@ def clear_active_render_lock() -> None:
             if os.path.exists(p):
                 os.remove(p)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
 
 def is_render_job_active(max_stale_seconds: float = 900.0) -> bool:
@@ -285,7 +284,7 @@ def _fetch_archival_image(prompt: str, target_path: str, width: int = 720, heigh
                 error_message=str(e)
             )
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
     return False
 
 
@@ -330,7 +329,7 @@ async def render_beat_pass1(
                     try:
                         shutil.copy2(cached_candidate, local_hash_mp4)
                     except Exception:
-                        pass
+                        logger.debug("Ignored non-fatal error", exc_info=True)
                 beat["rendered_path"] = out_mp4
                 beat["_cache_hit"] = True
                 logger.info(f"[assembler] Pass 1 SHA-256 CACHE HIT for {beat_id} ({beat_hash[:12]}) -> {out_mp4}")
@@ -526,7 +525,7 @@ async def render_beat_pass1(
             video_source_path = broll_dest
             # Save a preview frame for QC1 storyboard thumbnails if missing
             if not os.path.exists(plate_path):
-                subprocess.run(
+                await asyncio.to_thread(subprocess.run, 
                     ["ffmpeg", "-y", "-i", broll_dest, "-frames:v", "1", "-q:v", "3", plate_path],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
@@ -691,7 +690,7 @@ async def render_beat_pass1(
             try:
                 shutil.copy2(out_mp4, cache_dest)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
     beat["rendered_path"] = out_mp4
     logger.info(f"[assembler] Pass 1 rendered {beat_id} ({beat_hash[:12]}) -> {out_mp4}")
@@ -741,7 +740,7 @@ def cleanup_job_temp_files(job_dir: str) -> int:
                     os.remove(afp)
                     freed_bytes += s
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
 
     # 4. Enforce hard 500 MB LRU cap across beat_cache, ai_clips, exports, and temp
     try:
@@ -1048,7 +1047,7 @@ async def assemble_final_pass2(
         from backend.engine.brain import unload_local_brain
         unload_local_brain()
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     set_active_render_lock(manifest.get("job_id", os.path.basename(job_dir)), stage="FFMPEG_PASS2")
     try:

@@ -5,7 +5,6 @@ Canonical production execution now runs through `backend.engine.*`
 invoked via `backend.tools.instant_pipeline.run_instant_pipeline`.
 Retained only for backwards compatibility with legacy tests.
 """
-import asyncio
 import logging
 import time
 from pathlib import Path

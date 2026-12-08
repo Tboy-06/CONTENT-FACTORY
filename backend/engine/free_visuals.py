@@ -18,14 +18,12 @@ import logging
 import os
 import urllib.error
 import urllib.request
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from backend.engine import openrouter_discovery
 from backend.engine.visual_cortex import (
     fetch_wikimedia_commons_image,
     fetch_pollinations_flux,
-    fetch_pexels_broll,
-    build_cinematic_visual_prompt,
 )
 
 logger = logging.getLogger("engine.free_visuals")

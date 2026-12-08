@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-import os
 from typing import Any, Dict, List, Optional
 
 import httpx
 from backend.config import get_settings
+
+import logging
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
@@ -77,7 +79,7 @@ class YouTubeAPI:
                             c["comment_count"] = d.get("comment_count", 0)
                             c["duration"] = d.get("duration", "")
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
 
             # Sort by view count if requested
             if order == "viewCount":

@@ -10,7 +10,6 @@ import os
 import time
 from pathlib import Path
 
-import pytest
 
 
 def test_atomic_json_and_power_cut_backup_recovery(tmp_path: Path):

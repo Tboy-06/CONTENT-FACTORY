@@ -2,7 +2,7 @@
 CONTENT-FACTORY: Multi-Task Balanced Dataset Harvester & Director Knowledge Vault Sync
 ----------------------------------------------------------------------------------------
 Designed to construct a 6,000-example instruction-tuning dataset (C:\\cf_training\\dataset.jsonl)
-and populate D:\\CONTENT-FACTORY\\director_vault\\ across 4 specialized production tasks:
+and populate <repo>/director_vault/ across 4 specialized production tasks:
 
 1. editing (Target: 2,500 | 42%):
    Reverse-engineers cut pacing, motion card templates (red_slam_word, stat_counter, 3_item_list, quote_box),
@@ -43,11 +43,13 @@ from typing import List, Dict, Any, Optional, Set, Tuple
 
 import yt_dlp
 
-WORKSPACE_DIR = os.path.abspath(r"C:\cf_training")
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Training data lives outside the repo (D: has little free space); override with CF_TRAINING_DIR.
+WORKSPACE_DIR = os.path.abspath(os.environ.get("CF_TRAINING_DIR", r"C:\cf_training"))
 TEMP_DIR = os.path.join(WORKSPACE_DIR, "temp")
 DATASET_PATH = os.path.join(WORKSPACE_DIR, "dataset.jsonl")
 STATE_PATH = os.path.join(WORKSPACE_DIR, "harvest_state.json")
-VAULT_DIR = os.path.abspath(r"D:\CONTENT-FACTORY\director_vault")
+VAULT_DIR = os.path.join(REPO_ROOT, "director_vault")
 
 os.makedirs(TEMP_DIR, exist_ok=True)
 try:
@@ -1051,8 +1053,8 @@ def stream_huggingface_batch(state: Dict[str, Any], count_per_cycle: int = 3) ->
     save_harvest_state(state)
     try:
         import sys
-        if r"D:\CONTENT-FACTORY" not in sys.path:
-            sys.path.insert(0, r"D:\CONTENT-FACTORY")
+        if REPO_ROOT not in sys.path:
+            sys.path.insert(0, REPO_ROOT)
         from backend.engine.vault_graph import sync_obsidian_house_dashboards
         sync_obsidian_house_dashboards()
     except Exception as dash_err:
@@ -1324,10 +1326,11 @@ def extract_visual_cuts_lowres(url: str, job_id: str) -> List[float]:
                 break
 
         if actual_video and os.path.exists(actual_video):
+            cuts_txt_ffmpeg = cuts_txt.replace("\\", "/")
             cmd = [
                 "ffmpeg", "-y", "-nostdin",
                 "-i", actual_video,
-                "-vf", f"select='gt(scene,0.28)',metadata=print:file={cuts_txt.replace('\\', '/')}",
+                "-vf", f"select='gt(scene,0.28)',metadata=print:file={cuts_txt_ffmpeg}",
                 "-an", "-f", "null", "-"
             ]
             import subprocess
@@ -1378,9 +1381,8 @@ def ask_brain_sync(
     Retries with exponential backoff on Gemini 429 quota errors (sleep 15s, 30s).
     If unresolvable after max_retries, skips cleanly and returns None (zero fake fallbacks).
     """
-    import sys
-    if r"D:\CONTENT-FACTORY" not in sys.path:
-        sys.path.insert(0, r"D:\CONTENT-FACTORY")
+    if REPO_ROOT not in sys.path:
+        sys.path.insert(0, REPO_ROOT)
     from backend.engine.brain import ask_brain
     import asyncio
 
@@ -2024,8 +2026,8 @@ def synthesize_visual_audio_task(
 # ==============================================================================
 
 def get_youtube_api_key() -> Optional[str]:
-    """Reads YouTube Data API key from D:\\CONTENT-FACTORY\\.env or environment."""
-    env_file = r"D:\CONTENT-FACTORY\.env"
+    """Reads YouTube Data API key from the repo's .env or the environment."""
+    env_file = os.path.join(REPO_ROOT, ".env")
     if os.path.exists(env_file):
         with open(env_file, "r", encoding="utf-8") as f:
             for line in f:
@@ -2467,12 +2469,12 @@ def run_continuous_harvest(
         state["milestone_status"] = "HARVESTING"
         save_harvest_state(state)
 
-        print(f"\n==================================================================")
+        print("\n==================================================================")
         print(
             f">>> DAEMON CYCLE #{cycle} STARTING "
             f"(Live Progress: {total_now:,} / Milestone {milestone_cap:,} | Master Goal: {master_target:,}) <<<"
         )
-        print(f"==================================================================")
+        print("==================================================================")
 
         # 1. Sync any new Reflexion mistake fixes into HOUSE_5_COPILOT_AND_REFLEXION
         ref_added = sync_reflexion_mistakes(state)
@@ -2498,7 +2500,7 @@ def run_continuous_harvest(
             )
 
         total_after = state.get("total_records", state["counts"].get("total", 0))
-        print(f"\n==================================================================")
+        print("\n==================================================================")
         print(f">>> DAEMON CYCLE #{cycle} FINISHED (+{cycle_added + hf_added + ref_added} new examples added) <<<")
         print(f"5-House 2,000,000-Quota Status (Total: {total_after:,} / Milestone: {milestone_cap:,} / Master: {master_target:,}):")
         for h_k, h_v in state.get("houses", {}).items():
@@ -2506,7 +2508,7 @@ def run_continuous_harvest(
             h_tgt = h_v.get("target", 400000)
             h_st = h_v.get("status", "OPEN")
             print(f"  - {h_k:<28}: {h_cnt:>7,} / {h_tgt:>7,} [{h_st}]")
-        print(f"==================================================================")
+        print("==================================================================")
 
         if total_after >= master_target:
             state["milestone_status"] = "COMPLETED_2M"
@@ -2592,7 +2594,7 @@ def main():
 
         temp_files = os.listdir(TEMP_DIR)
         print("\n==================================================================")
-        print(f"VERIFICATION COMPLETE:")
+        print("VERIFICATION COMPLETE:")
         print(f"- Temp directory files remaining: {len(temp_files)} (Must be 0 MB: {len(temp_files) == 0})")
         print(f"- Total records in dataset.jsonl: {state['counts']['total']}")
         print(f"- Techniques notes: {len(os.listdir(os.path.join(VAULT_DIR, 'techniques')))}")

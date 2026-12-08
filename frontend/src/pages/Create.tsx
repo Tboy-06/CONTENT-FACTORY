@@ -149,6 +149,16 @@ export default function Create() {
   const [searchParams] = useSearchParams();
   const topicInputRef = useRef<HTMLInputElement | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  // Job-progress poller; stopped when the page unmounts so it never keeps
+  // fetching (or redirects you) after you have navigated elsewhere.
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopPolling = () => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+  useEffect(() => stopPolling, []);
 
   const [topic, setTopic] = useState(() => searchParams.get('topic') || '');
   const [scriptMode, setScriptMode] = useState<'ai' | 'custom'>('ai');
@@ -316,10 +326,10 @@ export default function Create() {
 
       const startTime = Date.now();
 
+      stopPolling();
       const interval = setInterval(async () => {
         try {
-          const jobs = await api.get('/api/jobs');
-          const currentJob = jobs.find((j: any) => j.id === jobId);
+          const currentJob = await api.get(`/api/jobs/${jobId}`);
 
           if (currentJob) {
             if (currentJob.current_stage && currentJob.current_stage in stageMap) {
@@ -357,7 +367,8 @@ export default function Create() {
           setIsGenerating(false);
           setErrorMsg('Render continues in background. Open Pipeline to follow progress.');
         }
-      }, 1000);
+      }, 2000);
+      pollTimerRef.current = interval;
     } catch (e: any) {
       console.error(e);
       setIsGenerating(false);

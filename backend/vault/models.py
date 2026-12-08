@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import enum
-import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -15,7 +14,6 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
