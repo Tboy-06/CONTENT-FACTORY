@@ -772,8 +772,25 @@ async def process_manifest_audio(
                 "duration": round(w["duration"], 3)
             })
 
-        # Proportionally distribute sentence duration across its visual beats while respecting 3-act weights
-        if len(beats) == 2:
+        # Cut on word boundaries (pauses, punctuation, turn words), using the planned
+        # durations as targets. Falls back to the proportional split below when the
+        # sentence has no word timings or is too short for its shots.
+        placed = None
+        if len(beats) > 1:
+            from backend.engine.cut_placement import place_cuts
+            placed = place_cuts(
+                words,
+                s_text,
+                dur,
+                weights=[float(b.get("duration") or 1.0) for b in beats],
+            )
+        if placed:
+            shot_durations, cut_after = placed
+            for i, b in enumerate(beats):
+                b["duration"] = shot_durations[i]
+                if i < len(cut_after):
+                    b["cut_after_word"] = cut_after[i]
+        elif len(beats) == 2:
             b0_w = float(beats[0].get("duration", 1.4))
             b1_w = float(beats[1].get("duration", 1.6))
             w_sum = max(0.2, b0_w + b1_w)
