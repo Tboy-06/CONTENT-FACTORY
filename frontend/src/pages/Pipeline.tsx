@@ -21,7 +21,7 @@ import {
   useCancelJob,
   useRetryJob
 } from '../api/client';
-import { Tabs, Badge, Button, ConfirmDialog, Progress, Meta } from '../components/ui';
+import { Tabs, Badge, Button, ConfirmDialog, Progress, Meta, ActionMenu } from '../components/ui';
 import { resolveStyleMeta } from '../lib/directorStyles';
 import { findPlayableVideo } from '../lib/jobs';
 
@@ -70,6 +70,8 @@ const STAGE_ACRONYMS = new Set([
 function formatStageLabel(raw?: string, fallback = 'Running'): string {
   const cleaned = String(raw || '').replace(/_/g, ' ').trim();
   if (!cleaned) return fallback;
+  const plain: Record<string, string> = { QC1: 'Needs review', AWAITING_APPROVAL: 'Needs review', QC2: 'Approved' };
+  if (plain[cleaned.toUpperCase().replace(/ /g, '_')]) return plain[cleaned.toUpperCase().replace(/ /g, '_')];
   return cleaned
     .split(/\s+/)
     .map((word, idx) => {
@@ -190,36 +192,26 @@ export default function Pipeline() {
     <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <h1 className="text-base font-medium text-[var(--tx)]">Pipeline</h1>
+          <h1 className="page-title">Pipeline</h1>
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
             Every video from rendering to review. Retry failed ones from their last saved step.
           </p>
         </div>
 
         {jobs.length > 0 && (
-          <details className="relative">
-            <summary
-              aria-label="More actions"
-              title="More actions"
-              className="list-none grid place-items-center w-8 h-8 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer [&::-webkit-details-marker]:hidden"
-            >
-              <MoreHorizontal size={15} />
-            </summary>
-            <div className="absolute right-0 mt-1 z-30 min-w-[200px] rounded-md border border-[var(--ln)] bg-[var(--bg)] p-1 shadow-lg">
-              <button
-                type="button"
-                onClick={(e) => {
-                  (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
-                  setIsConfirmClearOpen(true);
-                }}
-                disabled={clearAllMutation.isPending}
-                className="w-full flex items-center gap-2 px-2.5 h-8 rounded text-[13px] text-[var(--er)] hover:bg-red-500/10 cursor-pointer disabled:opacity-40"
-              >
-                <Trash2 size={14} />
-                <span>Clear the whole queue…</span>
-              </button>
-            </div>
-          </details>
+          <ActionMenu
+            label="More actions"
+            trigger={<MoreHorizontal size={15} />}
+            items={[
+              {
+                label: 'Clear the whole queue…',
+                icon: <Trash2 size={14} />,
+                danger: true,
+                disabled: clearAllMutation.isPending,
+                onSelect: () => setIsConfirmClearOpen(true)
+              }
+            ]}
+          />
         )}
       </div>
 
@@ -330,7 +322,7 @@ export default function Pipeline() {
                               <div
                                 key={job.id}
                                 onClick={() => setSelectedJobId(job.id)}
-                                className={`glass-subcard overflow-hidden cursor-pointer transition-colors group ${
+                                className={`glass-subcard shrink-0 overflow-hidden cursor-pointer transition-colors group ${
                                   isSelected ? '!border-[var(--ac)]' : ''
                                 }`}
                               >
@@ -349,7 +341,7 @@ export default function Pipeline() {
                                       items={[`#${job.id}`, job.config?.format || '9:16']}
                                     />
                                   </span>
-                                  <span className="preserve-white absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/65 text-[11px] font-mono text-white">
+                                  <span className="preserve-white absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/65 text-[11px] text-white">
                                     {isSample ? (
                                       <Meta className="!gap-x-1.5" items={['20s sample', styleInfo.shortLabel]} />
                                     ) : (
@@ -363,7 +355,7 @@ export default function Pipeline() {
                                     {job.niche}
                                   </div>
 
-                                  <div className="flex items-center justify-between text-[12px] text-[var(--mu)] font-mono">
+                                  <div className="flex items-center justify-between text-[12px] text-[var(--mu)]">
                                     <span>{formatVoiceShort(job.config?.voice)}</span>
                                     <span className={isFailed ? 'text-[var(--er)]' : ''}>
                                       {isFailed
@@ -394,7 +386,7 @@ export default function Pipeline() {
                                             e.stopPropagation();
                                             retryJobMutation.mutate(job.id);
                                           }}
-                                          className="text-[12px] font-medium text-[var(--ac)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                          className="text-[12px] font-medium text-[var(--ac-text)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                                         >
                                           <RotateCcw size={12} />
                                           <span>Retry</span>
@@ -419,7 +411,7 @@ export default function Pipeline() {
                                             e.stopPropagation();
                                             navigate(`/review/${job.id}`);
                                           }}
-                                          className="text-[12px] font-medium text-[var(--ac)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                          className="text-[12px] font-medium text-[var(--ac-text)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                                         >
                                           <span>Review</span>
                                         </button>
@@ -512,8 +504,8 @@ export default function Pipeline() {
                         >
                           <td className="p-3.5">
                             <div className="font-medium text-[var(--tx)] line-clamp-1">{job.niche}</div>
-                            <div className="text-[12px] font-mono text-[var(--mu)]">
-                              <Meta items={[`#${job.id}`, formatVoiceShort(job.config?.voice)]} />
+                            <div className="text-[12px] text-[var(--mu)]">
+                              <Meta items={[<span className="font-mono">#{job.id}</span>, formatVoiceShort(job.config?.voice)]} />
                             </div>
                           </td>
                           <td className="p-3.5 whitespace-nowrap">
@@ -551,7 +543,7 @@ export default function Pipeline() {
                                   className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:border-[var(--ac)] text-[12px] font-medium transition-colors cursor-pointer"
                                   title="Retry from saved stage checkpoint"
                                 >
-                                  <RotateCcw size={12} className="text-[var(--ac)]" />
+                                  <RotateCcw size={12} className="text-[var(--ac-text)]" />
                                   <span>Retry</span>
                                 </button>
                               )}
@@ -687,7 +679,7 @@ export default function Pipeline() {
                   <h3 className="text-[14px] font-medium text-[var(--tx)] leading-snug line-clamp-2">
                     {inspectedJob.niche}
                   </h3>
-                  <div className="mt-1.5 text-[12px] font-mono text-[var(--mu)]">
+                  <div className="mt-1.5 text-[12px] text-[var(--mu)]">
                     <Meta
                       items={[
                         inspectedJob.config?.format || '9:16',

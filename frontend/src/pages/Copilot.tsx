@@ -133,7 +133,7 @@ export default function Copilot() {
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-base font-medium text-[var(--tx)]">Niche scorer</h1>
+            <h1 className="page-title">Niche scorer</h1>
             {!isOnline && (
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
                 <span className="tally" data-state="warn" aria-hidden="true" />
@@ -165,7 +165,7 @@ export default function Copilot() {
                 key={i}
                 className={`max-w-[88%] px-3.5 py-2.5 rounded-md text-[13px] leading-relaxed whitespace-pre-wrap ${
                   m.role === 'user'
-                    ? 'self-end bg-[var(--ac)] text-white preserve-white'
+                    ? 'self-end bg-[var(--gl2)] text-[var(--tx)] border border-[var(--ln)]'
                     : 'self-start glass-subcard text-[var(--tx)]'
                 }`}
               >
@@ -233,7 +233,7 @@ export default function Copilot() {
                 </p>
               </div>
               <div className="text-right shrink-0">
-                <span className="timecode text-2xl font-medium text-[var(--tx)]">
+                <span className="figure">
                   {scorecard ? scorecard.total : '--'}
                 </span>
                 <span className="timecode text-xs text-[var(--mu)]"> / 50</span>
@@ -275,7 +275,7 @@ export default function Copilot() {
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[var(--mu)]">Matched visual style</span>
                 <Meta
-                  className="font-mono text-[var(--tx)]"
+                  className="text-[var(--tx)] tabular-nums"
                   items={[recommendedStyleMeta.cpm]}
                 />
               </div>

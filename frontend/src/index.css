@@ -18,12 +18,14 @@
   --font-weight-extrabold: 600;
   --font-weight-black: 600;
 
-  /* Radii: panel 8, control 6, chip 4 */
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 8px;
-  --radius-2xl: 8px;
-  --radius-3xl: 8px;
+  /* Radii: panel 12, control 8, chip 6, keycap 4 (nested: inner = outer - padding) */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 12px;
+  --radius-3xl: 12px;
 
   --color-bg: var(--bg);
   --color-tx: var(--tx);
@@ -56,8 +58,8 @@
   --color-blue-200: #bccdff;
   --color-blue-300: #93adff;
   --color-blue-400: #7393fb;
-  --color-blue-500: #4f74f5;
-  --color-blue-600: #3b5fe6;
+  --color-blue-500: #4166e8;
+  --color-blue-600: #3557d4;
   --color-blue-700: #2f4cc4;
   --color-blue-800: #283f9c;
   --color-blue-900: #24377a;

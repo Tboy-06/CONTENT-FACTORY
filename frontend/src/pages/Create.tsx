@@ -380,7 +380,7 @@ export default function Create() {
     <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-base font-medium text-[var(--tx)]">Create</h1>
+          <h1 className="page-title">Create</h1>
           <p className="text-[13px] text-[var(--mu)] mt-0.5">
             Configure topic, narration, visual style, and framing
           </p>
@@ -438,7 +438,7 @@ export default function Create() {
                   onClick={() => setScriptMode('ai')}
                   className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
                     scriptMode === 'ai'
-                      ? 'bg-[var(--ac)] text-white font-medium'
+                      ? 'seg-on'
                       : 'text-[var(--mu)] hover:text-[var(--tx)]'
                   }`}
                 >
@@ -449,7 +449,7 @@ export default function Create() {
                   onClick={() => setScriptMode('custom')}
                   className={`px-2.5 py-1 rounded cursor-pointer transition-colors ${
                     scriptMode === 'custom'
-                      ? 'bg-[var(--ac)] text-white font-medium'
+                      ? 'seg-on'
                       : 'text-[var(--mu)] hover:text-[var(--tx)]'
                   }`}
                 >
@@ -566,7 +566,7 @@ export default function Create() {
                     }}
                     className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer ${
                       topic === presetTopic
-                        ? 'bg-[var(--ac)] text-white font-medium'
+                        ? 'seg-on'
                         : 'bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
                     }`}
                   >
@@ -601,7 +601,7 @@ export default function Create() {
                           setTopic(hook);
                           setTopicError(null);
                         }}
-                        className="text-left text-[var(--tx)] hover:text-[var(--ac)] flex-1 min-w-0 cursor-pointer transition-colors"
+                        className="text-left text-[var(--tx)] hover:text-[var(--ac-text)] flex-1 min-w-0 cursor-pointer transition-colors"
                       >
                         &ldquo;{hook}&rdquo;
                       </button>
@@ -641,7 +641,7 @@ export default function Create() {
                       onClick={() => setStyleCategoryFilter(cat.id)}
                       className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                         isCat
-                          ? 'bg-[var(--ac)] text-white'
+                          ? 'seg-on'
                           : 'bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
                       }`}
                     >
@@ -681,13 +681,13 @@ export default function Create() {
                         <div className="flex items-center gap-2 min-w-0">
                           <StyleIcon
                             size={15}
-                            className={active ? 'text-[var(--ac)] shrink-0' : 'text-[var(--mu)] shrink-0'}
+                            className={active ? 'text-[var(--ac-text)] shrink-0' : 'text-[var(--mu)] shrink-0'}
                           />
                           <span className="text-[13px] font-medium text-[var(--tx)] truncate">
                             {s.shortLabel}
                           </span>
                         </div>
-                        <span className="text-[11px] font-mono text-[var(--mu)] shrink-0">
+                        <span className="text-[11px] text-[var(--mu)] shrink-0 tabular-nums">
                           {s.cpm}
                         </span>
                       </div>
@@ -739,7 +739,7 @@ export default function Create() {
                             <span className="text-[13px] font-medium text-[var(--tx)] truncate">
                               {p.label}
                             </span>
-                            {active && <Check size={14} className="text-[var(--ac)] shrink-0" />}
+                            {active && <Check size={14} className="text-[var(--ac-text)] shrink-0" />}
                           </div>
                           <p className="text-xs text-[var(--mu)] truncate mt-0.5">{p.desc}</p>
                         </div>
@@ -788,7 +788,7 @@ export default function Create() {
                           <p className="text-xs text-[var(--mu)] truncate mt-0.5">{v.desc}</p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[11px] font-mono text-[var(--mu)]">
+                          <span className="text-[11px] text-[var(--mu)]">
                             {v.badge}
                           </span>
                           <button
@@ -801,7 +801,7 @@ export default function Create() {
                             {isLoadingPreview ? (
                               <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
                             ) : isPlaying ? (
-                              <Square size={11} className="text-[var(--ac)]" />
+                              <Square size={11} className="text-[var(--ac-text)]" />
                             ) : (
                               <Play size={11} className="text-[var(--mu)]" />
                             )}
@@ -862,7 +862,7 @@ export default function Create() {
                         >
                           <FmtIcon
                             size={16}
-                            className={active ? 'text-[var(--ac)] shrink-0' : 'text-[var(--mu)] shrink-0'}
+                            className={active ? 'text-[var(--ac-text)] shrink-0' : 'text-[var(--mu)] shrink-0'}
                           />
                           <div className="min-w-0">
                             <div className="text-[13px] font-medium truncate">{fmt.title}</div>
@@ -903,7 +903,7 @@ export default function Create() {
                               : 'glass-subcard'
                           }`}
                         >
-                          <span className="text-[13px] font-medium font-mono">{d.label}</span>
+                          <span className="text-[13px] font-medium">{d.label}</span>
                           <span className="text-[11px] text-[var(--mu)] truncate">{d.sub}</span>
                         </label>
                       </div>
@@ -1142,7 +1142,7 @@ export default function Create() {
                   </>
                 )}
 
-                <div className="relative z-20 flex items-center justify-between gap-1.5 text-[11px] timecode text-[#dcdcd9]">
+                <div className="relative z-20 flex items-center justify-between gap-1.5 text-[11px] text-[#dcdcd9]">
                   <span className="px-1.5 py-0.5 rounded bg-black/65 border border-white/10">
                     <Meta items={[selectedStyleMeta.shortLabel]} />
                   </span>
@@ -1152,7 +1152,7 @@ export default function Create() {
                 </div>
 
                 <div className="relative z-20 my-auto text-center px-1">
-                  <span className="inline-block px-2 py-0.5 rounded bg-black/50 border border-white/15 text-[11px] font-mono text-[#dcdcd9] mb-1.5">
+                  <span className="inline-block px-2 py-0.5 rounded bg-black/50 border border-white/15 text-[11px] text-[#dcdcd9] mb-1.5">
                     {selectedStyleObj.label}
                   </span>
                   <p className="text-xs font-medium text-white leading-snug line-clamp-3">
@@ -1178,7 +1178,7 @@ export default function Create() {
               </div>
               <div className="px-3 py-2 rounded-md bg-white/[0.04] flex items-center justify-between gap-2">
                 <span className="text-[#9a9b9f]">Estimated cuts</span>
-                <span className="timecode font-medium text-[#ececea]">
+                <span className="font-medium tabular-nums text-[#ececea]">
                   ~{estBeats} beats
                 </span>
               </div>

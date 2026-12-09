@@ -15,7 +15,7 @@ export default function Privacy() {
 
       <div className="glass-panel divide-y divide-[var(--ln)]">
         <div className="px-6 py-5">
-          <h1 className="text-base font-medium text-[var(--tx)]">Privacy policy</h1>
+          <h1 className="page-title">Privacy policy</h1>
           <Meta
             className="text-xs text-[var(--mu)] mt-1"
             items={['Effective November 11, 2026', 'Updated November 2026']}

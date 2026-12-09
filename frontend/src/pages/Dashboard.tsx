@@ -112,7 +112,7 @@ export default function Dashboard({ globalSearch = '' }: DashboardProps) {
   return (
     <div className="flex flex-col gap-5 pb-6">
       <div>
-        <h1 className="text-base font-medium text-[var(--tx)]">Overview</h1>
+        <h1 className="page-title">Overview</h1>
         <p className="text-[13px] text-[var(--mu)] mt-0.5">Your videos and what needs your attention</p>
       </div>
 
@@ -170,19 +170,19 @@ export default function Dashboard({ globalSearch = '' }: DashboardProps) {
       <div className="glass-panel p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="flex flex-col min-w-0">
           <span className="text-[12px] text-[var(--mu)]">Needs review</span>
-          <span className="timecode text-2xl font-medium text-[var(--tx)] mt-1">{reviewJobs.length}</span>
+          <span className="figure mt-2">{reviewJobs.length}</span>
         </div>
         <div className="flex flex-col min-w-0 md:border-l md:pl-6 border-[var(--ln)]">
           <span className="text-[12px] text-[var(--mu)]">Rendering now</span>
-          <span className="timecode text-2xl font-medium text-[var(--tx)] mt-1">{activeJobs.length}</span>
+          <span className="figure mt-2">{activeJobs.length}</span>
           {failedJobs.length > 0 && (
             <span className="text-[12px] text-[var(--wa)] mt-1">{failedJobs.length} failed</span>
           )}
         </div>
         <div className="flex flex-col min-w-0 md:border-l md:pl-6 border-[var(--ln)]">
           <span className="text-[12px] text-[var(--mu)]">Videos made</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="timecode text-2xl font-medium text-[var(--tx)]">
+          <div className="flex items-baseline gap-2 mt-2">
+            <span className="figure">
               {videoJobs.length}
             </span>
             <span className="text-[13px] text-[var(--mu)]">{renderedMinutes} min in total</span>
@@ -218,7 +218,7 @@ export default function Dashboard({ globalSearch = '' }: DashboardProps) {
                   aria-pressed={isSelected}
                   onClick={() => setActiveFilter(pill.id)}
                   className={`px-2 h-6 rounded text-[11px] font-medium transition-colors cursor-pointer ${
-                    isSelected ? 'bg-[var(--ac)] text-white' : 'bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
+                    isSelected ? 'seg-on' : 'bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)]'
                   }`}
                 >
                   {pill.label}
@@ -305,7 +305,7 @@ export default function Dashboard({ globalSearch = '' }: DashboardProps) {
           <button
             type="button"
             onClick={() => navigate('/pipeline')}
-            className="self-start text-xs font-medium text-[var(--ac)] hover:underline cursor-pointer"
+            className="self-start text-xs font-medium text-[var(--ac-text)] hover:underline cursor-pointer"
           >
             See all {filteredJobs.length} in Pipeline
           </button>

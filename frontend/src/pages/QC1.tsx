@@ -38,7 +38,7 @@ import {
   usePreviewFingerprint,
   useRejectAndRedoJob
 } from '../api/client';
-import { Button, Badge, Card, Tabs, Meta } from '../components/ui';
+import { Button, Badge, Card, Tabs, Meta, ActionMenu } from '../components/ui';
 import { resolveStyleMeta, formatClientFiveBlockPrompt } from '../lib/directorStyles';
 import SafeZoneOverlay, { type SafeZonePlatform } from '../components/SafeZoneOverlay';
 import VideoStudioModal from '../components/VideoStudioModal';
@@ -711,7 +711,7 @@ export default function QC1() {
                                 onClick={() => setSafeZonePlatform(plat)}
                                 className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
                                   safeZonePlatform === plat
-                                    ? 'bg-[var(--ac)] text-white font-medium'
+                                    ? 'seg-on'
                                     : 'text-[var(--mu)] hover:text-[var(--tx)]'
                                 }`}
                               >
@@ -1213,7 +1213,7 @@ export default function QC1() {
                                 rows={2}
                                 value={sc.prompt || `${sc.text}, ${stylePreset}`}
                                 onChange={(e) => handleScenePromptChange(idx, e.target.value)}
-                                className="glass-input w-full p-2 text-xs resize-none font-mono"
+                                className="glass-input w-full p-2 text-xs leading-relaxed resize-none"
                                 placeholder="Visual prompt for this beat..."
                               />
                             </div>
@@ -1263,39 +1263,28 @@ export default function QC1() {
                             )}
                             <span>Replace clip</span>
                           </label>
-                          <details className="relative">
-                            <summary
-                              aria-label={`More actions for beat ${idx + 1}`}
-                              title="More actions"
-                              className="list-none grid place-items-center w-7 h-7 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer [&::-webkit-details-marker]:hidden"
-                            >
-                              <MoreHorizontal size={13} />
-                            </summary>
-                            <div
-                              className="absolute left-0 mt-1 z-30 min-w-[220px] rounded-md border border-[var(--ln)] bg-[var(--bg)] p-1 shadow-lg"
-                              onClick={(e) => (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open')}
-                            >
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => handleGenerateBeatAiVideo(idx)}
-                                disabled={
-                                  activeAiVideoIndex === idx || isRerolling || activeUploadingIndex === idx
-                                }
-                                className="!h-8 !w-full !justify-start !text-xs !border-0 !bg-transparent hover:!bg-[var(--row-hover)]"
-                                title="Free AI video clip from Hugging Face"
-                              >
-                                {activeAiVideoIndex === idx ? (
-                                  <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
-                                ) : (
-                                  <Clapperboard size={12} className="text-[var(--mu)]" />
-                                )}
-                                <span>{activeAiVideoIndex === idx ? 'Generating...' : 'Make an AI video clip'}</span>
-                              </Button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
+                          <ActionMenu
+                            label={`More actions for beat ${idx + 1}`}
+                            align="start"
+                            trigger={<MoreHorizontal size={13} />}
+                            triggerClassName="grid place-items-center w-7 h-7 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] aria-expanded:text-[var(--tx)] cursor-pointer transition-colors"
+                            items={[
+                              {
+                                label: activeAiVideoIndex === idx ? 'Generating…' : 'Make an AI video clip',
+                                icon:
+                                  activeAiVideoIndex === idx ? (
+                                    <Loader2 size={14} className="animate-spin" />
+                                  ) : (
+                                    <Clapperboard size={14} />
+                                  ),
+                                disabled:
+                                  activeAiVideoIndex === idx || isRerolling || activeUploadingIndex === idx,
+                                onSelect: () => handleGenerateBeatAiVideo(idx)
+                              },
+                              {
+                                label: copiedFlowIdx === idx ? 'Copied' : 'Copy prompt for Google Flow',
+                                icon: copiedFlowIdx === idx ? <Check size={14} /> : <Copy size={14} />,
+                                onSelect: () => {
                                   const fiveBlock =
                                     sc.five_block_prompt ||
                                     formatClientFiveBlockPrompt({
@@ -1308,19 +1297,10 @@ export default function QC1() {
                                   navigator.clipboard.writeText(fiveBlock);
                                   setCopiedFlowIdx(idx);
                                   setTimeout(() => setCopiedFlowIdx(null), 2000);
-                                }}
-                                className="w-full inline-flex items-center gap-1.5 text-xs font-medium h-8 px-2.5 rounded-md hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors cursor-pointer"
-                                title="Copy this shot's prompt to paste into Google Flow"
-                              >
-                                {copiedFlowIdx === idx ? (
-                                  <Check size={12} className="text-[var(--ok)]" />
-                                ) : (
-                                  <Copy size={12} className="text-[var(--mu)]" />
-                                )}
-                                <span>{copiedFlowIdx === idx ? 'Copied' : 'Copy prompt for Google Flow'}</span>
-                              </button>
-                            </div>
-                          </details>
+                                }
+                              }
+                            ]}
+                          />
                         </div>
 
                         {flowHandoffMap[idx] && (
@@ -1374,7 +1354,7 @@ export default function QC1() {
                         onClick={() => setThumbAspect('16:9')}
                         className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
                           thumbAspect === '16:9'
-                            ? 'bg-[var(--ac)] text-white'
+                            ? 'seg-on'
                             : 'text-[var(--mu)] hover:text-[var(--tx)]'
                         }`}
                       >
@@ -1385,7 +1365,7 @@ export default function QC1() {
                         onClick={() => setThumbAspect('9:16')}
                         className={`px-2.5 py-1 rounded font-medium transition-colors cursor-pointer ${
                           thumbAspect === '9:16'
-                            ? 'bg-[var(--ac)] text-white'
+                            ? 'seg-on'
                             : 'text-[var(--mu)] hover:text-[var(--tx)]'
                         }`}
                       >

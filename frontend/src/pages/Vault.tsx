@@ -242,7 +242,7 @@ export default function Vault() {
     <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <h1 className="text-base font-medium text-[var(--tx)]">Vault</h1>
+          <h1 className="page-title">Vault</h1>
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
             Your rendered videos and the editing rules the studio has learned
           </p>
@@ -279,7 +279,7 @@ export default function Vault() {
                       onClick={() => setStatusFilter(f.id)}
                       className={`px-2.5 h-8 rounded-md text-[12px] font-medium border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[var(--ac)] text-white border-transparent'
+                          ? 'seg-on border-transparent'
                           : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
                       }`}
                     >
@@ -301,7 +301,7 @@ export default function Vault() {
                         fmt !== 'ALL' ? 'font-mono' : ''
                       } ${
                         active
-                          ? 'bg-[var(--ac)] text-white border-transparent'
+                          ? 'seg-on border-transparent'
                           : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
                       }`}
                     >
@@ -418,7 +418,7 @@ export default function Vault() {
                                   ? 'Needs review'
                                   : toSentenceLabel(job.current_stage, 'Ready')}
                               </Badge>
-                              <span className="font-mono text-[12px] text-[var(--mu)]">
+                              <span className="text-[12px] text-[var(--mu)]">
                                 {resolveStyleMeta(videoMeta.unified_style || genre).shortLabel}
                               </span>
                             </div>
@@ -533,12 +533,14 @@ export default function Vault() {
 
                         {(() => {
                           const sKit = screenedVideoMeta.publishing_kit;
-                          const freezes = Array.isArray(screenedVideoMeta.qa_report?.principal_picture_freezes)
-                            ? screenedVideoMeta.qa_report.principal_picture_freezes.length
-                            : 0;
+                          // Same rule as the review page: shots that were already repaired don't count.
+                          const qa = screenedVideoMeta.qa_report;
+                          const found = Array.isArray(qa?.principal_picture_freezes) ? qa.principal_picture_freezes.length : 0;
+                          const healed = Array.isArray(qa?.self_healed_beats) ? qa.self_healed_beats.length : 0;
+                          const freezes = Math.max(0, found - healed);
                           return (
                             <div className="space-y-2 pt-1">
-                              <div className="glass-subcard flex items-center justify-between text-[12px] font-mono px-3 py-2">
+                              <div className="glass-subcard flex items-center justify-between text-[12px] px-3 py-2">
                                 <span className="text-[var(--tx)]">
                                   {resolveStyleMeta(screenedVideoMeta.unified_style || screenedJob.config?.genre).shortLabel}
                                 </span>
@@ -546,8 +548,8 @@ export default function Vault() {
                                   className={freezes === 0 ? 'text-[var(--ok)]' : 'text-[var(--wa)]'}
                                   items={
                                     freezes === 0
-                                      ? ['QA passed', '0 freezes']
-                                      : [`${freezes} freeze ${freezes === 1 ? 'note' : 'notes'}`]
+                                      ? ['No frozen shots']
+                                      : [`${freezes} frozen ${freezes === 1 ? 'shot' : 'shots'}`]
                                   }
                                 />
                               </div>
@@ -561,10 +563,10 @@ export default function Vault() {
                                   >
                                     <span className="inline-flex items-center gap-1.5">
                                       <FileText size={12} className="text-[var(--mu)]" />
-                                      <span>Research dossier</span>
+                                      <span>Sources</span>
                                     </span>
-                                    <span className="font-mono text-[11px] text-[var(--mu)]">
-                                      {showDossier ? 'Hide' : 'Read facts'}
+                                    <span className="text-[11px] text-[var(--mu)]">
+                                      {showDossier ? 'Hide' : 'Show sources'}
                                     </span>
                                   </button>
 
@@ -671,7 +673,7 @@ export default function Vault() {
                       onClick={() => setRuleCategoryFilter(cat)}
                       className={`px-2.5 h-8 rounded-md text-[12px] font-medium border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[var(--ac)] text-white border-transparent'
+                          ? 'seg-on border-transparent'
                           : 'bg-[var(--gl)] text-[var(--mu)] border-[var(--ln)] hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
                       }`}
                     >
@@ -751,7 +753,7 @@ export default function Vault() {
                         <div className="flex items-center justify-between gap-2">
                           <Badge variant="neutral">#{rule.category}</Badge>
                           <div className="flex items-center gap-2">
-                            <span className="text-[12px] font-mono text-[var(--mu)]">
+                            <span className="text-[12px] text-[var(--mu)] tabular-nums">
                               Applied {rule.occurrences}x
                             </span>
                             {rule.file && (
@@ -778,7 +780,7 @@ export default function Vault() {
                         />
 
                         {rule.context_topic && (
-                          <div className="text-[12px] text-[var(--mu)] font-mono">
+                          <div className="text-[12px] text-[var(--mu)]">
                             Source: {rule.context_topic}
                           </div>
                         )}

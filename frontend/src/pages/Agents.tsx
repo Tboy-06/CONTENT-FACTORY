@@ -184,7 +184,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean }) {
           {embedded ? (
             <h2 className="text-[14px] font-medium text-[var(--tx)]">System status</h2>
           ) : (
-            <h1 className="text-base font-medium text-[var(--tx)]">System</h1>
+            <h1 className="page-title">System</h1>
           )}
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
             What runs each step of a video, and whether it is ready on this laptop
@@ -212,7 +212,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean }) {
           <div className="mt-1 flex items-baseline gap-1.5">
             {totalScanned > 0 ? (
               <>
-                <span className="text-2xl font-medium timecode text-[var(--tx)]">{freeCount}</span>
+                <span className="figure">{freeCount}</span>
                 <span className="text-xs font-mono text-[var(--mu)]">of {totalScanned} checked</span>
               </>
             ) : (
@@ -251,7 +251,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean }) {
         <div className="md:pl-5">
           <span className="text-xs text-[var(--mu)]">Local production engines</span>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-medium timecode text-[var(--tx)]">
+            <span className="figure">
               {localEngines.filter((e) => e.state === 'ready').length}
             </span>
             <span className="text-xs font-mono text-[var(--mu)]">
@@ -326,7 +326,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean }) {
                   <span className="font-mono text-xs text-[var(--mu)]">{ag.step}</span>
                   <Icon
                     size={14}
-                    className={isSelected ? 'text-[var(--ac)]' : 'text-[var(--mu)]'}
+                    className={isSelected ? 'text-[var(--ac-text)]' : 'text-[var(--mu)]'}
                   />
                 </div>
                 <div>

@@ -7,7 +7,8 @@ import {
   Vault as VaultIcon,
   Database,
   Settings as SettingsIcon,
-  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Sun,
   Moon,
@@ -53,14 +54,14 @@ const NavItem = ({ to, icon: Icon, label, badgeCount, isCollapsed, onNavigate }:
       aria-current={isActive ? 'page' : undefined}
       onClick={() => onNavigate(to)}
       title={isCollapsed ? label : undefined}
-      className={`w-full text-left flex items-center justify-between gap-2 px-2.5 h-9 rounded-md cursor-pointer transition-colors ${
+      className={`w-full text-left flex items-center justify-between gap-2 px-2.5 h-8 rounded-md cursor-pointer transition-colors ${
         isActive
-          ? 'bg-[var(--gl2)] text-[var(--tx)] font-medium'
-          : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)]'
+          ? 'nav-active text-[var(--tx)] font-medium'
+          : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl)]'
       }`}
     >
       <span className="flex items-center gap-2.5 min-w-0">
-        <Icon size={16} strokeWidth={1.75} className="shrink-0" />
+        <Icon size={16} strokeWidth={1.5} className={`shrink-0 ${isActive ? 'text-[var(--tx)]' : ''}`} />
         {!isCollapsed && <span className="whitespace-nowrap text-[13px] truncate">{label}</span>}
       </span>
       {!isCollapsed && badgeCount !== undefined && badgeCount > 0 && (
@@ -213,19 +214,22 @@ export default function App() {
   return (
     <div
       className="grid h-screen w-full overflow-hidden"
-      style={{ gridTemplateColumns: isCollapsed ? '56px 1fr' : '208px 1fr' }}
+      style={{ gridTemplateColumns: isCollapsed ? '56px 1fr' : '232px 1fr' }}
     >
-      <aside className="flex flex-col gap-0.5 px-2 py-3 overflow-y-auto h-full z-20 border-r border-[var(--ln)] bg-[var(--bg)]">
-        <button
-          type="button"
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          className="flex items-center gap-2.5 px-2.5 h-9 mb-3 rounded-md cursor-pointer text-[var(--tx)] hover:bg-[var(--gl2)] transition-colors"
-          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-expanded={!isCollapsed}
-        >
-          <Menu size={16} strokeWidth={1.75} className="shrink-0 text-[var(--mu)]" />
-          {!isCollapsed && <span className="text-[13px] font-medium whitespace-nowrap">Content Factory</span>}
-        </button>
+      <aside className="flex flex-col h-full overflow-y-auto z-20 border-r border-[var(--ln)] bg-[var(--bg)]">
+        {/* Brand row shares the header's height so the two hairlines meet in one line */}
+        <div className="flex items-center gap-2.5 px-4 h-13 shrink-0 border-b border-[var(--ln)]">
+          <span className="brand-mark" aria-hidden="true">
+            <span className="tally" data-state="live" />
+          </span>
+          {!isCollapsed && (
+            <span className="text-[14px] font-medium tracking-[-0.005em] text-[var(--tx)] whitespace-nowrap">
+              Content Factory
+            </span>
+          )}
+        </div>
+
+        <nav aria-label="Studio" className="flex flex-col gap-0.5 px-2 pt-3">
 
         <NavItem to="/" icon={LayoutDashboard} label="Overview" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
         <NavItem to="/create" icon={PlusCircle} label="Create" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
@@ -233,11 +237,26 @@ export default function App() {
         <NavItem to="/pipeline" icon={AlignEndHorizontal} label="Pipeline" badgeCount={pipelineAlertCount} isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
         <NavItem to="/vault" icon={VaultIcon} label="Vault" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
         <NavItem to="/training" icon={Database} label="Training" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
-        <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        </nav>
+
+        <div className="mt-auto flex flex-col gap-0.5 px-2 pb-3">
+          <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+          <button
+            type="button"
+            onClick={() => setIsCollapsed(!isCollapsed)}
+            className="w-full flex items-center gap-2.5 px-2.5 h-8 rounded-md cursor-pointer text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl)] transition-colors"
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!isCollapsed}
+            title={isCollapsed ? 'Expand sidebar' : undefined}
+          >
+            {isCollapsed ? <PanelLeftOpen size={16} strokeWidth={1.5} /> : <PanelLeftClose size={16} strokeWidth={1.5} />}
+            {!isCollapsed && <span className="text-[13px]">Collapse</span>}
+          </button>
+        </div>
       </aside>
 
       <div className="flex flex-col min-w-0 h-full overflow-hidden relative">
-        <header className="flex items-center justify-between gap-4 px-6 h-13 z-20 shrink-0 border-b border-[var(--ln)] bg-[var(--bg)]">
+        <header className="flex items-center justify-between gap-4 px-8 h-13 z-20 shrink-0 border-b border-[var(--ln)] bg-[var(--page)]">
           <div className="flex items-center gap-2 text-[13px] text-[var(--mu)] whitespace-nowrap">
             <span>Studio</span>
             <span className="text-[var(--faint)]" aria-hidden="true">/</span>
@@ -351,7 +370,7 @@ export default function App() {
           id="main-workspace-container"
           ref={mainWorkspaceRef}
           tabIndex={-1}
-          className="flex-1 overflow-y-auto outline-none px-6 py-6 relative"
+          className="flex-1 overflow-y-auto outline-none px-8 pt-8 pb-12 relative bg-[var(--page)]"
         >
           <div className="acrylic-shell min-h-full max-w-[1480px] mx-auto">
             <Suspense

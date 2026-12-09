@@ -594,7 +594,7 @@ export default function DirectorChatDrawer({
               <div
                 className={`max-w-[88%] rounded-lg p-3.5 text-[13px] leading-relaxed ${
                   isUser
-                    ? 'bg-[var(--ac)] text-white preserve-white'
+                    ? 'bg-[var(--gl2)] text-[var(--tx)] border border-[var(--ln)]'
                     : 'glass-panel'
                 }`}
               >

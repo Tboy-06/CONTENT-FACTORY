@@ -12,13 +12,14 @@
   color-scheme: dark;
 
   /* Surfaces, darkest to lightest */
-  --bg: #0e0f11;
-  --gl: #151618;          /* panel */
-  --gl2: #1b1c1f;         /* raised row inside a panel */
+  --bg: #0d0e10;          /* sidebar, deepest */
+  --page: #111214;        /* workspace behind panels */
+  --gl: #17181b;          /* panel */
+  --gl2: #1e1f23;         /* raised row inside a panel */
   --slab: #1b1c1f;        /* always-dark media slab (thumbnails, monitor) */
   --input-bg: #111214;
-  --table-head: #151618;
-  --row-hover: #1f2023;
+  --table-head: #17181b;
+  --row-hover: #222327;
   --shell-bg: transparent;
 
   /* Lines */
@@ -29,16 +30,17 @@
   /* Text */
   --tx: #ececea;
   --mu: #9a9b9f;
-  --faint: #6b6c70;
+  --faint: #85868c;
 
   /* Signal */
-  --ac: #4f74f5;
-  --ac2: #3b5fe6;
-  --ac-soft: rgba(79, 116, 245, 0.14);
+  --ac: #4166e8;          /* fill: white label 4.9:1 */
+  --ac2: #3557d4;
+  --ac-text: #7393fb;     /* accent as text on dark panels: 5.7:1 */
+  --ac-soft: rgba(65, 102, 232, 0.16);
   --tally: #e5484d;
   --ok: #3fa776;
   --wa: #d39b3a;
-  --er: #e0533d;
+  --er: #e8614c;
 
   /* Legacy hooks, intentionally inert */
   --bg-grid: transparent;
@@ -47,16 +49,22 @@
   --card-shadow: none;
 
   /* Shape */
-  --radius-panel: 8px;
-  --radius-control: 6px;
-  --radius-chip: 4px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
+  --radius-chip: 6px;
+
+  /* Motion: one curve, short durations */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-menu: 180ms;
 
   accent-color: var(--ac);
 }
 
 :root[data-studio-mode="light-glass"] {
   color-scheme: light;
-  --bg: #f4f4f2;
+  --bg: #efefec;
+  --page: #f6f6f4;
   --gl: #ffffff;
   --gl2: #f8f8f7;
   --slab: #1b1c1f;
@@ -68,9 +76,10 @@
   --input-border: rgba(0, 0, 0, 0.14);
   --tx: #18191b;
   --mu: #5f6166;
-  --faint: #8a8b8f;
+  --faint: #6e6f74;
   --ac: #2f5fe0;
   --ac2: #264fc0;
+  --ac-text: #2f5fe0;
   --ac-soft: rgba(47, 95, 224, 0.1);
   --ok: #2c8a5c;
   --wa: #a8741c;
@@ -182,9 +191,6 @@ table td,
 }
 
 /* A single hairline tells the niche cards apart without inventing new hues */
-.iridescent-card-crime { box-shadow: inset 0 2px 0 0 #75767a; }
-.iridescent-card-edu { box-shadow: inset 0 2px 0 0 #c2c2bf; }
-.iridescent-card-cinema { box-shadow: inset 0 2px 0 0 var(--wa); }
 
 /* Light mode guard for legacy dark-coded panels (QC1, director drawer, studio modal) */
 [data-studio-mode="light-glass"] .light-adapt-surface {
@@ -458,4 +464,161 @@ dialog::backdrop {
   ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+
+/* Segmented control: selection is a surface step with a top highlight, not an accent fill.
+   The accent stays reserved for the one primary action on each screen. */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--input-bg);
+  border: 1px solid var(--ln);
+}
+.seg > button,
+.seg > label {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mu);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.seg > button:hover,
+.seg > label:hover { color: var(--tx); }
+.seg > [aria-pressed="true"],
+.seg > [aria-checked="true"],
+.seg > [data-active="true"] {
+  color: var(--tx);
+  background: var(--gl2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px var(--ln);
+}
+:root[data-studio-mode="light-glass"] .seg > [aria-pressed="true"],
+:root[data-studio-mode="light-glass"] .seg > [aria-checked="true"],
+:root[data-studio-mode="light-glass"] .seg > [data-active="true"] {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--ln);
+}
+
+/* Action menu (native popover, positioned from its trigger in script) */
+.studio-menu {
+  margin: 0;
+  inset: auto;
+  position: fixed;
+  min-width: 200px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--ln);
+  background: var(--gl);
+  color: var(--tx);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+:root[data-studio-mode="light-glass"] .studio-menu { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08); }
+.studio-menu [role="menuitem"] {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: start;
+  color: var(--tx);
+  cursor: pointer;
+  outline: none;
+}
+.studio-menu [role="menuitem"] svg { color: var(--mu); flex-shrink: 0; }
+.studio-menu [role="menuitem"]:hover,
+.studio-menu [role="menuitem"]:focus { background: var(--row-hover); }
+.studio-menu [role="menuitem"]:focus-visible { box-shadow: inset 0 0 0 2px var(--ac); }
+.studio-menu [role="menuitem"][data-danger="true"],
+.studio-menu [role="menuitem"][data-danger="true"] svg { color: var(--er); }
+.studio-menu [role="menuitem"]:disabled { opacity: 0.45; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .studio-menu {
+    opacity: 0;
+    translate: 0 -4px;
+    transition: opacity, translate, display, overlay;
+    transition-duration: 0.15s;
+    transition-behavior: allow-discrete;
+  }
+  .studio-menu:popover-open {
+    opacity: 1;
+    translate: 0 0;
+    transition-duration: 0.1s;
+    @starting-style { opacity: 0; translate: 0 -4px; }
+  }
+}
+
+/* Large figures: sans with tabular digits (mono is for timecodes and ids only) */
+.figure {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--tx);
+}
+
+/* Brand mark: a dark slate with the record light, the studio's one signature */
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--slab);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px var(--ln);
+  flex-shrink: 0;
+}
+
+/* Active nav row: a surface step with a hairline top highlight */
+.nav-active {
+  background: var(--gl2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px var(--ln);
+}
+:root[data-studio-mode="light-glass"] .nav-active {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 0 0 1px var(--ln);
+}
+
+/* Selected chip or segment: surface step, not accent fill */
+.seg-on {
+  color: var(--tx);
+  font-weight: 500;
+  background: var(--gl2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px var(--input-border);
+}
+:root[data-studio-mode="light-glass"] .seg-on {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--input-border);
+}
+
+/* Empty media slot: a quiet film-frame glyph until the real thumbnail loads over it */
+.iridescent-card-crime,
+.iridescent-card-edu,
+.iridescent-card-cinema {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%236b6c70' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Cpath d='M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 20px 20px;
+}
+
+.page-title {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--tx);
 }

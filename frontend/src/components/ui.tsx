@@ -51,10 +51,13 @@ export const Card = ({ children, className = '', ...props }: any) => (
 
 export const Button = ({ children, variant = 'primary', className = '', ...props }: any) => {
   const base =
-    'rounded-md font-medium px-3 h-8 text-[13px] transition-colors duration-100 border disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
+    'rounded-md font-medium px-3.5 h-8 text-[13px] transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] border disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
   const variants: Record<string, string> = {
-    primary: 'bg-[var(--ac)] hover:bg-[var(--ac2)] text-white border-transparent',
-    secondary: 'bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border-[var(--input-border)]',
+    // A faint top highlight gives the fill depth without a glow.
+    primary:
+      'bg-[var(--ac)] hover:bg-[var(--ac2)] text-white border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]',
+    secondary:
+      'bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border-[var(--input-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]',
     danger: 'bg-transparent hover:bg-red-500/10 text-[var(--er)] border-red-500/40',
     ghost: 'bg-transparent text-[var(--mu)] border-transparent hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
   };
@@ -77,7 +80,7 @@ export const Badge = ({ children, variant = 'info', className = '' }: any) => {
   const chosen = variants[variant] || variants.info;
   return (
     <span
-      className={`text-[12px] font-normal px-1.5 h-5 rounded inline-flex items-center gap-1 whitespace-nowrap ${chosen} ${className}`}
+      className={`text-[12px] font-normal px-2 h-5 rounded-[6px] bg-[var(--gl)] inline-flex items-center gap-1.5 whitespace-nowrap ${chosen} ${className}`}
     >
       {children}
     </span>
@@ -401,3 +404,159 @@ export const SectionTitle = ({ children, className = '', ...props }: any) => (
     {children}
   </h2>
 );
+
+export type ActionMenuItem = {
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  onSelect: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+  keepOpen?: boolean;
+};
+
+/**
+ * Overflow menu on the native popover: light dismiss, Escape and focus return come from the
+ * browser. Script only positions it next to its trigger (anchor positioning is not yet
+ * Baseline widely available) and adds arrow-key movement between items.
+ */
+export function ActionMenu({
+  label,
+  items,
+  align = 'end',
+  trigger,
+  triggerClassName = ''
+}: {
+  label: string;
+  items: ActionMenuItem[];
+  align?: 'start' | 'end';
+  trigger: React.ReactNode;
+  triggerClassName?: string;
+}) {
+  const id = useId();
+  const menuId = `menu-${id.replace(/:/g, '')}`;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const openedByKeyboard = useRef(false);
+
+  const enabledItems = () =>
+    Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
+
+  useEffect(() => {
+    const menu = menuRef.current;
+    const trig = triggerRef.current;
+    if (!menu || !trig) return;
+    const place = () => {
+      const r = trig.getBoundingClientRect();
+      const w = menu.offsetWidth;
+      const h = menu.offsetHeight;
+      let left = align === 'end' ? r.right - w : r.left;
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      // Flip above the trigger when there is no room below.
+      const top = r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    };
+    const onToggle = (e: Event) => {
+      const open = (e as ToggleEvent).newState === 'open';
+      trig.setAttribute('aria-expanded', String(open));
+      if (open) {
+        place();
+        if (openedByKeyboard.current) enabledItems()[0]?.focus();
+        window.addEventListener('scroll', close, true);
+        window.addEventListener('resize', close);
+      } else {
+        window.removeEventListener('scroll', close, true);
+        window.removeEventListener('resize', close);
+      }
+      openedByKeyboard.current = false;
+    };
+    // A menu that no longer sits next to its trigger is worse than a closed one.
+    const close = () => menu.matches(':popover-open') && menu.hidePopover();
+    menu.addEventListener('toggle', onToggle);
+    return () => {
+      menu.removeEventListener('toggle', onToggle);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [align]);
+
+  const onTriggerKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') openedByKeyboard.current = true;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (menuRef.current?.matches(':popover-open')) enabledItems()[0]?.focus();
+      else {
+        openedByKeyboard.current = true;
+        menuRef.current?.showPopover();
+      }
+    }
+  };
+
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    const list = enabledItems();
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (n: number) => {
+      e.preventDefault();
+      list[(n + list.length) % list.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(list.length - 1);
+    else if (e.key === 'Tab') menuRef.current?.hidePopover();
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded="false"
+        popoverTarget={menuId}
+        onKeyDown={onTriggerKeyDown}
+        onClick={(e) => e.stopPropagation()}
+        className={
+          triggerClassName ||
+          'grid place-items-center w-8 h-8 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] aria-expanded:text-[var(--tx)] aria-expanded:bg-[var(--row-hover)] cursor-pointer transition-colors'
+        }
+      >
+        {trigger}
+      </button>
+      <div
+        ref={menuRef}
+        id={menuId}
+        popover="auto"
+        role="menu"
+        aria-label={label}
+        className="studio-menu"
+        onKeyDown={onMenuKeyDown}
+        onClick={(e) => e.stopPropagation()}
+        onPointerMove={(e) => {
+          const item = (e.target as HTMLElement).closest<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+          if (item && document.activeElement !== item) item.focus({ preventScroll: true });
+        }}
+      >
+        {items.map((it, idx) => (
+          <button
+            key={idx}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={it.disabled}
+            data-danger={it.danger ? 'true' : undefined}
+            onClick={() => {
+              if (!it.keepOpen) menuRef.current?.hidePopover();
+              it.onSelect();
+            }}
+          >
+            {it.icon}
+            <span className="truncate">{it.label}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}

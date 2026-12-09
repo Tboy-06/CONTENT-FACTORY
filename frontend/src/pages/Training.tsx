@@ -80,7 +80,7 @@ export default function Training() {
   return (
     <div className="flex flex-col gap-5 pb-6">
       <div>
-        <h1 className="text-base font-medium text-[var(--tx)]">Training</h1>
+        <h1 className="page-title">Training</h1>
         <p className="text-[13px] text-[var(--mu)] mt-0.5">
           Examples collected to train the local director model
         </p>
@@ -97,7 +97,7 @@ export default function Training() {
           )}
         </div>
         <div className="flex items-baseline gap-1.5 flex-wrap">
-          <span className="timecode text-2xl font-medium text-[var(--tx)]">
+          <span className="figure">
             {qData ? totalRecords.toLocaleString() : '--'}
           </span>
           <span className="timecode text-[13px] text-[var(--mu)]">

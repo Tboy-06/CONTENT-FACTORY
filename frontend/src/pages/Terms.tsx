@@ -15,7 +15,7 @@ export default function Terms() {
 
       <div className="glass-panel divide-y divide-[var(--ln)]">
         <div className="px-6 py-5">
-          <h1 className="text-base font-medium text-[var(--tx)]">Terms and conditions</h1>
+          <h1 className="page-title">Terms and conditions</h1>
           <Meta
             className="text-xs text-[var(--mu)] mt-1"
             items={['Effective November 11, 2026', 'Version 2.4']}
