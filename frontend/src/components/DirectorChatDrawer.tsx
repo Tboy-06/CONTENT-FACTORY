@@ -648,7 +648,7 @@ export default function DirectorChatDrawer({
                             </div>
                             <button
                               type="button"
-                              onClick={() => navigate(`/qc1/${act.new_job_id}`)}
+                              onClick={() => navigate(`/review/${act.new_job_id}`)}
                               className="px-2.5 h-7 rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white preserve-white font-medium text-xs transition-colors duration-100 cursor-pointer shrink-0"
                             >
                               Open job #{act.new_job_id}
@@ -746,10 +746,10 @@ export default function DirectorChatDrawer({
                                         type="button"
                                         onClick={() => onVideoUpdated(sh.video_url)}
                                         className="px-2.5 h-7 rounded-md bg-[var(--input-bg)] border border-[var(--input-border)] hover:border-[var(--ac)] text-[var(--tx)] text-xs flex items-center gap-1 font-medium transition-colors duration-100 cursor-pointer"
-                                        title="Preview this short in QC1 monitor"
+                                        title="Preview this short on the review page"
                                       >
                                         <Play size={10} />
-                                        <span>Preview in QC1</span>
+                                        <span>Preview in review</span>
                                       </button>
                                     )}
                                     {sh.video_url && (

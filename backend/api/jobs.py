@@ -112,6 +112,8 @@ async def get_jobs():
                 "path": a.path,
                 "description": meta.get("description", a.asset_type),
                 "metadata": meta,
+                # Old outputs get archived or deleted; the UI hides playback/export when the file is gone.
+                "file_exists": bool(a.path) and os.path.isfile(a.path) if (a.asset_type or "").upper() == "VIDEO" else None,
             })
             
         costs_data = []
@@ -718,6 +720,8 @@ async def get_job_by_id(job_id: int):
             "path": a.path,
             "description": meta.get("description", a.asset_type),
             "metadata": meta,
+            # Old outputs get archived or deleted; the UI hides playback/export when the file is gone.
+            "file_exists": bool(a.path) and os.path.isfile(a.path) if (a.asset_type or "").upper() == "VIDEO" else None,
         })
 
     costs_data = [

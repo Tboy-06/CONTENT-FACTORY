@@ -9,7 +9,7 @@ import {
   X,
   Package,
   Cpu,
-  RefreshCw,
+  MoreHorizontal,
   RotateCcw,
   Square,
   AlertCircle
@@ -23,26 +23,34 @@ import {
 } from '../api/client';
 import { Tabs, Badge, Button, ConfirmDialog, Progress, Meta } from '../components/ui';
 import { resolveStyleMeta } from '../lib/directorStyles';
+import { findPlayableVideo } from '../lib/jobs';
 
 const STAGE_LANES = [
   {
     id: 'active',
-    title: 'Active workers',
-    subtitle: 'Intake, script, voice, and FFmpeg',
+    title: 'Rendering',
+    subtitle: 'Script, voice, scenes, and encoding',
     stages: ['IDEA', 'QUEUED', 'RESEARCH', 'SCRIPT', 'AUDIO', 'PLATES', 'ART', 'FFMPEG', 'VIDEO'],
     accent: 'var(--ac)'
   },
   {
     id: 'qc1',
-    title: 'QC1 review',
-    subtitle: 'Ready for storyboard inspection',
+    title: 'Needs review',
+    subtitle: 'Watch and approve',
     stages: ['QC1', 'AWAITING_APPROVAL'],
     accent: 'var(--wa)'
   },
   {
+    id: 'failed',
+    title: 'Failed',
+    subtitle: 'Retry from the last saved step',
+    stages: [] as string[],
+    accent: 'var(--er)'
+  },
+  {
     id: 'completed',
     title: 'Completed',
-    subtitle: 'Exportable MP4 and ZIP packages',
+    subtitle: 'Ready to export',
     stages: ['QC2', 'READY_TO_PUBLISH', 'PUBLISHED', 'COMPLETED'],
     accent: 'var(--ok)'
   }
@@ -76,7 +84,7 @@ function formatStageLabel(raw?: string, fallback = 'Running'): string {
 
 function formatVoiceShort(v?: string) {
   if (!v) return 'Andrew';
-  if (v === 'am_michael' || v.includes('kokoro')) return 'Kokoro Michael';
+  if (v === 'am_michael' || v.includes('kokoro')) return 'Michael (offline)';
   const seg = String(v).split('-')[2];
   return seg ? seg.replace('MultilingualNeural', '').replace('Neural', '') : v;
 }
@@ -95,7 +103,7 @@ function getJobProgress(job: any) {
 }
 
 function resolveVideoUrl(job: any): string | null {
-  const videoAsset = job?.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video');
+  const videoAsset = findPlayableVideo(job);
   const meta = videoAsset?.metadata || {};
   if (meta.video_url) return meta.video_url;
   if (videoAsset?.path) return `/output/${String(videoAsset.path).split(/[\\/]/).pop()}`;
@@ -120,7 +128,7 @@ export default function Pipeline() {
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
   const [jobPendingDelete, setJobPendingDelete] = useState<any | null>(null);
 
-  const { data: jobs = [], isLoading, isError, refetch } = useJobs();
+  const { data: jobs = [], isLoading, isError } = useJobs();
   const deleteJobMutation = useDeleteJob();
   const clearAllMutation = useClearAllJobs();
   const cancelJobMutation = useCancelJob();
@@ -138,7 +146,7 @@ export default function Pipeline() {
     );
     const completed = jobs.filter(
       (j: any) =>
-        STAGE_LANES[2].stages.includes(j.current_stage) ||
+        STAGE_LANES[3].stages.includes(j.current_stage) ||
         j.status === 'COMPLETED' ||
         j.status === 'PUBLISHED'
     );
@@ -182,90 +190,37 @@ export default function Pipeline() {
     <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <h1 className="text-base font-medium text-[var(--tx)]">Render queue</h1>
+          <h1 className="text-base font-medium text-[var(--tx)]">Pipeline</h1>
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
-            Track active workers, retry failed renders from saved checkpoints, and open cuts in QC1
+            Every video from rendering to review. Retry failed ones from their last saved step.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" onClick={() => refetch()} title="Refresh queue">
-            <RefreshCw size={13} />
-            <span>Refresh</span>
-          </Button>
-
-          {jobs.length > 0 && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setIsConfirmClearOpen(true)}
-              disabled={clearAllMutation.isPending}
-              className="hover:!text-[var(--er)]"
+        {jobs.length > 0 && (
+          <details className="relative">
+            <summary
+              aria-label="More actions"
+              title="More actions"
+              className="list-none grid place-items-center w-8 h-8 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer [&::-webkit-details-marker]:hidden"
             >
-              <Trash2 size={14} />
-              <span>Clear queue</span>
-            </Button>
-          )}
-
-          <Button type="button" variant="primary" onClick={() => navigate('/create')}>
-            <Plus size={14} />
-            <span>New video</span>
-          </Button>
-        </div>
-      </div>
-
-      <div className="glass-panel p-3 grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          {
-            id: 'all',
-            label: 'All jobs',
-            count: jobs.length,
-            sub: laneBuckets.failed.length > 0 ? `${laneBuckets.failed.length} failed` : 'Full queue',
-            tally: laneBuckets.failed.length > 0 ? ('warn' as const) : undefined
-          },
-          {
-            id: 'active',
-            label: 'Active workers',
-            count: laneBuckets.active.length,
-            sub: 'Script, TTS, and FFmpeg',
-            tally: laneBuckets.active.length > 0 ? ('live' as const) : undefined
-          },
-          {
-            id: 'qc1',
-            label: 'Awaiting QC1',
-            count: laneBuckets.qc1.length,
-            sub: 'Ready for storyboard review',
-            tally: laneBuckets.qc1.length > 0 ? ('warn' as const) : undefined
-          },
-          {
-            id: 'failed',
-            label: 'Needs attention',
-            count: laneBuckets.failed.length,
-            sub: 'Failed or cancelled',
-            tally: laneBuckets.failed.length > 0 ? ('warn' as const) : ('ok' as const)
-          }
-        ].map((node) => {
-          const isSelected = stageFilter === node.id;
-          return (
-            <button
-              key={node.id}
-              type="button"
-              onClick={() => setStageFilter(isSelected && node.id !== 'all' ? 'all' : node.id)}
-              className={`glass-subcard p-3.5 text-left transition-colors cursor-pointer ${
-                isSelected ? '!border-[var(--ac)] bg-[var(--ac-soft)]' : ''
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {node.tally && (
-                  <span className="tally" data-state={node.tally} aria-hidden="true" />
-                )}
-                <span className="text-[12px] text-[var(--mu)] truncate">{node.label}</span>
-              </div>
-              <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1">{node.count}</div>
-              <div className="text-[12px] text-[var(--mu)] truncate mt-0.5">{node.sub}</div>
-            </button>
-          );
-        })}
+              <MoreHorizontal size={15} />
+            </summary>
+            <div className="absolute right-0 mt-1 z-30 min-w-[200px] rounded-md border border-[var(--ln)] bg-[var(--bg)] p-1 shadow-lg">
+              <button
+                type="button"
+                onClick={(e) => {
+                  (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+                  setIsConfirmClearOpen(true);
+                }}
+                disabled={clearAllMutation.isPending}
+                className="w-full flex items-center gap-2 px-2.5 h-8 rounded text-[13px] text-[var(--er)] hover:bg-red-500/10 cursor-pointer disabled:opacity-40"
+              >
+                <Trash2 size={14} />
+                <span>Clear the whole queue…</span>
+              </button>
+            </div>
+          </details>
+        )}
       </div>
 
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -275,10 +230,6 @@ export default function Pipeline() {
             activeTab={activeTab}
             onChange={setActiveTab}
             ariaLabel="Pipeline view modes"
-            counts={{
-              'Stage board': filteredJobs.length,
-              'Job table': filteredJobs.length
-            }}
           />
         </div>
 
@@ -320,12 +271,14 @@ export default function Pipeline() {
         <div className="xl:col-span-8 min-w-0">
           <div role="tabpanel" aria-label="Stage board" hidden={activeTab !== 'Stage board'}>
             {activeTab === 'Stage board' && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {STAGE_LANES.map((lane) => {
                   const laneJobs = filteredJobs.filter((j: any) => {
+                    if (lane.id === 'failed') return j.status === 'FAILED';
+                    if (j.status === 'FAILED') return false;
                     if (lane.id === 'active') {
                       return (
-                        (lane.stages.includes(j.current_stage) || j.status === 'FAILED') &&
+                        lane.stages.includes(j.current_stage) &&
                         j.status !== 'COMPLETED' &&
                         j.status !== 'PUBLISHED' &&
                         j.current_stage !== 'QC1'
@@ -398,7 +351,7 @@ export default function Pipeline() {
                                   </span>
                                   <span className="preserve-white absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/65 text-[11px] font-mono text-white">
                                     {isSample ? (
-                                      <Meta className="!gap-x-1.5" items={['20s', styleInfo.code]} />
+                                      <Meta className="!gap-x-1.5" items={['20s sample', styleInfo.shortLabel]} />
                                     ) : (
                                       styleInfo.shortLabel
                                     )}
@@ -464,11 +417,11 @@ export default function Pipeline() {
                                           type="button"
                                           onClick={(e) => {
                                             e.stopPropagation();
-                                            navigate(`/qc1/${job.id}`);
+                                            navigate(`/review/${job.id}`);
                                           }}
                                           className="text-[12px] font-medium text-[var(--ac)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                                         >
-                                          <span>Open QC1</span>
+                                          <span>Review</span>
                                         </button>
                                       )}
                                     </div>
@@ -571,7 +524,7 @@ export default function Pipeline() {
                                 {formatStageLabel(job.current_stage, 'Completed')}
                               </Badge>
                             ) : isQC ? (
-                              <Badge variant="warning">QC1 review</Badge>
+                              <Badge variant="warning">Needs review</Badge>
                             ) : (
                               <Badge variant="info">
                                 {formatStageLabel(job.current_stage, 'Running')}
@@ -631,10 +584,10 @@ export default function Pipeline() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  navigate(`/qc1/${job.id}`);
+                                  navigate(`/review/${job.id}`);
                                 }}
-                                aria-label={`Open job #${job.id} in QC1`}
-                                title="Open in QC1"
+                                aria-label={`Review job #${job.id}`}
+                                title="Review"
                                 className="grid place-items-center w-7 h-7 rounded-md text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)] transition-colors cursor-pointer"
                               >
                                 <ExternalLink size={14} />
@@ -756,7 +709,7 @@ export default function Pipeline() {
                       <Button
                         type="button"
                         variant="primary"
-                        onClick={() => navigate(`/qc1/${inspectedJob.id}`)}
+                        onClick={() => navigate(`/review/${inspectedJob.id}`)}
                         className="mt-2.5 w-full"
                       >
                         Review 20s sample
@@ -789,10 +742,10 @@ export default function Pipeline() {
                     <Button
                       type="button"
                       variant="primary"
-                      onClick={() => navigate(`/qc1/${inspectedJob.id}`)}
+                      onClick={() => navigate(`/review/${inspectedJob.id}`)}
                     >
                       <ExternalLink size={13} />
-                      <span>Open in QC1</span>
+                      <span>Open review</span>
                     </Button>
                   )}
 
@@ -804,16 +757,7 @@ export default function Pipeline() {
                       <Package size={13} className="text-[var(--mu)]" />
                       <span>Export ZIP</span>
                     </a>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => navigate('/create')}
-                    >
-                      <Plus size={13} />
-                      <span>New video</span>
-                    </Button>
-                  )}
+                  ) : null}
                 </div>
               </>
             ) : (

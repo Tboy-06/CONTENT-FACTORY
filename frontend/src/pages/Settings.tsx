@@ -1,4 +1,5 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, lazy, Suspense, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Sun, Moon, Loader2 } from 'lucide-react';
 import {
   useSettings,
@@ -11,6 +12,9 @@ import {
 } from '../api/client';
 import { Button, ConfirmDialog, Tabs, Progress, Meta } from '../components/ui';
 import type { StudioTheme } from '../App';
+
+const SystemStatus = lazy(() => import('./Agents'));
+const SETTINGS_TABS = ['Models & credentials', 'Audio & appearance', 'Network & storage', 'System'];
 
 const VOICE_PROFILES = [
   {
@@ -36,7 +40,7 @@ const VOICE_PROFILES = [
   },
   {
     id: 'am_michael',
-    name: 'Kokoro-82M Michael',
+    name: 'Michael (offline)',
     role: 'Local offline CPU',
     engine: 'ONNX int8 (88 MB)',
     desc: 'Runs locally on CPU with no network requests'
@@ -69,7 +73,12 @@ export default function Settings() {
   const clearCacheMutation = useClearCache();
   const testConnectionMutation = useTestConnection();
 
-  const [activeTab, setActiveTab] = useState('Models & credentials');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'system' ? 'System' : searchParams.get('tab') || 'Models & credentials';
+  const setActiveTab = (tab: string) =>
+    setSearchParams(tab === 'System' ? { tab: 'system' } : tab === 'Models & credentials' ? {} : { tab }, {
+      replace: true
+    });
   const [isConfirmResetOpen, setIsConfirmResetOpen] = useState(false);
   const [showSecrets, setShowSecrets] = useState(false);
   const [testingProvider, setTestingProvider] = useState<ProviderId | null>(null);
@@ -166,14 +175,13 @@ export default function Settings() {
   const activeModelsRoot = initialSettings?.models_root || 'Local models root';
   const tempMb = Number(cache?.temp_mb ?? 0);
 
-  const agyBridge = initialSettings?.antigravity_bridge;
+  // Only the services that need a key you paste in. Built-in playbooks and the local model
+  // are always there, so counting them made the total look better than it was.
   const providerReadiness = [
-    { name: 'Director skills', ready: agyBridge ? agyBridge.status === 'active' : true },
-    { name: 'Gemini AI Studio', ready: Boolean(settings.gemini_key) },
-    { name: 'Pexels HD', ready: Boolean(settings.pexels_key) },
-    { name: 'OpenRouter (:free)', ready: Boolean(settings.openrouter_api_key) },
-    { name: 'Hugging Face ZeroGPU', ready: Boolean(settings.hf_token) },
-    { name: 'Local Spark GGUF', ready: true }
+    { name: 'Gemini', ready: Boolean(settings.gemini_key) },
+    { name: 'Pexels', ready: Boolean(settings.pexels_key) },
+    { name: 'OpenRouter', ready: Boolean(settings.openrouter_api_key) },
+    { name: 'Hugging Face', ready: Boolean(settings.hf_token) }
   ];
   const readyCount = providerReadiness.filter((p) => p.ready).length;
 
@@ -195,17 +203,18 @@ export default function Settings() {
   };
 
   return (
+    <div className="min-h-full flex flex-col max-w-5xl mx-auto w-full pb-10">
     <form
       onSubmit={handleSave}
       action="/api/settings"
       method="POST"
-      className="min-h-full flex flex-col max-w-5xl mx-auto w-full pb-10 space-y-5"
+      className="flex flex-col space-y-5"
     >
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
           <h1 className="text-base font-medium text-[var(--tx)]">Settings</h1>
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
-            Provider credentials, connection probes, voice defaults, appearance, and storage recovery
+            API keys, voice and look, storage, and system status
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -217,17 +226,20 @@ export default function Settings() {
               {saveStatus}
             </span>
           )}
-          <Button type="submit" variant="primary" disabled={updateMutation.isPending}>
-            <span>{updateMutation.isPending ? 'Saving...' : 'Save preferences'}</span>
-          </Button>
+          {activeTab !== 'System' && (
+            <Button type="submit" variant="primary" disabled={updateMutation.isPending}>
+              <span>{updateMutation.isPending ? 'Saving...' : 'Save preferences'}</span>
+            </Button>
+          )}
         </div>
       </div>
 
+      {activeTab !== 'System' && (
       <div className="glass-panel px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
-          <h2 className="text-[13px] font-medium text-[var(--tx)]">Providers</h2>
-          <span className="font-mono text-xs text-[var(--mu)]">
-            {readyCount}/{providerReadiness.length} configured
+          <h2 className="text-[13px] font-medium text-[var(--tx)]">API keys</h2>
+          <span className="text-xs text-[var(--mu)]">
+            {readyCount} of {providerReadiness.length} added
           </span>
         </div>
 
@@ -249,10 +261,11 @@ export default function Settings() {
           ))}
         </div>
       </div>
+      )}
 
       <div className="-mb-2">
         <Tabs
-          tabs={['Models & credentials', 'Audio & appearance', 'Network & storage']}
+          tabs={SETTINGS_TABS}
           activeTab={activeTab}
           onChange={setActiveTab}
           ariaLabel="System settings categories"
@@ -338,25 +351,18 @@ export default function Settings() {
                   <div className="text-[13px] font-medium text-[var(--tx)]">
                     Default routing mode
                   </div>
-                  <Meta
-                    className="text-xs text-[var(--mu)] mt-0.5"
-                    items={[
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="tally" data-state="ok" aria-hidden="true" />
-                        <span>{agyBridge?.synced_skills_count ?? 4} playbooks synced</span>
-                      </span>,
-                      `QC gate: ${agyBridge?.qa_script_available ? 'verified' : 'built-in'}`
-                    ]}
-                  />
+                  <p className="text-xs text-[var(--mu)] mt-0.5">
+                    Which models write the script. Create uses this unless you change it there.
+                  </p>
                 </div>
                 <fieldset className="md:col-span-7 border-0 m-0 p-0">
                   <legend className="visually-hidden-input">Default routing mode</legend>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {[
                       { id: 'auto', label: 'Auto (free)' },
-                      { id: 'antigravity_agent', label: 'Director skills' },
-                      { id: 'openrouter_free', label: 'OpenRouter' },
-                      { id: 'offline_spark', label: 'Local Spark' }
+                      { id: 'antigravity_agent', label: 'Director playbooks' },
+                      { id: 'openrouter_free', label: 'Free cloud models' },
+                      { id: 'offline_spark', label: 'This laptop only' }
                     ].map((m) => {
                       const active = (settings.default_engine_mode || 'auto') === m.id;
                       const id = `settings-engine-${m.id}`;
@@ -812,5 +818,20 @@ export default function Settings() {
         onCancel={() => setIsConfirmResetOpen(false)}
       />
     </form>
+
+      {/* System status has its own forms (router test), so it can't sit inside the settings form. */}
+      {activeTab === 'System' && (
+        <div role="tabpanel" aria-label="System" className="mt-5">
+          <Suspense fallback={<div className="p-10 text-center text-[13px] text-[var(--mu)]">Loading system status...</div>}>
+            <SystemStatus embedded />
+          </Suspense>
+        </div>
+      )}
+
+      <footer className="mt-8 pt-4 border-t border-[var(--ln)] flex gap-4 text-xs text-[var(--mu)]">
+        <Link to="/privacy" className="hover:text-[var(--tx)]">Privacy</Link>
+        <Link to="/terms" className="hover:text-[var(--tx)]">Terms</Link>
+      </footer>
+    </div>
   );
 }

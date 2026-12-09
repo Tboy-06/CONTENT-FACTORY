@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Badge, Button, Meta } from '../components/ui';
+import { Badge, Button } from '../components/ui';
 import {
   Cpu,
   Zap,
@@ -22,7 +22,16 @@ import {
 
 const STAGE_ORDER = ['text', 'vision', 'image', 'speech', 'audio', 'video'];
 
-export default function Agents() {
+/** Engine probes report absolute paths; the folder layout isn't useful on screen. */
+function stripPaths(text?: string): string {
+  return String(text || '')
+    .replace(/[A-Za-z]:[\\/][^\s,;)]*/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\(\s*\)/g, '')
+    .trim();
+}
+
+export default function Agents({ embedded = false }: { embedded?: boolean }) {
   const [selectedAgentIdx, setSelectedAgentIdx] = useState(0);
   const [benchTopic, setBenchTopic] = useState('CIA Project Azorian');
   const [benchHooks, setBenchHooks] = useState<string[]>([]);
@@ -72,14 +81,14 @@ export default function Agents() {
     {
       step: '3',
       name: 'Director planner',
-      role: 'U1–U8 beat and sound plan',
+      role: 'Beat, shot, and sound plan',
       stageKey: 'text',
       primaryEngine: textModel,
       fallbackEngine: 'Spark-X2.5-4B + local playbooks',
       ramProfile: 'Auto-sleeps after 75s idle',
-      ioContract: 'Fact dossier + U1–U8 style -> 3-layer sound & beat manifest',
+      ioContract: 'Fact dossier + style -> beat and sound plan',
       guardrail: 'Applies saved editorial rules and user preferences',
-      desc: 'Structures U1–U8 visual beats, 5-block shot prompts, Foley cues, and 0.40s pre-climax audio cuts.',
+      desc: 'Plans each beat: what is on screen, the shot, the sound effects, and the pauses before big moments.',
       icon: Cpu
     },
     {
@@ -90,9 +99,9 @@ export default function Agents() {
       primaryEngine: `${videoGenStatus?.primary_space || 'Lightricks/LTX-2.5'} + Pexels HD`,
       fallbackEngine: imageModel,
       ramProfile: 'Cloud ZeroGPU + Pillow 2D CPU',
-      ioContract: '5-block prompt -> 1080p parallax, U4 2D, or MP4 clip',
+      ioContract: 'Shot prompt -> 1080p image, 2D drawing, or video clip',
       guardrail: '300 MB scratch cache cap + frame continuity',
-      desc: 'Renders 2-layer archival parallax, U4 2D metaphors, document cards, and free ZeroGPU video clips.',
+      desc: 'Builds the pictures: moving archive photos, 2D drawings, document cards, and free AI video clips.',
       icon: Layers
     },
     {
@@ -172,9 +181,13 @@ export default function Agents() {
     <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <h1 className="text-base font-medium text-[var(--tx)]">Agents</h1>
+          {embedded ? (
+            <h2 className="text-[14px] font-medium text-[var(--tx)]">System status</h2>
+          ) : (
+            <h1 className="text-base font-medium text-[var(--tx)]">System</h1>
+          )}
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
-            Six-stage pipeline architecture, local engine readiness, and free cloud model routing
+            What runs each step of a video, and whether it is ready on this laptop
           </p>
         </div>
 
@@ -197,11 +210,19 @@ export default function Agents() {
         <div className="md:pr-5">
           <span className="text-xs text-[var(--mu)]">Free cloud models</span>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-medium timecode text-[var(--tx)]">{freeCount}</span>
-            <span className="text-xs font-mono text-[var(--mu)]">/ {totalScanned} scanned</span>
+            {totalScanned > 0 ? (
+              <>
+                <span className="text-2xl font-medium timecode text-[var(--tx)]">{freeCount}</span>
+                <span className="text-xs font-mono text-[var(--mu)]">of {totalScanned} checked</span>
+              </>
+            ) : (
+              <span className="text-[15px] font-medium text-[var(--tx)]">Not checked yet</span>
+            )}
           </div>
           <p className="text-xs text-[var(--mu)] mt-1">
-            Verified $0.00 prompt and completion endpoints
+            {totalScanned > 0
+              ? 'Cloud models that cost nothing to use'
+              : 'Press Rescan models to look for free cloud models'}
           </p>
         </div>
 
@@ -269,8 +290,8 @@ export default function Agents() {
                     <span>{stateLabel}</span>
                   </span>
                 </div>
-                <p className="text-xs text-[var(--mu)] truncate" title={eng.detail}>
-                  {eng.detail}
+                <p className="text-xs text-[var(--mu)] truncate" title={stripPaths(eng.detail)}>
+                  {stripPaths(eng.detail)}
                 </p>
               </div>
             );
@@ -282,13 +303,7 @@ export default function Agents() {
       <div className="glass-panel p-5 space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-[14px] font-medium text-[var(--tx)]">Pipeline stages</h2>
-          <Meta
-            className="text-xs text-[var(--mu)]"
-            items={[
-              <span className="font-mono">Stage {activeAgent.step}</span>,
-              activeAgent.name
-            ]}
-          />
+          <span className="text-xs text-[var(--mu)]">Pick a step to see what runs it</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
@@ -341,7 +356,7 @@ export default function Agents() {
               </span>
             </div>
             <span className="font-mono text-xs text-[var(--mu)]">
-              {agySkills?.unified_styles?.length ?? 9} styles (Auto + U1–U8)
+              {agySkills?.unified_styles?.length ?? 9} visual styles
             </span>
           </div>
 
@@ -354,9 +369,6 @@ export default function Agents() {
                   </span>
                   <span className="tally" data-state="ok" aria-hidden="true" />
                 </div>
-                <p className="text-xs text-[var(--mu)] line-clamp-2 leading-snug">
-                  {sk.description}
-                </p>
               </div>
             ))}
           </div>
@@ -370,9 +382,7 @@ export default function Agents() {
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-2.5">
                   <ActiveAgentIcon size={15} className="text-[var(--mu)] shrink-0" />
-                  <span className="font-mono text-xs text-[var(--mu)]">
-                    Stage {activeAgent.step}
-                  </span>
+                  <span className="font-mono text-xs text-[var(--mu)]">{activeAgent.step}</span>
                   <h2 className="text-[15px] font-medium text-[var(--tx)]">
                     {activeAgent.name}
                   </h2>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Send } from 'lucide-react';
+import { ArrowRight, Send } from 'lucide-react';
 import { Button, Badge, Progress, Meta } from '../components/ui';
 import { useConnectivity } from '../lib/connectivity';
 import { useChat, useScoreNiche } from '../api/client';
@@ -134,19 +134,17 @@ export default function Copilot() {
         <div>
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-base font-medium text-[var(--tx)]">Niche scorer</h1>
-            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
-              <span className="tally" data-state={isOnline ? 'ok' : 'warn'} aria-hidden="true" />
-              {isOnline ? 'Online' : 'Offline heuristic'}
-            </span>
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--mu)]">
+                <span className="tally" data-state="warn" aria-hidden="true" />
+                Offline: scores are a rough estimate
+              </span>
+            )}
           </div>
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
             Score a topic across five retention dimensions and hand the winning angle directly to Create
           </p>
         </div>
-        <Button type="button" variant="secondary" onClick={() => navigate('/create')}>
-          <ArrowLeft size={14} />
-          <span>Back to Create</span>
-        </Button>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 flex-1 min-h-[520px]">
@@ -278,7 +276,7 @@ export default function Copilot() {
                 <span className="text-[var(--mu)]">Matched visual style</span>
                 <Meta
                   className="font-mono text-[var(--tx)]"
-                  items={[recommendedStyleMeta.code, recommendedStyleMeta.cpm]}
+                  items={[recommendedStyleMeta.cpm]}
                 />
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -304,17 +302,19 @@ export default function Copilot() {
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[var(--ln)]">
-            <Button
-              type="button"
-              variant="primary"
-              className="w-full justify-center !h-9"
-              onClick={handleOpenInCreate}
-            >
-              <span>{activeTopic ? 'Open brief in Create' : 'Go to Create'}</span>
-              <ArrowRight size={14} />
-            </Button>
-          </div>
+          {activeTopic && (
+            <div className="pt-3 border-t border-[var(--ln)]">
+              <Button
+                type="button"
+                variant="primary"
+                className="w-full justify-center !h-9"
+                onClick={handleOpenInCreate}
+              >
+                <span>Open brief in Create</span>
+                <ArrowRight size={14} />
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </div>

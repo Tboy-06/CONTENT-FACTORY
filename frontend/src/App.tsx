@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { Routes, Route, useNavigate, useLocation, Link } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   PlusCircle,
   AlignEndHorizontal,
   Vault as VaultIcon,
-  Bot,
+  Database,
   Settings as SettingsIcon,
   Menu,
   Search,
@@ -25,7 +25,7 @@ const QC1 = lazy(() => import('./pages/QC1'));
 const Vault = lazy(() => import('./pages/Vault'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Agents = lazy(() => import('./pages/Agents'));
+const Training = lazy(() => import('./pages/Training'));
 const Privacy = lazy(() => import('./pages/Privacy'));
 const Terms = lazy(() => import('./pages/Terms'));
 
@@ -120,26 +120,19 @@ export default function App() {
       j.status === 'AWAITING_APPROVAL' ||
       (j.status === 'RUNNING' && j.current_stage !== 'PUBLISHED')
   ).length;
-  const vaultReadyCount = navJobs.filter(
-    (j: any) =>
-      j.status === 'COMPLETED' ||
-      j.status === 'PUBLISHED' ||
-      j.current_stage === 'QC1' ||
-      j.current_stage === 'READY_TO_PUBLISH'
-  ).length;
 
   const activeRoomName = location.pathname.startsWith('/create')
     ? 'Create'
-    : location.pathname.startsWith('/copilot')
+    : location.pathname.startsWith('/niche-scorer')
     ? 'Niche scorer'
     : location.pathname.startsWith('/pipeline')
     ? 'Pipeline'
-    : location.pathname.startsWith('/qc1')
+    : location.pathname.startsWith('/review')
     ? 'Review'
     : location.pathname.startsWith('/vault')
     ? 'Vault'
-    : location.pathname.startsWith('/agents')
-    ? 'Agents'
+    : location.pathname.startsWith('/training')
+    ? 'Training'
     : location.pathname.startsWith('/settings')
     ? 'Settings'
     : location.pathname.startsWith('/privacy')
@@ -236,18 +229,11 @@ export default function App() {
 
         <NavItem to="/" icon={LayoutDashboard} label="Overview" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
         <NavItem to="/create" icon={PlusCircle} label="Create" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
-        <NavItem to="/copilot" icon={Target} label="Niche scorer" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/niche-scorer" icon={Target} label="Niche scorer" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
         <NavItem to="/pipeline" icon={AlignEndHorizontal} label="Pipeline" badgeCount={pipelineAlertCount} isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
-        <NavItem to="/vault" icon={VaultIcon} label="Vault" badgeCount={vaultReadyCount} isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
-        <NavItem to="/agents" icon={Bot} label="Agents" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/vault" icon={VaultIcon} label="Vault" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/training" icon={Database} label="Training" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
         <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
-
-        {!isCollapsed && (
-          <div className="mt-auto flex items-center gap-4 px-2.5 pt-3 border-t border-[var(--ln)] text-[12px] text-[var(--faint)]">
-            <Link to="/privacy" className="hover:text-[var(--tx)] transition-colors">Privacy</Link>
-            <Link to="/terms" className="hover:text-[var(--tx)] transition-colors">Terms</Link>
-          </div>
-        )}
       </aside>
 
       <div className="flex flex-col min-w-0 h-full overflow-hidden relative">
@@ -378,12 +364,17 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Dashboard globalSearch={globalSearch} />} />
               <Route path="/create" element={<Create />} />
-              <Route path="/copilot" element={<Copilot />} />
-              <Route path="/copilot/:mode" element={<Copilot />} />
+              <Route path="/niche-scorer" element={<Copilot />} />
+              <Route path="/niche-scorer/:mode" element={<Copilot />} />
               <Route path="/pipeline" element={<Pipeline />} />
-              <Route path="/qc1/:id" element={<QC1 />} />
+              <Route path="/review/:id" element={<QC1 />} />
               <Route path="/vault" element={<Vault />} />
-              <Route path="/agents" element={<Agents />} />
+              <Route path="/training" element={<Training />} />
+              {/* Old addresses, kept so bookmarks and saved links still work */}
+              <Route path="/copilot" element={<Navigate to="/niche-scorer" replace />} />
+              <Route path="/copilot/:mode" element={<LegacyRedirect to="/niche-scorer" param="mode" />} />
+              <Route path="/qc1/:id" element={<LegacyRedirect to="/review" param="id" />} />
+              <Route path="/agents" element={<Navigate to="/settings?tab=system" replace />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
@@ -394,4 +385,9 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+function LegacyRedirect({ to, param }: { to: string; param: string }) {
+  const params = useParams();
+  return <Navigate to={`${to}/${params[param] ?? ''}`} replace />;
 }

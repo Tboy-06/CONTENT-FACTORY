@@ -7,7 +7,6 @@ import {
   Search,
   Package,
   ArrowRight,
-  Play,
   ExternalLink,
   X,
   Copy,
@@ -17,8 +16,6 @@ import {
 import {
   useJobs,
   useDeleteJob,
-  useHouseQuotas,
-  useContinueHarvesterMilestone,
   useLearnedRules,
   useTeachDirectorRule,
   useDeleteLearnedRule,
@@ -31,14 +28,14 @@ import {
   Tabs,
   ConfirmDialog,
   Progress,
-  ProgressRing,
   Meta
 } from '../components/ui';
 import { resolveStyleMeta } from '../lib/directorStyles';
+import { findPlayableVideo, hasPlayableVideo } from '../lib/jobs';
 
 const STATUS_FILTERS = [
   { id: 'All', label: 'All videos' },
-  { id: 'READY', label: 'QC1 ready' },
+  { id: 'READY', label: 'Needs review' },
   { id: 'COMPLETED', label: 'Completed' },
   { id: 'PUBLISHED', label: 'Published' }
 ];
@@ -58,7 +55,7 @@ const VOICE_OPTIONS = [
   { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew Multilingual' },
   { id: 'en-US-AvaMultilingualNeural', label: 'Ava Multilingual' },
   { id: 'en-US-BrianMultilingualNeural', label: 'Brian Multilingual' },
-  { id: 'am_michael', label: 'Kokoro-82M Michael (CPU)' }
+  { id: 'am_michael', label: 'Michael (offline)' }
 ];
 
 const TEMPLATE_OPTIONS = [
@@ -109,7 +106,7 @@ function toSentenceLabel(raw?: string, fallback = 'Ready'): string {
 }
 
 function resolveVaultVideoUrl(job: any): string | null {
-  const videoAsset = job?.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video');
+  const videoAsset = findPlayableVideo(job);
   const videoMeta = videoAsset?.metadata || {};
   if (videoMeta.video_url) return videoMeta.video_url;
   if (videoAsset?.path) return `/output/${String(videoAsset.path).split(/[\\/]/).pop()}`;
@@ -119,16 +116,14 @@ function resolveVaultVideoUrl(job: any): string | null {
 export default function Vault() {
   const navigate = useNavigate();
   const { data: jobs = [], isLoading } = useJobs();
-  const { data: houseQuotas } = useHouseQuotas();
   const { data: learnedRulesData } = useLearnedRules();
   const deleteJobMutation = useDeleteJob();
-  const continueMilestoneMutation = useContinueHarvesterMilestone();
   const teachRuleMutation = useTeachDirectorRule();
   const deleteRuleMutation = useDeleteLearnedRule();
   const updatePrefsMutation = useUpdateLearnedPreferences();
 
   const [newRuleInput, setNewRuleInput] = useState('');
-  const [activeTab, setActiveTab] = useState('Media archive');
+  const [activeTab, setActiveTab] = useState('Videos');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [formatFilter, setFormatFilter] = useState<'ALL' | '9:16' | '16:9'>('ALL');
@@ -160,14 +155,8 @@ export default function Vault() {
 
   const vaultJobs = useMemo(
     () =>
-      jobs.filter(
-        (j: any) =>
-          j.status === 'COMPLETED' ||
-          j.status === 'PUBLISHED' ||
-          j.current_stage === 'QC1' ||
-          j.current_stage === 'READY_TO_PUBLISH' ||
-          j.assets?.some((a: any) => a.type === 'VIDEO' || a.type === 'video')
-      ),
+      // Only videos that actually exist on disk; failed jobs and archived files stay out.
+      jobs.filter((j: any) => hasPlayableVideo(j)),
     [jobs]
   );
 
@@ -202,22 +191,8 @@ export default function Vault() {
 
   const screenedVideoUrl = screenedJob ? resolveVaultVideoUrl(screenedJob) : null;
   const screenedVideoMeta =
-    screenedJob?.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata || {};
+    findPlayableVideo(screenedJob)?.metadata || {};
   const screenedDossier = screenedVideoMeta?.fact_dossier || null;
-
-  const qData = houseQuotas?.data;
-  const totalRecords = qData?.total_records ?? 0;
-  const masterTarget = qData?.target_total ?? 0;
-  const milestoneCap = qData?.current_milestone_cap ?? 0;
-  const milestoneStatus = qData?.milestone_status ?? 'IDLE';
-  const isHarvesterLive = Boolean(qData?.harvester_active);
-  const isPausedForRender =
-    Boolean(qData?.render_lock_active) || milestoneStatus === 'PAUSED_FOR_ACTIVE_RENDER';
-  const isAtMilestone =
-    milestoneStatus === 'PAUSED_AT_100K_CHECKPOINT' ||
-    (milestoneCap > 0 && totalRecords >= milestoneCap);
-  const lastHarvested = qData?.last_harvested_item;
-  const houses = qData?.houses || {};
 
   const rules = learnedRulesData?.rules || [];
   const totalRules = learnedRulesData?.total_rules ?? rules.length;
@@ -267,100 +242,28 @@ export default function Vault() {
     <div className="min-h-full flex flex-col pb-10 space-y-5">
       <div className="flex justify-between items-center flex-wrap gap-3 shrink-0">
         <div>
-          <h1 className="text-base font-medium text-[var(--tx)]">
-            Finished renders &amp; learned rules
-          </h1>
+          <h1 className="text-base font-medium text-[var(--tx)]">Vault</h1>
           <p className="text-[var(--mu)] text-[13px] mt-0.5">
-            Archive of rendered videos, editable editorial rules, and 5-house training progress
+            Your rendered videos and the editing rules the studio has learned
           </p>
-        </div>
-
-        <Button type="button" variant="primary" onClick={() => navigate('/create')}>
-          <Plus size={14} />
-          <span>New video</span>
-        </Button>
-      </div>
-
-      <div className="glass-panel p-5 grid grid-cols-1 md:grid-cols-3 gap-5 md:divide-x divide-[var(--ln)]">
-        <div className="md:pr-5">
-          <span className="text-[12px] text-[var(--mu)]">Archived videos</span>
-          <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1">
-            {vaultJobs.length}
-          </div>
-          <p className="text-[12px] text-[var(--mu)] mt-0.5">
-            Finished renders with MP4 and ZIP exports
-          </p>
-        </div>
-
-        <div className="md:px-5">
-          <span className="text-[12px] text-[var(--mu)]">Learned rules</span>
-          <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1">
-            {totalRules}
-          </div>
-          <p className="text-[12px] text-[var(--mu)] mt-0.5">
-            Editorial rules applied to new scripts
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 md:pl-5">
-          <div className="min-w-0">
-            <span className="text-[12px] text-[var(--mu)]">5-house dataset</span>
-            <div className="text-2xl font-medium timecode text-[var(--tx)] mt-1 truncate">
-              {qData ? totalRecords.toLocaleString() : '--'}
-              <span className="text-[13px] font-normal text-[var(--mu)]">
-                {' '}
-                / {milestoneCap > 0 ? milestoneCap.toLocaleString() : '--'}
-              </span>
-            </div>
-            <p className="text-[12px] text-[var(--mu)] mt-0.5 flex items-center gap-2">
-              <span
-                className="tally"
-                data-state={
-                  isAtMilestone || isPausedForRender
-                    ? 'warn'
-                    : isHarvesterLive
-                    ? 'ok'
-                    : undefined
-                }
-                aria-hidden="true"
-              />
-              <span>
-                {isAtMilestone
-                  ? 'Checkpoint reached'
-                  : isPausedForRender
-                  ? 'Paused for active render'
-                  : isHarvesterLive
-                  ? 'Harvester syncing'
-                  : 'Harvester idle'}
-              </span>
-            </p>
-          </div>
-          <ProgressRing
-            value={totalRecords}
-            max={Math.max(1, milestoneCap)}
-            size={52}
-            color={isAtMilestone || isPausedForRender ? 'var(--wa)' : 'var(--ac)'}
-            label="5-house current milestone completion"
-          />
         </div>
       </div>
 
       <div className="-mb-2">
         <Tabs
-          tabs={['Media archive', 'Learned rules', '5-house dataset']}
+          tabs={['Videos', 'Learned rules']}
           activeTab={activeTab}
           onChange={setActiveTab}
           ariaLabel="Vault sections"
           counts={{
-            'Media archive': vaultJobs.length,
-            'Learned rules': totalRules,
-            '5-house dataset': Object.keys(houses).length || 5
+            Videos: vaultJobs.length,
+            'Learned rules': totalRules
           }}
         />
       </div>
 
-      <div role="tabpanel" aria-label="Media archive" hidden={activeTab !== 'Media archive'}>
-        {activeTab === 'Media archive' && (
+      <div role="tabpanel" aria-label="Videos" hidden={activeTab !== 'Videos'}>
+        {activeTab === 'Videos' && (
           <div className="space-y-4">
             <search
               aria-label="Filter archived videos"
@@ -486,10 +389,6 @@ export default function Vault() {
                           <span className="preserve-white absolute top-2.5 right-2.5 text-[11px] font-mono px-2 py-0.5 rounded bg-black/65 text-white border border-white/15">
                             #{job.id}
                           </span>
-                          <span className="preserve-white absolute bottom-2.5 left-2.5 text-[11px] font-medium px-2 py-0.5 rounded bg-black/65 text-white flex items-center gap-1">
-                            <Play size={11} />
-                            <span>Preview</span>
-                          </span>
                           <span className="preserve-white absolute bottom-2.5 right-2.5 text-[11px] timecode px-2 py-0.5 rounded bg-black/65 text-white">
                             {videoMeta.duration
                               ? `${Math.round(videoMeta.duration)}s`
@@ -516,7 +415,7 @@ export default function Vault() {
                                 {job.status === 'PUBLISHED'
                                   ? 'Published'
                                   : job.current_stage === 'QC1'
-                                  ? 'QC1 ready'
+                                  ? 'Needs review'
                                   : toSentenceLabel(job.current_stage, 'Ready')}
                               </Badge>
                               <span className="font-mono text-[12px] text-[var(--mu)]">
@@ -531,12 +430,12 @@ export default function Vault() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  navigate(`/qc1/${job.id}`);
+                                  navigate(`/review/${job.id}`);
                                 }}
                                 className="inline-flex items-center gap-1 text-[12px] font-medium px-2.5 h-7 rounded-md bg-[var(--gl2)] border border-[var(--input-border)] text-[var(--tx)] hover:border-[var(--ac)] transition-colors cursor-pointer"
                               >
                                 <ExternalLink size={12} className="text-[var(--mu)]" />
-                                <span>QC1</span>
+                                <span>Review</span>
                               </button>
 
                               {videoUrl && (
@@ -731,10 +630,10 @@ export default function Vault() {
                           <Button
                             type="button"
                             variant="primary"
-                            onClick={() => navigate(`/qc1/${screenedJob.id}`)}
+                            onClick={() => navigate(`/review/${screenedJob.id}`)}
                           >
                             <ExternalLink size={13} />
-                            <span>Open in QC1</span>
+                            <span>Open review</span>
                           </Button>
                           <a
                             href={`/api/jobs/${screenedJob.id}/export`}
@@ -810,7 +709,7 @@ export default function Vault() {
                   <div>
                     <h2 className="text-[15px] font-medium text-[var(--tx)]">Learned rules</h2>
                     <p className="text-[12px] text-[var(--mu)]">
-                      Corrections from chat, QC1 redos, and manual entries apply to future scripts
+                      Corrections from chat, review redos, and manual entries apply to future scripts
                     </p>
                   </div>
                   <Badge variant="neutral">{filteredRules.length} rules</Badge>
@@ -1033,146 +932,6 @@ export default function Vault() {
                   </Button>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Tab 3: 5-house dataset */}
-      <div role="tabpanel" aria-label="5-house dataset" hidden={activeTab !== '5-house dataset'}>
-        {activeTab === '5-house dataset' && (
-          <div className="space-y-5">
-            <div className="glass-panel p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <span
-                    className="tally"
-                    data-state={
-                      isAtMilestone || isPausedForRender
-                        ? 'warn'
-                        : isHarvesterLive
-                        ? 'ok'
-                        : undefined
-                    }
-                    aria-hidden="true"
-                  />
-                  <span className="text-[14px] font-medium text-[var(--tx)]">Harvester</span>
-                  <Badge
-                    variant={
-                      isAtMilestone
-                        ? 'warning'
-                        : isPausedForRender
-                        ? 'warning'
-                        : isHarvesterLive
-                        ? 'success'
-                        : 'neutral'
-                    }
-                  >
-                    {isAtMilestone
-                      ? 'Checkpoint reached'
-                      : isPausedForRender
-                      ? 'Paused for render'
-                      : isHarvesterLive
-                      ? 'Harvesting'
-                      : 'Idle'}
-                  </Badge>
-                  <span className="text-[12px] timecode text-[var(--mu)]">
-                    {qData ? totalRecords.toLocaleString() : '--'} /{' '}
-                    {masterTarget > 0 ? masterTarget.toLocaleString() : '--'} total target
-                  </span>
-                </div>
-                {lastHarvested && (
-                  <div className="text-[12px] text-[var(--mu)] truncate max-w-3xl">
-                    <Meta
-                      items={[
-                        <>
-                          Latest:{' '}
-                          <span className="font-medium text-[var(--tx)]">
-                            {toSentenceLabel(lastHarvested.house)}
-                          </span>{' '}
-                          / {lastHarvested.sub_room}
-                        </>,
-                        `"${lastHarvested.preview}"`
-                      ]}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {isAtMilestone && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={() => continueMilestoneMutation.mutate()}
-                  disabled={continueMilestoneMutation.isPending}
-                >
-                  <span>
-                    {qData?.milestone_step
-                      ? `Advance milestone (+${qData.milestone_step.toLocaleString()})`
-                      : 'Advance next milestone'}
-                  </span>
-                  <ArrowRight size={13} />
-                </Button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Object.entries(houses).map(([houseKey, houseVal]: [string, any], hIdx) => {
-                const count = houseVal?.count ?? 0;
-                const housePhaseTarget = Math.max(1, Math.round(milestoneCap / 5));
-                const masterHouseTarget = houseVal?.target ?? housePhaseTarget;
-                const isFull = houseVal?.status === 'FULL' || (masterHouseTarget > 0 && count >= masterHouseTarget);
-                const subRooms = houseVal?.sub_rooms || {};
-                const title = toSentenceLabel(houseKey, `House ${hIdx + 1}`);
-
-                return (
-                  <div key={houseKey} className="glass-panel p-5 flex flex-col justify-between gap-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[12px] text-[var(--mu)]">House {hIdx + 1}</span>
-                          <Badge variant={isFull ? 'warning' : 'success'}>
-                            {isFull ? 'Full' : 'Open'}
-                          </Badge>
-                        </div>
-                        <h3 className="text-[15px] font-medium text-[var(--tx)] mt-1.5 truncate">
-                          {title}
-                        </h3>
-                        <div className="timecode text-[12px] text-[var(--mu)] mt-1">
-                          <span className="text-[15px] font-medium text-[var(--tx)]">
-                            {count.toLocaleString()}
-                          </span>{' '}
-                          / {housePhaseTarget.toLocaleString()} phase cap
-                        </div>
-                      </div>
-
-                      <ProgressRing
-                        value={count}
-                        max={housePhaseTarget}
-                        size={54}
-                        color={isFull ? 'var(--wa)' : 'var(--ac)'}
-                        label={`${title} phase quota progress`}
-                      />
-                    </div>
-
-                    {Object.keys(subRooms).length > 0 && (
-                      <div className="pt-3 border-t border-[var(--ln)] pill-row-balance gap-1.5">
-                        {Object.entries(subRooms).map(([srKey, srVal]: [string, any]) => (
-                          <span
-                            key={srKey}
-                            className="text-[12px] font-mono px-2 py-0.5 rounded bg-[var(--gl2)] text-[var(--mu)]"
-                          >
-                            {srKey}:{' '}
-                            <span className="font-medium text-[var(--tx)]">
-                              {(srVal?.count ?? 0).toLocaleString()}
-                            </span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
             </div>
           </div>
         )}

@@ -5,7 +5,7 @@ import {
   RotateCcw,
   Mic,
   Check,
-  Trash2,
+  MoreHorizontal,
   Eye,
   EyeOff,
   ExternalLink,
@@ -26,7 +26,6 @@ import {
   useRerollVisual,
   useRegenerateAudio,
   usePublishJob,
-  useDeleteJobTemp,
   useUploadAnchor,
   useUploadCustomSceneMedia,
   useJobThumbnails,
@@ -69,7 +68,6 @@ export default function QC1() {
   const rerollMutation = useRerollVisual();
   const audioMutation = useRegenerateAudio();
   const publishMutation = usePublishJob();
-  const deleteTempMutation = useDeleteJobTemp();
   const uploadAnchorMutation = useUploadAnchor();
   const uploadCustomMediaMutation = useUploadCustomSceneMedia();
   const { data: thumbnailData, isLoading: isThumbLoading } = useJobThumbnails(id);
@@ -225,7 +223,7 @@ export default function QC1() {
   const voiceName = jobMeta.voice || job.config?.voice || 'en-US-AndrewMultilingualNeural';
   const formatVoiceShort = (v: string) => {
     if (!v) return 'Andrew Multilingual';
-    if (v === 'am_michael' || v.includes('kokoro')) return 'Kokoro-82M Michael';
+    if (v === 'am_michael' || v.includes('kokoro')) return 'Michael (offline)';
     const seg = v.split('-')[2];
     return seg ? seg.replace('MultilingualNeural', ' Multilingual').replace('Neural', '') : v;
   };
@@ -258,11 +256,15 @@ export default function QC1() {
   const freezeCount = Array.isArray(qaReport?.principal_picture_freezes)
     ? qaReport.principal_picture_freezes.length
     : 0;
+  // No measurement means no number: showing the -14 target as if it were measured hid real misses.
   const lufsVal =
-    typeof qaReport?.integrated_lufs === 'number' ? `${qaReport.integrated_lufs.toFixed(1)} LUFS` : '-14.0 LUFS';
+    typeof qaReport?.integrated_lufs === 'number' ? `${qaReport.integrated_lufs.toFixed(1)} LUFS` : 'Not measured';
   const selfHealedCount = Array.isArray(qaReport?.self_healed_beats)
     ? qaReport.self_healed_beats.length
     : 0;
+  // Frozen shots that were found but already repaired don't need the reviewer's attention.
+  const openFreezeCount = Math.max(0, freezeCount - selfHealedCount);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   const pubKit = jobMeta.publishing_kit || pubKitResp?.publishing_kit || null;
 
@@ -453,15 +455,6 @@ export default function QC1() {
     }
   };
 
-  const handleDeleteTemp = async () => {
-    if (!id || deleteTempMutation.isPending) return;
-    try {
-      await deleteTempMutation.mutateAsync(id);
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
   const abTitles: string[] =
     pubKit?.ab_titles?.length > 0
       ? pubKit.ab_titles
@@ -498,29 +491,25 @@ export default function QC1() {
             ) : (
               <Badge variant="neutral">
                 <span className="tally" data-state="live" aria-hidden="true" />
-                <span>QC1 review</span>
+                <span>Needs review</span>
               </Badge>
             )}
-            {jobMeta.fact_dossier && <Badge variant="neutral">Verified dossier</Badge>}
+            {jobMeta.fact_dossier && <Badge variant="neutral">Sources attached</Badge>}
             <Badge variant="neutral">{styleMeta.shortLabel}</Badge>
-            <Badge variant={freezeCount === 0 ? 'success' : 'warning'}>
-              <span
-                className="tally"
-                data-state={freezeCount === 0 ? 'ok' : 'warn'}
-                aria-hidden="true"
-              />
-              <span>{freezeCount === 0 ? '0 freezes' : `${freezeCount} freeze warning`}</span>
-            </Badge>
+            {openFreezeCount > 0 && (
+              <Badge variant="warning">
+                <span className="tally" data-state="warn" aria-hidden="true" />
+                <span>{plural(openFreezeCount, 'frozen shot', 'frozen shots')}</span>
+              </Badge>
+            )}
           </div>
           <div className="text-xs text-[var(--mu)] mt-1">
             <Meta
               items={[
                 <span className="font-mono">Job #{job.id}</span>,
-                styleMeta.label,
                 stylePreset,
                 <span className="timecode">{totalDuration}</span>,
-                `Voice: ${formatVoiceShort(voiceName)}`,
-                <span className="timecode">{lufsVal}</span>
+                `Voice: ${formatVoiceShort(voiceName)}`
               ]}
             />
           </div>
@@ -893,35 +882,33 @@ export default function QC1() {
                     <span className="flex items-center gap-2">
                       <span
                         className="tally"
-                        data-state={freezeCount === 0 ? 'ok' : 'warn'}
+                        data-state={openFreezeCount === 0 ? 'ok' : 'warn'}
                         aria-hidden="true"
                       />
-                      <span>MP4 QA audit</span>
+                      <span>Picture and loudness check</span>
                     </span>
                     <span className="timecode text-[var(--tx)]">{lufsVal}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 text-xs">
                     <div className="glass-subcard px-2.5 py-1.5 flex items-center justify-between">
-                      <span className="text-[var(--mu)]">Top 72% freezes</span>
+                      <span className="text-[var(--mu)]">Frozen shots left</span>
                       <span
                         className={`font-mono font-medium ${
-                          freezeCount === 0 ? 'text-[var(--ok)]' : 'text-[var(--wa)]'
+                          openFreezeCount === 0 ? 'text-[var(--ok)]' : 'text-[var(--wa)]'
                         }`}
                       >
-                        {freezeCount}
+                        {openFreezeCount}
                       </span>
                     </div>
                     <div className="glass-subcard px-2.5 py-1.5 flex items-center justify-between">
-                      <span className="text-[var(--mu)]">Audio cut</span>
+                      <span className="text-[var(--mu)]">Pause before climax</span>
                       <span className="timecode font-medium text-[var(--tx)]">0.40s</span>
                     </div>
                   </div>
                   {selfHealedCount > 0 && (
-                    <div className="text-xs text-[var(--wa)] flex items-center gap-2">
-                      <span className="tally" data-state="warn" aria-hidden="true" />
-                      <span>
-                        Auto-healed <span className="font-mono">{selfHealedCount}</span> frozen beat(s) before QC1
-                      </span>
+                    <div className="text-xs text-[var(--mu)] flex items-center gap-2">
+                      <span className="tally" data-state="ok" aria-hidden="true" />
+                      <span>Fixed {plural(selfHealedCount, 'frozen shot', 'frozen shots')} automatically</span>
                     </div>
                   )}
                 </div>
@@ -972,7 +959,7 @@ export default function QC1() {
                 tabs={['Storyboard & beats', 'Publishing kit']}
                 activeTab={workspaceTab}
                 onChange={setWorkspaceTab}
-                ariaLabel="QC1 workspace views"
+                ariaLabel="Review workspace views"
                 counts={{
                   'Storyboard & beats': displayScenes.length,
                   'Publishing kit': abTitles.length
@@ -1257,50 +1244,6 @@ export default function QC1() {
                             <span>{isRerolling ? 'Stitching...' : 'Re-roll'}</span>
                           </Button>
 
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => handleGenerateBeatAiVideo(idx)}
-                            disabled={
-                              activeAiVideoIndex === idx || isRerolling || activeUploadingIndex === idx
-                            }
-                            className="!h-7 !px-2.5 !text-xs"
-                            title="Generate video clip via Hugging Face ZeroGPU (LTX-2.5 / Wan 2.2) for free"
-                          >
-                            {activeAiVideoIndex === idx ? (
-                              <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
-                            ) : (
-                              <Clapperboard size={12} className="text-[var(--mu)]" />
-                            )}
-                            <span>{activeAiVideoIndex === idx ? 'ZeroGPU...' : 'Motion clip'}</span>
-                          </Button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const fiveBlock =
-                                sc.five_block_prompt ||
-                                formatClientFiveBlockPrompt({
-                                  topic: sc.prompt || sc.text || job.niche,
-                                  styleId: currentStyleId,
-                                  stylePreset,
-                                  aspectRatio: job.config?.format || '9:16',
-                                  anchorName: sc.image_path
-                                });
-                              navigator.clipboard.writeText(fiveBlock);
-                              setCopiedFlowIdx(idx);
-                              setTimeout(() => setCopiedFlowIdx(null), 2000);
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 text-xs font-medium h-7 px-2.5 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors cursor-pointer"
-                            title="Copy 5-block prompt and reference frame spec for Google Flow"
-                          >
-                            {copiedFlowIdx === idx ? (
-                              <Check size={12} className="text-[var(--ok)]" />
-                            ) : (
-                              <Copy size={12} className="text-[var(--mu)]" />
-                            )}
-                            <span>{copiedFlowIdx === idx ? 'Copied' : 'Flow prompt'}</span>
-                          </button>
 
                           <label
                             className="inline-flex items-center justify-center gap-1.5 text-xs font-medium h-7 px-2.5 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors cursor-pointer"
@@ -1320,6 +1263,64 @@ export default function QC1() {
                             )}
                             <span>Replace clip</span>
                           </label>
+                          <details className="relative">
+                            <summary
+                              aria-label={`More actions for beat ${idx + 1}`}
+                              title="More actions"
+                              className="list-none grid place-items-center w-7 h-7 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] cursor-pointer [&::-webkit-details-marker]:hidden"
+                            >
+                              <MoreHorizontal size={13} />
+                            </summary>
+                            <div
+                              className="absolute left-0 mt-1 z-30 min-w-[220px] rounded-md border border-[var(--ln)] bg-[var(--bg)] p-1 shadow-lg"
+                              onClick={(e) => (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open')}
+                            >
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => handleGenerateBeatAiVideo(idx)}
+                                disabled={
+                                  activeAiVideoIndex === idx || isRerolling || activeUploadingIndex === idx
+                                }
+                                className="!h-8 !w-full !justify-start !text-xs !border-0 !bg-transparent hover:!bg-[var(--row-hover)]"
+                                title="Free AI video clip from Hugging Face"
+                              >
+                                {activeAiVideoIndex === idx ? (
+                                  <Loader2 size={12} className="animate-spin text-[var(--mu)]" />
+                                ) : (
+                                  <Clapperboard size={12} className="text-[var(--mu)]" />
+                                )}
+                                <span>{activeAiVideoIndex === idx ? 'Generating...' : 'Make an AI video clip'}</span>
+                              </Button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const fiveBlock =
+                                    sc.five_block_prompt ||
+                                    formatClientFiveBlockPrompt({
+                                      topic: sc.prompt || sc.text || job.niche,
+                                      styleId: currentStyleId,
+                                      stylePreset,
+                                      aspectRatio: job.config?.format || '9:16',
+                                      anchorName: sc.image_path
+                                    });
+                                  navigator.clipboard.writeText(fiveBlock);
+                                  setCopiedFlowIdx(idx);
+                                  setTimeout(() => setCopiedFlowIdx(null), 2000);
+                                }}
+                                className="w-full inline-flex items-center gap-1.5 text-xs font-medium h-8 px-2.5 rounded-md hover:bg-[var(--row-hover)] text-[var(--tx)] transition-colors cursor-pointer"
+                                title="Copy this shot's prompt to paste into Google Flow"
+                              >
+                                {copiedFlowIdx === idx ? (
+                                  <Check size={12} className="text-[var(--ok)]" />
+                                ) : (
+                                  <Copy size={12} className="text-[var(--mu)]" />
+                                )}
+                                <span>{copiedFlowIdx === idx ? 'Copied' : 'Copy prompt for Google Flow'}</span>
+                              </button>
+                            </div>
+                          </details>
                         </div>
 
                         {flowHandoffMap[idx] && (
@@ -1658,25 +1659,12 @@ export default function QC1() {
               items={[
                 <span className="text-[var(--tx)] font-medium">Review sign-off</span>,
                 <span className="timecode">{displayScenes.length} beats</span>,
-                <span className="timecode">{totalDuration}</span>,
-                <span className="timecode">{lufsVal}</span>
+                <span className="timecode">{totalDuration}</span>
               ]}
             />
           </div>
 
           <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto justify-end">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={handleDeleteTemp}
-              disabled={deleteTempMutation.isPending}
-              className="hover:!text-[var(--er)]"
-              title="Delete intermediate frames and temporary files"
-            >
-              <Trash2 size={14} />
-              <span>{deleteTempMutation.isPending ? 'Cleaning...' : 'Clean temp'}</span>
-            </Button>
-
             {activeVideoUrl && (
               <a
                 href={activeVideoUrl}

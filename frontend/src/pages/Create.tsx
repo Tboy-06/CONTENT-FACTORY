@@ -88,9 +88,9 @@ const voices = [
   },
   {
     id: 'am_michael',
-    shortLabel: 'Kokoro-82M Michael',
-    badge: 'Offline CPU',
-    desc: 'Local int8 ONNX weights'
+    shortLabel: 'Michael (offline)',
+    badge: 'Works offline',
+    desc: 'Runs on this laptop, no internet needed'
   }
 ];
 
@@ -109,10 +109,10 @@ const durationTimecodes: Record<string, string> = {
 };
 
 const engineModes = [
-  { id: 'auto', label: 'Auto (free)', desc: 'Synced playbooks with free cloud and local fallback' },
-  { id: 'antigravity_agent', label: 'Director skills', desc: 'Skill playbook routing' },
-  { id: 'openrouter_free', label: 'OpenRouter :free', desc: 'Free-tier model catalog only' },
-  { id: 'offline_spark', label: 'Local Spark CPU', desc: 'Local GGUF weights on CPU' }
+  { id: 'auto', label: 'Auto (free)', desc: 'Free cloud models, falls back to this laptop' },
+  { id: 'antigravity_agent', label: 'Director playbooks', desc: 'Uses your installed directing playbooks' },
+  { id: 'openrouter_free', label: 'Free cloud models', desc: 'OpenRouter free models only' },
+  { id: 'offline_spark', label: 'This laptop only', desc: 'Local model, no internet needed' }
 ];
 
 const STYLE_CATEGORIES = [
@@ -346,7 +346,7 @@ export default function Create() {
             ) {
               clearInterval(interval);
               setActiveStepIndex(4);
-              setTimeout(() => navigate(`/qc1/${jobId}`), 400);
+              setTimeout(() => navigate(`/review/${jobId}`), 400);
             } else if (currentJob.status === 'FAILED') {
               clearInterval(interval);
               setIsGenerating(false);
@@ -387,7 +387,7 @@ export default function Create() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button type="button" variant="secondary" onClick={() => navigate('/copilot')}>
+          <Button type="button" variant="secondary" onClick={() => navigate('/niche-scorer')}>
             <span>Score a niche</span>
           </Button>
           <Button
@@ -650,10 +650,6 @@ export default function Create() {
                   );
                 })}
               </div>
-              <Meta
-                className="text-xs font-mono text-[var(--mu)]"
-                items={[selectedStyleMeta.shortLabel, selectedStyleMeta.cpm]}
-              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -706,9 +702,10 @@ export default function Create() {
           {/* Color grade & narrator voice (with 3s preview) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <fieldset className="glass-panel p-5 border-0 m-0 min-w-0">
-              <legend className="text-[14px] font-medium text-[var(--tx)] p-0 mb-3">
-                Color grade (35mm LUT)
+              <legend className="text-[14px] font-medium text-[var(--tx)] p-0 mb-1">
+                Color grade
               </legend>
+              <p className="text-xs text-[var(--mu)] mb-3">Set by the style you pick. Change it only to override.</p>
 
               <div className="grid grid-cols-1 gap-2">
                 {stylePresets.map((p) => {
@@ -1147,7 +1144,7 @@ export default function Create() {
 
                 <div className="relative z-20 flex items-center justify-between gap-1.5 text-[11px] timecode text-[#dcdcd9]">
                   <span className="px-1.5 py-0.5 rounded bg-black/65 border border-white/10">
-                    <Meta items={[selectedStyleMeta.code, selectedStyleMeta.shortLabel]} />
+                    <Meta items={[selectedStyleMeta.shortLabel]} />
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-black/65 border border-white/10">
                     {selectedStyleMeta.cpm}
@@ -1199,7 +1196,7 @@ export default function Create() {
                   ? 'Rendering video...'
                   : previewSample
                   ? `Render 20s sample (${aspectRatio})`
-                  : `Render ${selectedStyleMeta.code} ${aspectRatio} (${duration})`}
+                  : `Render ${aspectRatio} video (${duration})`}
               </span>
             </button>
 
