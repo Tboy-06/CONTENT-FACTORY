@@ -15,6 +15,14 @@ What it fixes, compared with feeding dataset.jsonl to the notebook directly:
 - Rows with placeholder beat titles ("BEAT 3") or empty text are dropped.
 - A test set is held out per House with a fixed seed, so before/after scores compare
   the same prompts and the model never trains on them.
+
+Your review decisions (feedback.jsonl, written by backend/engine/feedback_log.py) are
+added on top:
+- The latest approved plan of each job becomes a training example, repeated
+  FEEDBACK_REPEAT times.
+- prefs.jsonl gets "chosen / rejected" pairs for preference training (DPO): the approved
+  plan against the model's original when you edited it, and against any plan you
+  rejected for the same job before approving the redo.
 """
 
 import argparse
@@ -30,6 +38,8 @@ TRAINING_DIR = os.path.abspath(os.environ.get("CF_TRAINING_DIR", r"C:\cf_trainin
 RAW_PATH = os.path.join(TRAINING_DIR, "dataset.jsonl")
 TRAIN_PATH = os.path.join(TRAINING_DIR, "train.jsonl")
 EVAL_PATH = os.path.join(TRAINING_DIR, "eval_set.jsonl")
+FEEDBACK_PATH = os.path.join(TRAINING_DIR, "feedback.jsonl")
+PREFS_PATH = os.path.join(TRAINING_DIR, "prefs.jsonl")
 
 # Must match SYSTEM_DIRECTIVE in scripts/colab_finetune_spark_4b_gguf.ipynb and eval_model.py.
 SYSTEM_DIRECTIVE = (
@@ -39,6 +49,8 @@ SYSTEM_DIRECTIVE = (
 )
 
 EVAL_PER_HOUSE = 40
+# Your own approved plans are few next to the harvested rows, so each one is repeated.
+FEEDBACK_REPEAT = 3
 SEED = 3407
 PLACEHOLDER_HEADLINE = re.compile(r'"headline"\s*:\s*"BEAT\s*\d+"', re.IGNORECASE)
 
@@ -140,6 +152,84 @@ def build(raw_path: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Co
     return train, evals, stats
 
 
+def feedback_prompt(rec: Dict[str, Any]) -> str:
+    """Same wording for every feedback example, so pairs share one prompt."""
+    ratio = str(rec.get("aspect_ratio") or "9:16")
+    fmt = "16:9 horizontal YouTube documentary" if ratio == "16:9" else "9:16 vertical short"
+    genre = str(rec.get("genre") or "auto")
+    style = str(rec.get("unified_style") or "auto")
+    dur = rec.get("duration_target") or 45
+    return (
+        f"[HOUSE: HOUSE_2_SCREENWRITER_ARC | SUB_ROOM: review_feedback | GENRE: {genre}]\n"
+        f"Plan a {fmt} of about {dur} seconds about: {rec.get('topic') or 'untitled'}. "
+        f"Style: {style}. Return the narration sentences and their visual beats as JSON."
+    )
+
+
+def plan_answer(plan: Dict[str, Any]) -> str:
+    body = {k: plan[k] for k in ("sentences", "beats") if k in plan}
+    return json.dumps(body, ensure_ascii=False, separators=(", ", ": "))
+
+
+def load_feedback(path: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Counter]:
+    """Training examples and preference pairs from the user's approvals and rejections."""
+    stats: Counter = Counter()
+    if not os.path.exists(path):
+        return [], [], stats
+    by_job: Dict[Any, List[Dict[str, Any]]] = defaultdict(list)
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                stats["feedback_bad_line"] += 1
+                continue
+            by_job[rec.get("job_id")].append(rec)
+
+    examples: List[Dict[str, Any]] = []
+    pairs: List[Dict[str, Any]] = []
+    for job_id, recs in by_job.items():
+        recs.sort(key=lambda r: r.get("timestamp") or 0)
+        approved = [r for r in recs if r.get("type") == "approved" and r.get("approved_plan")]
+        if not approved:
+            stats["feedback_jobs_without_approval"] += 1
+            continue
+        final = approved[-1]
+        prompt = feedback_prompt(final)
+        chosen = plan_answer(final["approved_plan"])
+        messages = [
+            {"role": "system", "content": SYSTEM_DIRECTIVE},
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": chosen},
+        ]
+        for _ in range(FEEDBACK_REPEAT):
+            examples.append({"house": "HOUSE_2_SCREENWRITER_ARC", "source": "review", "job_id": job_id, "messages": messages})
+        stats["feedback_approved_jobs"] += 1
+
+        losers = []
+        first = approved[0]
+        if first.get("edited") and first.get("original_plan"):
+            losers.append(("edited", plan_answer(first["original_plan"])))
+        for r in recs:
+            if r.get("type") == "rejected" and r.get("rejected_plan") and (r.get("timestamp") or 0) <= (final.get("timestamp") or 0):
+                losers.append(("rejected", plan_answer(r["rejected_plan"])))
+        seen_losers = set()
+        for why, rejected in losers:
+            if rejected == chosen or rejected in seen_losers:
+                continue
+            seen_losers.add(rejected)
+            pairs.append({
+                "job_id": job_id,
+                "why": why,
+                "system": SYSTEM_DIRECTIVE,
+                "prompt": prompt,
+                "chosen": chosen,
+                "rejected": rejected,
+            })
+            stats[f"pref_pairs_{why}"] += 1
+    return examples, pairs, stats
+
+
 def write_jsonl(path: str, rows: List[Dict[str, Any]]) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -164,6 +254,8 @@ def main() -> int:
         return 1
 
     train, evals, stats = build(args.input)
+    fb_examples, pairs, fb_stats = load_feedback(FEEDBACK_PATH)
+    stats.update(fb_stats)
 
     if args.keep_eval and os.path.exists(EVAL_PATH):
         with open(EVAL_PATH, "r", encoding="utf-8") as f:
@@ -174,6 +266,13 @@ def main() -> int:
         stats["eval"] = len(evals)
         stats["eval_reused"] = 1
 
+    if fb_examples:
+        # Mixed into training only; the test set stays harvested rows so scores stay comparable.
+        train.extend(fb_examples)
+        random.Random(SEED).shuffle(train)
+        stats["train"] = len(train)
+        stats["train_from_reviews"] = len(fb_examples)
+
     for k in sorted(stats):
         print(f"{k:32} {stats[k]:>7,}")
 
@@ -183,6 +282,9 @@ def main() -> int:
     write_jsonl(TRAIN_PATH, train)
     if not (args.keep_eval and stats.get("eval_reused")):
         write_jsonl(EVAL_PATH, evals)
+    if pairs:
+        write_jsonl(PREFS_PATH, pairs)
+        print(f"Wrote {PREFS_PATH}")
     print(f"Wrote {TRAIN_PATH}")
     print(f"Wrote {EVAL_PATH}")
     return 0

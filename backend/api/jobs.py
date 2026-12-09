@@ -288,7 +288,13 @@ async def approve_job(job_id: int, req: ApproveRequest):
     
     for a in job_approvals:
         await repository.resolve_approval(a.id, ApprovalDecision.APPROVED, "User", req.notes)
-        
+
+    # The approved plan (with any Review edits) becomes training data for the offline model.
+    from backend.engine.feedback_log import record_approval
+    from backend.engine.preview_approval import load_job_manifest
+    approved_manifest = await asyncio.to_thread(load_job_manifest, job_id)
+    await asyncio.to_thread(record_approval, job_id, approved_manifest, req.notes or "", "approve")
+
     await repository.update_job_status(job_id, JobStatus.RUNNING, job.current_stage)
     
     # Auto-advance
@@ -309,6 +315,12 @@ async def reject_job(job_id: int, req: RejectRequest):
 
     for a in job_approvals:
         await repository.resolve_approval(a.id, ApprovalDecision.REJECTED, "User", req.reason)
+
+    # Keep the rejected plan; once the redo is approved, the two form a "this, not that" pair.
+    from backend.engine.feedback_log import record_rejection
+    from backend.engine.preview_approval import load_job_manifest
+    rejected_manifest = await asyncio.to_thread(load_job_manifest, job_id)
+    await asyncio.to_thread(record_rejection, job_id, rejected_manifest, req.reason or "")
 
     # Permanently learn from the user's rejection feedback so this mistake is never repeated
     learned_memory = None
@@ -1518,6 +1530,8 @@ async def promote_preview_sample_to_full_render(job_id: int, req: Optional[Rende
     manifest = await asyncio.to_thread(load_job_manifest, job_id)
     if not manifest:
         raise HTTPException(status_code=409, detail="The sample's script is missing. Re-render the sample")
+    from backend.engine.feedback_log import record_approval
+    await asyncio.to_thread(record_approval, job_id, manifest, "Approved 20s sample", "approve_sample")
     plan = build_approved_full_plan(manifest)
     await asyncio.to_thread(discard_sample_audio, job_id)
     await asyncio.to_thread(save_manifest, plan, get_job_scratch_dir(job_id))

@@ -672,6 +672,9 @@ async def _run_instant_pipeline_locked(
             if preview_sample:
                 manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
             save_manifest(manifest, job_dir)
+            # Keep the model's own plan so later Review edits can be learned from.
+            from backend.engine.feedback_log import snapshot_original_plan
+            snapshot_original_plan(job_id, manifest)
             unload_local_brain()
 
         # Every beat renders at the job's own frame size (custom scripts and older
