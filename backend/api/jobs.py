@@ -74,6 +74,10 @@ class RejectRequest(BaseModel):
     reason: str
     auto_redo: bool = True
 
+class RenderFullRequest(BaseModel):
+    # Fingerprint of the sample the user was looking at when they clicked approve.
+    preview_fingerprint: Optional[str] = None
+
 class ApproveRequest(BaseModel):
     notes: Optional[str] = None
 
@@ -738,10 +742,20 @@ async def get_job_by_id(job_id: int):
         for ap in approvals
     ]
 
+    preview_fingerprint = None
+    cfg = j.config_json or {}
+    if cfg.get("preview_sample") and (j.current_stage or "").upper() == "QC1":
+        from backend.engine.preview_approval import compute_preview_fingerprint
+        try:
+            preview_fingerprint = await asyncio.to_thread(compute_preview_fingerprint, j.id)
+        except Exception:
+            logger.debug("Could not fingerprint preview for job %s", j.id, exc_info=True)
+
     return {
         "id": j.id,
         "niche": j.niche or "Unknown",
         "status": j.status.value.upper() if j.status else "PENDING",
+        "preview_fingerprint": preview_fingerprint,
         "current_stage": j.current_stage.upper() if j.current_stage else "IDEA",
         "config": j.config_json or {},
         "created_at": j.created_at.isoformat() if j.created_at else None,
@@ -1458,11 +1472,23 @@ async def get_job_publishing_kit(job_id: int):
 
 
 @router.post('/{job_id}/render-full')
-async def promote_preview_sample_to_full_render(job_id: int):
+async def promote_preview_sample_to_full_render(job_id: int, req: Optional[RenderFullRequest] = None):
     """
-    Promotes an approved 20-second Sample Preview job to its full target duration (`45s`, `60s`, `3m`, `5m`).
+    Renders the full film from an approved 20-second sample.
+
+    The approval is tied to the exact sample the user reviewed: the request must carry
+    the sample's fingerprint (from GET /api/jobs/{id}), and it is refused if the sample
+    changed since. The full render then reuses the approved script and beats.
     """
-    from backend.tools.instant_pipeline import is_job_running, pipeline_kwargs_from_config
+    from backend.engine.preview_approval import (
+        build_approved_full_plan,
+        compute_preview_fingerprint,
+        discard_sample_audio,
+        load_job_manifest,
+    )
+    from backend.engine.planner import save_manifest
+    from backend.engine.assembler import get_job_scratch_dir
+    from backend.tools.instant_pipeline import is_instant_job_config, is_job_running, pipeline_kwargs_from_config
 
     job = await repository.get_job(job_id)
     if not job:
@@ -1471,15 +1497,42 @@ async def promote_preview_sample_to_full_render(job_id: int):
         raise HTTPException(status_code=409, detail="Job is already rendering")
 
     cfg = dict(job.config_json or {})
+    if not (is_instant_job_config(cfg) and cfg.get("preview_sample")):
+        raise HTTPException(status_code=409, detail="This job is not a 20-second sample, so there is nothing to approve")
+    if (job.current_stage or "").upper() != "QC1":
+        raise HTTPException(status_code=409, detail="The sample hasn't finished rendering yet")
+
+    reviewed = (req.preview_fingerprint if req else None) or ""
+    if not reviewed:
+        raise HTTPException(status_code=400, detail="Open the sample and review it before approving the full render")
+    current = await asyncio.to_thread(compute_preview_fingerprint, job_id)
+    if current is None:
+        raise HTTPException(status_code=409, detail="The sample's video or script files are missing. Re-render the sample")
+    if current != reviewed:
+        raise HTTPException(status_code=409, detail="The sample changed after you opened it. Reload the page and review it again")
+
+    manifest = await asyncio.to_thread(load_job_manifest, job_id)
+    if not manifest:
+        raise HTTPException(status_code=409, detail="The sample's script is missing. Re-render the sample")
+    plan = build_approved_full_plan(manifest)
+    await asyncio.to_thread(discard_sample_audio, job_id)
+    await asyncio.to_thread(save_manifest, plan, get_job_scratch_dir(job_id))
+
     full_duration = str(cfg.get("full_target_duration") or cfg.get("duration") or "60s")
     cfg["preview_sample"] = False
     cfg["mode"] = "Full Production (Promoted from Sample)"
+    cfg["approved_preview"] = {"fingerprint": current, "approved_at": int(time.time())}
     await repository.update_job_config(job_id, cfg)
+
+    pending = [a for a in await repository.get_pending_approvals() if a.job_id == job_id]
+    for a in pending:
+        await repository.resolve_approval(a.id, ApprovalDecision.APPROVED, "User", "Approved 20s sample for full render")
     await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
 
     spawn(
         run_instant_pipeline(
             job_id=job_id,
+            approved_plan=plan,
             **pipeline_kwargs_from_config(job.niche, cfg, duration=full_duration, preview_sample=False),
         ),
         name=f"promote-job-{job_id}",
@@ -1488,7 +1541,7 @@ async def promote_preview_sample_to_full_render(job_id: int):
         "status": "RUNNING",
         "job_id": job_id,
         "full_duration": full_duration,
-        "message": f"Full {full_duration} documentary render started for Job #{job_id}",
+        "message": f"Full {full_duration} render started from the approved sample for Job #{job_id}",
     }
 
 

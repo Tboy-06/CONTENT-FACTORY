@@ -1161,6 +1161,23 @@ async def _assemble_final_pass2_inner(
     for sfx_p in sfx_input_paths:
         cmd_master.extend(["-i", sfx_p])
 
+    # What the master mix is supposed to contain, for the delivery check after encoding.
+    planned_sfx = [
+        str(b.get("sfx")).strip() for b in all_beats
+        if str(b.get("sfx") or "").strip() and str(b.get("sfx")).strip().lower() != "none"
+    ]
+    render_report: Dict[str, Any] = {
+        "renderer": "pass2",
+        "captions_burned": bool(ass_path and os.path.exists(ass_path)),
+        "music_path": bgm_path if has_bgm else None,
+        "sfx_planned": len(planned_sfx),
+        "sfx_mixed": len(sfx_input_paths),
+        "sfx_missing_files": sorted({
+            os.path.basename(n) for n in planned_sfx
+            if not os.path.exists(os.path.join(SFX_DIR, os.path.basename(n)))
+        }),
+    }
+
     filter_complex = [audio_fc]
 
     # Unified lighting polish + active-word .ASS subtitle burn with bundled studio fontsdir
@@ -1221,8 +1238,16 @@ async def _assemble_final_pass2_inner(
             if res_fb.returncode == 0 and os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 0:
                 logger.info(f"[assembler] Pass 2 fallback merge complete: {output_mp4}")
                 success = True
+                # The fallback keeps only picture + narration: no captions, music or SFX.
+                render_report.update({
+                    "renderer": "fallback_merge",
+                    "captions_burned": False,
+                    "music_path": None,
+                    "sfx_mixed": 0,
+                })
 
     if success:
+        manifest["render_report"] = render_report
         # Upgrade #2: Post-Render Principal-Picture Freeze & Loudness QA + Single-Pass Beat Self-Repair
         try:
             qa_report = await asyncio.to_thread(audit_encoded_mp4, output_mp4, 2.5)

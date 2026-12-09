@@ -18,7 +18,6 @@ import {
   useJobs,
   useDeleteJob,
   useClearAllJobs,
-  useRenderFullDocumentary,
   useCancelJob,
   useRetryJob
 } from '../api/client';
@@ -124,7 +123,6 @@ export default function Pipeline() {
   const { data: jobs = [], isLoading, isError, refetch } = useJobs();
   const deleteJobMutation = useDeleteJob();
   const clearAllMutation = useClearAllJobs();
-  const renderFullMutation = useRenderFullDocumentary();
   const cancelJobMutation = useCancelJob();
   const retryJobMutation = useRetryJob();
 
@@ -751,19 +749,19 @@ export default function Pipeline() {
                       {inspectedError}
                     </div>
                   )}
-                  {Boolean(inspectedJob.config?.preview_sample) && !inspectedIsFailed && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      disabled={renderFullMutation.isPending}
-                      onClick={() => renderFullMutation.mutate(inspectedJob.id)}
-                      className="mt-2.5 w-full"
-                    >
-                      {renderFullMutation.isPending
-                        ? 'Starting full render...'
-                        : `Approve 20s sample, render full (${inspectedJob.config?.full_target_duration || inspectedJob.config?.duration || '60s'})`}
-                    </Button>
-                  )}
+                  {Boolean(inspectedJob.config?.preview_sample) &&
+                    !inspectedIsFailed &&
+                    String(inspectedJob.current_stage || '').toUpperCase() === 'QC1' && (
+                      // Approval happens on the review page, where the sample is actually watched.
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => navigate(`/qc1/${inspectedJob.id}`)}
+                        className="mt-2.5 w-full"
+                      >
+                        Review 20s sample
+                      </Button>
+                    )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">

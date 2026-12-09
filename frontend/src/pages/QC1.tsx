@@ -36,6 +36,7 @@ import {
   useRollbackManifest,
   useJobPublishingKit,
   useRenderFullDocumentary,
+  usePreviewFingerprint,
   useRejectAndRedoJob
 } from '../api/client';
 import { Button, Badge, Card, Tabs, Meta } from '../components/ui';
@@ -74,6 +75,7 @@ export default function QC1() {
   const { data: thumbnailData, isLoading: isThumbLoading } = useJobThumbnails(id);
   const { data: pubKitResp } = useJobPublishingKit(id);
   const renderFullMutation = useRenderFullDocumentary();
+  const previewFingerprintQuery = usePreviewFingerprint(id);
   const rejectRedoMutation = useRejectAndRedoJob();
   const [showRedoDrawer, setShowRedoDrawer] = useState(false);
   const [redoFeedback, setRedoFeedback] = useState('');
@@ -236,10 +238,23 @@ export default function QC1() {
   const styleMeta = resolveStyleMeta(currentStyleId);
 
   const isPreviewSample = Boolean(jobMeta.is_preview_sample || job.config?.preview_sample);
+  const previewFingerprint = previewFingerprintQuery.data ?? null;
   const fullTargetDuration =
     jobMeta.full_target_duration || job.config?.full_target_duration || job.config?.duration || '60s';
 
   const qaReport = jobMeta.qa_report || null;
+  // Result of checking the encoded MP4 for picture, sync, captions, SFX and music.
+  const deliveryCheck: {
+    ok: boolean;
+    items: Record<string, { status: 'pass' | 'fail' | 'not_checked'; detail: string }>;
+  } | null = jobMeta.delivery_check || null;
+  const deliveryLabels: Record<string, string> = {
+    picture: 'Picture',
+    sound_sync: 'Sound sync',
+    captions: 'Captions',
+    sfx: 'Sound effects',
+    music: 'Music',
+  };
   const freezeCount = Array.isArray(qaReport?.principal_picture_freezes)
     ? qaReport.principal_picture_freezes.length
     : 0;
@@ -641,10 +656,11 @@ export default function QC1() {
           <Button
             type="button"
             variant="primary"
-            disabled={renderFullMutation.isPending}
+            disabled={renderFullMutation.isPending || !previewFingerprint}
+            title={previewFingerprint ? undefined : 'The sample is still loading or its files are missing'}
             onClick={async () => {
-              if (!id) return;
-              await renderFullMutation.mutateAsync(id);
+              if (!id || !previewFingerprint) return;
+              await renderFullMutation.mutateAsync({ jobId: id, previewFingerprint });
               navigate('/pipeline');
             }}
             className="shrink-0"
@@ -907,6 +923,40 @@ export default function QC1() {
                         Auto-healed <span className="font-mono">{selfHealedCount}</span> frozen beat(s) before QC1
                       </span>
                     </div>
+                  )}
+                </div>
+
+                {/* Delivery check: what is actually inside the encoded MP4 */}
+                <div className="w-full glass-panel p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 font-medium text-[var(--tx)]">
+                    <span
+                      className="tally"
+                      data-state={!deliveryCheck ? 'live' : deliveryCheck.ok ? 'ok' : 'warn'}
+                      aria-hidden="true"
+                    />
+                    <span>Delivery check</span>
+                  </div>
+                  {deliveryCheck ? (
+                    <ul className="space-y-1.5">
+                      {Object.entries(deliveryCheck.items).map(([key, item]) => (
+                        <li key={key} className="flex items-start justify-between gap-3">
+                          <span className="text-[var(--mu)] shrink-0">{deliveryLabels[key] || key}</span>
+                          <span
+                            className={`text-right ${
+                              item.status === 'pass'
+                                ? 'text-[var(--ok)]'
+                                : item.status === 'fail'
+                                  ? 'text-[var(--er)]'
+                                  : 'text-[var(--mu)]'
+                            }`}
+                          >
+                            {item.detail}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[var(--mu)]">Not checked. Videos rendered before this check was added have no result.</p>
                   )}
                 </div>
               </>

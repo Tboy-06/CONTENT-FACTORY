@@ -805,10 +805,26 @@ export function useJobPublishingKit(jobId?: string | number) {
   });
 }
 
+// Fingerprint of a finished 20s sample (null while rendering or when files are missing).
+// Keyed under 'jobs' so any job refresh also refreshes it.
+export function usePreviewFingerprint(jobId?: string | number, enabled = true) {
+  return useQuery({
+    queryKey: ['jobs', String(jobId ?? ''), 'preview-fingerprint'],
+    queryFn: async (): Promise<string | null> => {
+      if (!jobId) return null;
+      const detail: { preview_fingerprint?: string | null } = await api.get(`/api/jobs/${jobId}`);
+      return detail?.preview_fingerprint ?? null;
+    },
+    enabled: Boolean(jobId) && enabled,
+  });
+}
+
 export function useRenderFullDocumentary() {
   return useMutation({
-    mutationFn: async (jobId: string | number) => {
-      return await api.post(`/api/jobs/${jobId}/render-full`);
+    // previewFingerprint identifies the exact sample the user reviewed; the backend
+    // refuses the full render if the sample changed since.
+    mutationFn: async ({ jobId, previewFingerprint }: { jobId: string | number; previewFingerprint: string }) => {
+      return await api.post(`/api/jobs/${jobId}/render-full`, { preview_fingerprint: previewFingerprint });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });

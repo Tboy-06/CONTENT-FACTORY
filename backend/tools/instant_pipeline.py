@@ -233,9 +233,12 @@ def trim_manifest_for_preview_sample(
     `full_planned_sentences` on disk so the user can approve hook, voice, and grade in ~18s on CPU
     and promote to full `3m`/`5m` render with 1 click.
     """
+    import copy
+
     out = dict(manifest)
-    sentences = list(out.get("sentences") or [])
-    out["full_planned_sentences"] = sentences
+    # Deep copies: the sample's cut-point flags below must not leak into the full plan.
+    sentences = copy.deepcopy(list(out.get("sentences") or []))
+    out["full_planned_sentences"] = copy.deepcopy(sentences)
     kept_sentences: List[Dict[str, Any]] = []
     kept_beats: List[Dict[str, Any]] = []
     acc_sec = 0.0
@@ -254,12 +257,24 @@ def trim_manifest_for_preview_sample(
     if kept_beats:
         kept_beats[-1]["is_climax_entry"] = True
         kept_beats[-1]["audio_cut_before_sec"] = 0.40
+        out["preview_cut_beat_id"] = kept_beats[-1].get("id")
 
     out["sentences"] = kept_sentences
     out["beats"] = kept_beats
     out["is_preview_sample"] = True
     out["preview_max_seconds"] = max_seconds
     return out
+
+
+def stamp_beat_aspect_ratio(manifest: Dict[str, Any], aspect_ratio: str) -> None:
+    """Sets every beat's aspect_ratio to the job's ratio (sentence beats and the flat list)."""
+    for s in manifest.get("sentences") or []:
+        for b in s.get("beats") or []:
+            if isinstance(b, dict):
+                b["aspect_ratio"] = aspect_ratio
+    for b in manifest.get("beats") or []:
+        if isinstance(b, dict):
+            b["aspect_ratio"] = aspect_ratio
 
 
 _CANCELLED_JOB_IDS: set[int] = set()
@@ -387,6 +402,7 @@ def build_manifest_from_custom_script(
                 "camera_movement": "dolly_vertigo",
                 "duration": half_dur,
                 "sfx": "thud.wav",
+                "aspect_ratio": aspect_ratio,
             }
         else:
             b1 = {
@@ -397,6 +413,7 @@ def build_manifest_from_custom_script(
                 "highlight": highlight,
                 "duration": half_dur,
                 "sfx": "click.wav" if s_idx % 2 == 0 else "whoosh.wav",
+                "aspect_ratio": aspect_ratio,
             }
 
         b2: Dict[str, Any] = {
@@ -408,6 +425,7 @@ def build_manifest_from_custom_script(
             "camera_movement": cam_moves[(s_idx - 1) % len(cam_moves)],
             "duration": half_dur,
             "sfx": "whoosh.wav",
+            "aspect_ratio": aspect_ratio,
         }
 
         healed = apply_learned_preferences_to_beats([b1, b2], topic=topic)
@@ -432,8 +450,32 @@ def build_manifest_from_custom_script(
     }
 
 
-async def render_video_from_scenes(job_id: int, scenes: List[Dict[str, Any]], audio_path: str, final_video_path: str) -> bool:
-    """Assembles final 9:16 vertical MP4 from scene images and video clips with audio via FFmpeg."""
+def fit_frame_filter(in_label: str, out_label: str, width: int, height: int) -> str:
+    """
+    FFmpeg filter that fits any media into width x height without cropping it: the
+    whole picture is scaled to fit, over a blurred, zoomed copy filling the frame.
+    """
+    return (
+        f"[{in_label}]setpts=PTS-STARTPTS,split=2[{out_label}bg][{out_label}fg];"
+        f"[{out_label}bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},boxblur=20:2,eq=brightness=-0.08[{out_label}bgb];"
+        f"[{out_label}fg]scale={width}:{height}:force_original_aspect_ratio=decrease[{out_label}fgs];"
+        f"[{out_label}bgb][{out_label}fgs]overlay=(W-w)/2:(H-h)/2,setsar=1[{out_label}];"
+    )
+
+
+def frame_size_for_ratio(aspect_ratio: str) -> tuple[int, int]:
+    return (1920, 1080) if aspect_ratio == "16:9" else (1080, 1920)
+
+
+async def render_video_from_scenes(
+    job_id: int,
+    scenes: List[Dict[str, Any]],
+    audio_path: str,
+    final_video_path: str,
+    aspect_ratio: str = "9:16",
+) -> bool:
+    """Backup renderer: joins scene images/clips with narration at the job's own frame size."""
     cmd = ["ffmpeg", "-y", "-i", audio_path]
     for sc in scenes:
         path = sc.get("video_path") or sc.get("image_path")
@@ -444,8 +486,9 @@ async def render_video_from_scenes(job_id: int, scenes: List[Dict[str, Any]], au
         else:
             cmd.extend(["-loop", "1", "-t", str(dur), "-i", path])
 
+    out_w, out_h = frame_size_for_ratio(aspect_ratio)
     filter_inputs = "".join(
-        f"[{i+1}:v]setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v{i}];"
+        fit_frame_filter(f"{i+1}:v", f"v{i}", out_w, out_h)
         for i in range(len(scenes))
     )
     concat_inputs = "".join(f"[v{i}]" for i in range(len(scenes)))
@@ -481,6 +524,7 @@ async def run_instant_pipeline(
     duration: str = "45s",
     genre: str = "auto",
     preview_sample: bool = False,
+    approved_plan: Optional[Dict[str, Any]] = None,
     engine_mode: str = "auto",
     resume_checkpoint: bool = False,
     custom_script: Optional[str] = None,
@@ -511,6 +555,7 @@ async def run_instant_pipeline(
             engine_mode=engine_mode,
             resume_checkpoint=resume_checkpoint,
             custom_script=custom_script,
+            approved_plan=approved_plan,
         )
     finally:
         _RUNNING_JOB_IDS.discard(job_id)
@@ -545,6 +590,7 @@ async def _run_instant_pipeline_locked(
     engine_mode: str,
     resume_checkpoint: bool,
     custom_script: Optional[str],
+    approved_plan: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     logger.info(f"[Instant Pipeline] Starting high-retention documentary generation for Job {job_id}: '{topic}' ({aspect_ratio}, {duration}, genre={genre})")
     await _mark_job_as_instant(job_id)
@@ -577,7 +623,19 @@ async def _run_instant_pipeline_locked(
 
         _raise_if_cancelled(job_id)
 
-        if cached_manifest and isinstance(cached_manifest, dict) and cached_manifest.get("sentences"):
+        if approved_plan and approved_plan.get("sentences"):
+            # Full render of an approved sample: reuse exactly the script and beats the
+            # user approved instead of planning a new film.
+            await repository.create_stage(job_id, "SCRIPT")
+            await repository.update_job_status(job_id, JobStatus.RUNNING, "SCRIPT")
+            manifest = dict(approved_plan)
+            manifest["job_id"] = job_id
+            manifest["aspect_ratio"] = aspect_ratio
+            manifest["full_target_duration"] = duration
+            unified_style = manifest.get("unified_style") or normalize_unified_style(genre, topic=topic, resolve_auto=True)
+            manifest["unified_style"] = unified_style
+            save_manifest(manifest, job_dir)
+        elif cached_manifest and isinstance(cached_manifest, dict) and cached_manifest.get("sentences"):
             logger.info(f"[Instant Pipeline] Fail-Safe Resume: Reusing saved SCRIPT manifest checkpoint for Job #{job_id}")
             manifest = cached_manifest
             unified_style = manifest.get("unified_style") or normalize_unified_style(genre, topic=topic, resolve_auto=True)
@@ -615,6 +673,11 @@ async def _run_instant_pipeline_locked(
                 manifest = trim_manifest_for_preview_sample(manifest, max_seconds=20.0)
             save_manifest(manifest, job_dir)
             unload_local_brain()
+
+        # Every beat renders at the job's own frame size (custom scripts and older
+        # manifests had no per-beat ratio and silently fell back to 9:16).
+        manifest["aspect_ratio"] = aspect_ratio
+        stamp_beat_aspect_ratio(manifest, aspect_ratio)
 
         _raise_if_cancelled(job_id)
 
@@ -695,7 +758,32 @@ async def _run_instant_pipeline_locked(
         assembled = await assemble_final_pass2(manifest, job_dir, final_video_path)
         if not assembled or not os.path.exists(final_video_path):
             logger.warning(f"[Instant Pipeline] Fallback render engaging for Job {job_id}")
-            await render_video_from_scenes(job_id, scenes, voice_path, final_video_path)
+            await render_video_from_scenes(job_id, scenes, voice_path, final_video_path, aspect_ratio=aspect_ratio)
+            # The scene fallback has narration only: no captions, music or sound effects.
+            manifest["render_report"] = {
+                "renderer": "fallback_scenes",
+                "captions_burned": False,
+                "music_path": None,
+                "sfx_planned": sum(
+                    1 for s in manifest.get("sentences", []) for b in s.get("beats", [])
+                    if str(b.get("sfx") or "").strip().lower() not in ("", "none")
+                ),
+                "sfx_mixed": 0,
+                "sfx_missing_files": [],
+            }
+
+        # Check the real file for captions, sound effects, music and sync before review.
+        from backend.engine.delivery_check import check_delivery
+        try:
+            delivery_check = await asyncio.to_thread(check_delivery, final_video_path, manifest)
+        except Exception as dc_err:
+            logger.warning(f"[Instant Pipeline] Delivery check could not run for Job {job_id}: {dc_err}")
+            delivery_check = None
+        manifest["delivery_check"] = delivery_check
+        if delivery_check and not delivery_check.get("ok"):
+            failed = [k for k, v in delivery_check["items"].items() if v.get("status") == "fail"]
+            logger.warning(f"[Instant Pipeline] Job {job_id} delivery check failed: {', '.join(failed)}")
+        save_manifest(manifest, job_dir)
 
         # Verify master MP4 and ensure intermediate build files are purged to protect D: drive
         if os.path.exists(final_video_path) and os.path.getsize(final_video_path) > 0:
@@ -763,6 +851,8 @@ async def _run_instant_pipeline_locked(
             "thumbnails": thumbnails_data,
             "publishing_kit": publishing_kit,
             "qa_report": manifest.get("qa_report"),
+            "delivery_check": manifest.get("delivery_check"),
+            "render_report": manifest.get("render_report"),
             "sound_architecture": manifest.get("sound_architecture"),
             "opencut_timeline": opencut_path,
             "manifest_path": os.path.join(job_dir, "manifest.json"),
