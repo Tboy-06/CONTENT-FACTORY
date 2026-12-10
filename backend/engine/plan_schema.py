@@ -30,8 +30,8 @@ Strict Visual Choreography Rules:
    - "evidence_board": Dark forensic pinboard with entity suspect nodes and connecting red yarn lines.
    - "map_flyover": Tactical geopolitical vector grid with targeting reticle, coordinates, and radar beacon.
    - "motion_card" (templates: "red_slam_word", "stat_counter", "3_item_list", "quote_box", "workflow_stepper", "star_badge") with "headline", "highlight", and sfx ("thud.wav" or "whoosh.wav").
-   - "treated_image": With explicit "visual_prompt", "grade" ("hard_bw"|"teal_split"|"amber"|"skit_warm"|"action_crush"|"cinema_scope"), and "camera_movement" ("orbital"|"dolly_vertigo"|"rack_focus_bokeh"|"snap_zoom"|"camera_shake").
-   - "broll_video": Free moving B-roll with "broll_query" and "visual_prompt".
+   - "treated_image": With explicit "visual_prompt", "grade" ("hard_bw"|"teal_split"|"amber"|"skit_warm"|"action_crush"|"cinema_scope"), and "camera_movement" ("push_in"|"orbital"|"dolly_vertigo"|"rack_focus_bokeh"|"snap_zoom"|"camera_shake").
+   - "broll_video": Free moving B-roll with "search_query" and "visual_prompt".
 
 Ensure high visual variety: every 2-3 beats must alternate between motion cards/highlighters and 3D treated imagery.
 
@@ -41,21 +41,19 @@ Images: every "hero_hook", "treated_image" and "broll_video" beat needs BOTH:
      No camera or style words. Different beats about the same subject should use different angles of it.
    - "visual_prompt": the subject first, then the look (e.g. "The Glomar Explorer ship at sea, 1970s archival photo, grainy").
      Used only to generate an image when no real one is found.
+   Every other beat (motion cards, scans, boards, maps) sets both to "".
 
 Return ONLY a valid JSON object matching this schema:
 {
   "topic": string,
-  "style": "editor-v1",
-  "genre": "crime_doc",
-  "duration_target": 45.0,
   "sentences": [
     {
-      "id": 1,
       "text": "Spoken sentence text...",
       "beats": [
         {
-          "id": "beat_01",
           "type": "motion_card",
+          "search_query": "",
+          "visual_prompt": "",
           "template": "red_slam_word",
           "headline": "SHORT UPPERCASE HEADLINE",
           "highlight": "KEYWORD FOCUS",
@@ -63,12 +61,11 @@ Return ONLY a valid JSON object matching this schema:
           "sfx": "thud.wav"
         },
         {
-          "id": "beat_02",
           "type": "treated_image",
           "search_query": "Glomar Explorer 1974",
           "visual_prompt": "The Glomar Explorer salvage ship at sea in 1974, archival documentary photo, 35mm grain, slow push-in",
           "grade": "hard_bw",
-          "camera_movement": "slow_zoom_in",
+          "camera_movement": "push_in",
           "duration": 1.6,
           "sfx": "click.wav"
         }
