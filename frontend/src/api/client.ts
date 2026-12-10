@@ -284,10 +284,11 @@ export function useClearCache() {
 
 export function useRerollVisual() {
   return useMutation({
-    mutationFn: async ({ jobId, sceneIndex, customPrompt, stylePreset }: { jobId: string | number, sceneIndex: number, customPrompt?: string, stylePreset?: string }) => {
+    mutationFn: async ({ jobId, sceneIndex, customPrompt, searchQuery, stylePreset }: { jobId: string | number, sceneIndex: number, customPrompt?: string, searchQuery?: string, stylePreset?: string }) => {
       return await api.post(`/api/jobs/${jobId}/reroll-visual`, {
         scene_index: sceneIndex,
         custom_prompt: customPrompt,
+        search_query: searchQuery,
         style_preset: stylePreset,
       });
     },

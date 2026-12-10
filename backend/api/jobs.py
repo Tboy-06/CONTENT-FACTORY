@@ -35,6 +35,7 @@ class BrainstormRequest(BaseModel):
 class RerollVisualRequest(BaseModel):
     scene_index: int
     custom_prompt: Optional[str] = None
+    search_query: Optional[str] = None
     style_preset: Optional[str] = "Dark Documentary"
 
 class GenerateBeatVideoRequest(BaseModel):
@@ -565,10 +566,16 @@ async def _rebuild_job_via_pass2(
         img_cand = resolve_local_media_path(sc.get("image_path"))
         if idx in mod_set:
             b["_force_reroll"] = True
-            # A re-roll should show a different picture: a new prompt searches for its own
-            # subject; the same prompt moves on to the next search result.
+            # A re-roll should show a different picture: a photo search typed by the user wins,
+            # then a new prompt searches for its own subject; otherwise the same search moves
+            # on to the next result.
             from backend.engine.image_search import clean_search_query
-            new_query = clean_search_query(sc["prompt"]) if prompt_changed else ""
+            typed_query = clean_search_query(sc.get("search_query") or "")
+            new_query = ""
+            if typed_query and typed_query != (b.get("search_query") or ""):
+                new_query = typed_query
+            elif prompt_changed:
+                new_query = clean_search_query(sc["prompt"])
             if new_query:
                 b["search_query"] = new_query
                 b["search_variant"] = 0
@@ -912,6 +919,8 @@ async def reroll_visual(job_id: int, req: RerollVisualRequest):
         except Exception:
             logger.debug("Ignored non-fatal error", exc_info=True)
         sc["prompt"] = req.custom_prompt
+    if req.search_query is not None:
+        sc["search_query"] = req.search_query.strip()
     sc.pop("video_path", None)
 
     video_url, scenes, _ = await _rebuild_job_via_pass2(

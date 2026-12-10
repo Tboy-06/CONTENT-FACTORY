@@ -296,6 +296,17 @@ export default function QC1() {
     });
   };
 
+  const handleSceneSearchChange = (index: number, newQuery: string) => {
+    setHasUnsavedEdits(true);
+    setEditedScenes((prev) => {
+      const updated = [...prev];
+      if (updated[index]) {
+        updated[index] = { ...updated[index], search_query: newQuery };
+      }
+      return updated;
+    });
+  };
+
   const handleSceneDurationDelta = (index: number, delta: number) => {
     setHasUnsavedEdits(true);
     setEditedScenes((prev) => {
@@ -326,6 +337,7 @@ export default function QC1() {
         jobId: id,
         sceneIndex,
         customPrompt: targetScene?.prompt,
+        searchQuery: targetScene?.search_query,
         stylePreset
       });
 
@@ -1217,6 +1229,29 @@ export default function QC1() {
                                 placeholder="Visual prompt for this beat..."
                               />
                             </div>
+
+                            {!['motion_card', 'declassified_scan', 'evidence_board', 'map_flyover'].includes(sc.beat_type) && (
+                              <div className="space-y-1">
+                                <label
+                                  htmlFor={`photo-search-${idx}`}
+                                  className="text-xs font-medium text-[var(--mu)]"
+                                >
+                                  Photo search
+                                </label>
+                                <input
+                                  id={`photo-search-${idx}`}
+                                  type="text"
+                                  value={sc.search_query || ''}
+                                  onChange={(e) => handleSceneSearchChange(idx, e.target.value)}
+                                  className="glass-input w-full h-8 px-2 text-xs"
+                                  placeholder="e.g. Glomar Explorer 1974"
+                                  aria-describedby={`photo-search-help-${idx}`}
+                                />
+                                <p id={`photo-search-help-${idx}`} className="text-[11px] text-[var(--mu)]">
+                                  Names, places or years. Real photos and footage are searched with these words first; re-roll to apply.
+                                </p>
+                              </div>
+                            )}
                           </div>
                         </div>
 

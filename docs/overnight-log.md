@@ -116,3 +116,20 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Bonus:** the narration now names real people, places and years, so the photo search from
   item 2 finds real pictures ("Boston's North End Purity", "Soviet Union K-129").
   Money and units ("US$800", "KM") are no longer used as search words.
+
+## 12. "Photo search" on the Review screen
+- **What:** each picture shot on the Review screen has a **Photo search** field under the
+  visual prompt. Type a few words ("Glomar Explorer 1974") and press Re-roll: the shot
+  searches real photos/footage for exactly that. Re-rolling without changing anything now
+  moves to the *next* search result instead of showing the same picture again. Text-card
+  shots (titles, dossiers, maps) don't show the field.
+- **Also fixed:** the Review screen showed a shot's old `prompt` field, which plans made with
+  the new schema don't have; it now shows `visual_prompt` first.
+- **Checked:** in the browser on job 9; TypeScript check passes.
+- **Why:** you can now steer the real-photo search directly, and every re-roll and search
+  edit is recorded as training feedback (item from the earlier session).
+
+## Verified end to end
+Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
+all at the right size and length, and the frames show the right subjects (the actual Glomar
+Explorer, a Soviet submarine, night ocean footage).
