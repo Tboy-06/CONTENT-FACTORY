@@ -60,6 +60,67 @@ except OSError:
     for _sub in ("techniques", "hooks", "styles", "sfx"):
         os.makedirs(os.path.join(VAULT_DIR, _sub), exist_ok=True)
 
+# Written by the Studio (backend.engine.assembler.set_active_render_lock) while a video renders:
+# {"pid": ..., "timestamp": ...}. The harvester pauses so the render gets the CPU and RAM.
+ACTIVE_RENDER_LOCK_FILE = os.path.join(TEMP_DIR, "active_render.lock")
+# Stops raw harvesting once dataset.jsonl reaches this size, so it cannot fill C:.
+MAX_DATASET_SIZE_MB = float(os.environ.get("CF_MAX_DATASET_MB", "180"))
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether process `pid` is running (never signals it: os.kill on Windows would end it)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def is_active_video_render_running(max_stale_seconds: float = 900.0) -> bool:
+    """True while the Studio is rendering. A lock whose process has exited, or that is older than
+    `max_stale_seconds` (the Studio's own limit), is ignored; the Studio cleans it up itself."""
+    if not os.path.exists(ACTIVE_RENDER_LOCK_FILE):
+        return False
+    try:
+        with open(ACTIVE_RENDER_LOCK_FILE, encoding="utf-8") as f:
+            lock = json.load(f)
+        if not isinstance(lock, dict):
+            lock = {}
+    except (OSError, ValueError):
+        lock = {}
+    try:
+        age = time.time() - float(lock.get("timestamp") or os.path.getmtime(ACTIVE_RENDER_LOCK_FILE))
+    except (OSError, TypeError, ValueError):
+        return False
+    if age > max_stale_seconds:
+        return False
+    try:
+        pid = int(lock.get("pid") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    return _pid_alive(pid) if pid else True
+
+
+def is_dataset_disk_cap_reached(max_mb: Optional[float] = None) -> bool:
+    """True once dataset.jsonl has reached the size cap."""
+    try:
+        return os.path.getsize(DATASET_PATH) / (1024 * 1024) >= (MAX_DATASET_SIZE_MB if max_mb is None else max_mb)
+    except OSError:
+        return False
+
 # ==============================================================================
 # STRICT ENGINE ENUMS (FFMPEG & TIMELINE ARCHITECTURE)
 # ==============================================================================
@@ -2440,6 +2501,24 @@ def run_continuous_harvest(
     query_pointers = state.get("query_indices", {t: 0 for t in ["editing", "hooks", "storytelling", "visual_audio"]})
 
     while True:
+        # Pause while the Studio renders a video, so the render gets the CPU and RAM.
+        if is_active_video_render_running():
+            if state.get("milestone_status") != "PAUSED_FOR_ACTIVE_RENDER":
+                state["milestone_status"] = "PAUSED_FOR_ACTIVE_RENDER"
+                save_harvest_state(state)
+                print("\n[RENDER PAUSE] A video is rendering in the Studio; waiting for it to finish...")
+            time.sleep(12)
+            continue
+
+        # Stop growing dataset.jsonl past the size cap, so the harvester cannot fill C:.
+        if is_dataset_disk_cap_reached():
+            if state.get("milestone_status") != "PAUSED_AT_SSD_SAFETY_CAP":
+                state["milestone_status"] = "PAUSED_AT_SSD_SAFETY_CAP"
+                save_harvest_state(state)
+                print(f"\n[SIZE CAP] {DATASET_PATH} reached {MAX_DATASET_SIZE_MB:.0f} MB; pausing.")
+            time.sleep(300)
+            continue
+
         total_now = state.get("total_records", state["counts"].get("total", 0))
         master_target = int(state.get("target_total") or TOTAL_CAP)
         milestone_cap = int(state.get("current_milestone_cap") or MILESTONE_STEP)

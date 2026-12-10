@@ -157,6 +157,19 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Why:** nothing downloads to the nearly full laptop drives, it runs while the laptop is
   off, and the brain learns several skills of editing instead of only filling in a format.
 
+## 14. One harvester copy, with its safety checks
+- **What:** the background harvester ran from an old copy in `C:\cf_training` that still
+  pulled unrelated text (children's stories, "summarize this in a tweet"), while the fixed copy
+  in `scripts/` had lost two safety checks the old one had. The project copy now has both:
+  it pauses while the Studio renders, and stops at 180 MB of `dataset.jsonl`
+  (`CF_MAX_DATASET_MB` changes it).
+- **How it runs now:** `C:\cf_training\dataset_collector.py` is a small launcher that runs
+  `scripts/dataset_collector.py`, so the startup script (`launch_harvester.vbs`) keeps working
+  and there is only one copy to update. The old copy is kept as `dataset_collector.dec2.py.bak`.
+- **Better than before:** the render pause checks whether the rendering process is still
+  alive instead of deleting the Studio's render lock after 15 minutes.
+- **Tests:** `tests/test_harvester_guards.py` (uses a temp folder, never the real C:\cf_training).
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar
