@@ -109,6 +109,14 @@ CHATTER = re.compile(
     r"smash that|like button|today's video is brought|before we (get started|begin))\b",
     re.IGNORECASE,
 )
+# A hook that greets instead of opening on the story ("Welcome to...", "Hey dolls, today we're...").
+# The training notebook keeps its own copy of this pattern (a test checks they match).
+GREETING = re.compile(
+    r"^\W*(welcome( back)?\b|hey\b|hi\b|hello\b|howdy\b|what'?s up\b|good (morning|afternoon|evening)\b|"
+    r"today,? (we|i)\b|today on\b|in (this|today'?s) (video|episode)\b|my name is\b|i'?m your host\b|"
+    r"(so,? )?(guys|everyone|everybody|folks)\b|this is \w+ (and|here)\b)",
+    re.IGNORECASE,
+)
 _NOISE = re.compile(r"\[(music|applause|laughter|inaudible|__)\]|>>|♪", re.IGNORECASE)
 
 
@@ -129,7 +137,7 @@ def opening_narration(text: str, max_words: int = 110, min_words: int = 45) -> s
         out.append(s)
         words += n
     opening = " ".join(out).strip()
-    if words < min_words or CHATTER.search(opening) or not opening.endswith((".", "!", "?")):
+    if words < min_words or CHATTER.search(opening) or GREETING.match(opening) or not opening.endswith((".", "!", "?")):
         return ""
     return opening
 
@@ -368,6 +376,8 @@ def check_teacher_plan(text: str, min_sentences: int = PLAN_MIN_SENTENCES) -> Tu
         if not beats:
             return None, "image_beat_without_search_query"
         sentences.append({"text": str(s["text"]).strip(), "beats": beats})
+    if sentences and GREETING.match(sentences[0]["text"]):
+        return None, "opens_with_greeting"
     return {"topic": str(plan.get("topic") or "").strip(), "sentences": sentences}, ""
 
 

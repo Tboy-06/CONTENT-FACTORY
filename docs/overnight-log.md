@@ -225,6 +225,14 @@ and the inventory of the training data turned up three problems in how it is pro
 - **Notebook sources:** the generators of both notebooks now live in
   `scripts/notebook_sources/`; a test fails if a committed notebook differs from what they write.
 
+## 17. Dataset version 5, and hooks that greet
+Version 5 of `kaggle_build_dataset` ran for 7.6 hours and saved 7,319 examples: 1,973 cold
+opens, 3,429 shot plans (2,876 of 2,880 teacher plans passed) and 1,917 search rescues. Two of
+its three printed samples opened with a greeting ("Welcome to Sandwiches of History. Today...",
+"Hey dolls, today we're opening..."), which would teach the hook writer the opposite of its
+job. Openings like these are now refused when the cloud examples are made, and the training
+notebook leaves out the ones already in the dataset (it prints how many).
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar

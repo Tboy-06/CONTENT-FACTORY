@@ -122,3 +122,35 @@ def test_training_settings_skip_what_the_installed_version_lacks():
     assert "group_by_length" in said[0]
     kwargs_fn = lambda a=1, **kw: None  # noqa: E731
     assert ns["supported"](kwargs_fn, {"anything": 1}, "x") == {"anything": 1}
+
+
+def test_hooks_that_greet_are_left_out(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    _write(tmp_path / "train.jsonl", [_row("HOUSE_1_HOOK_PSYCHOLOGY", "approved", "x")])
+
+    def plan(first):
+        return json.dumps({"sentences": [{"text": first, "beats": []}]})
+
+    cloud = [_row("HOUSE_1_HOOK_PSYCHOLOGY", "documentary_cold_open", "Welcome to Sandwiches of History. Today..."),
+             _row("HOUSE_1_HOOK_PSYCHOLOGY", "documentary_cold_open", "In 1974 the CIA raised a Soviet submarine."),
+             _row("HOUSE_3_VISUAL_DIRECTOR", "shot_plan", plan("Hey dolls, today we're opening a mystery box.")),
+             _row("HOUSE_3_VISUAL_DIRECTOR", "shot_plan", plan("Hiroshima, 8:15 in the morning."))]
+    _write(tmp_path / "cloud_train.jsonl", cloud)
+    ns, rows = _run_examples_cell(tmp_path, {"OTHER_CLOUD_CAP": 9})
+    answers = [r["messages"][-1]["content"] for r in rows]
+    assert not any("Welcome" in a or "Hey dolls" in a for a in answers)
+    assert any("Soviet submarine" in a for a in answers) and any("Hiroshima" in a for a in answers)
+
+
+def test_greeting_pattern_matches_the_cloud_builder():
+    import sys
+    sys.path.insert(0, os.path.dirname(NOTEBOOK))
+    import cloud_dataset as cd
+    src = _cell_with("GREETING = re.compile(")
+    end = src.index("re.IGNORECASE,\n)") + len("re.IGNORECASE,\n)")
+    scope = {"re": re}
+    exec(src[src.index("GREETING = re.compile("):end], scope)
+    assert scope["GREETING"].pattern == cd.GREETING.pattern
+    assert cd.GREETING.match("Today we're making the Ham and Mustard Club.")
+    assert not cd.GREETING.match("Today, the wreck lies 5,000 meters down.")

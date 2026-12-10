@@ -94,7 +94,7 @@ subprocess.call(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,no
 md("## 2. Examples: yours, plus the best of the cloud ones")
 
 code(r"""
-import glob, json, random
+import glob, json, random, re
 from collections import Counter
 
 
@@ -111,13 +111,41 @@ def read_jsonl(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
+# Hooks that greet instead of opening on the story ("Welcome to...", "Hey dolls, today we're...").
+# Same pattern as GREETING in scripts/cloud_dataset.py; older cloud rows were made before it existed.
+GREETING = re.compile(
+    r"^\W*(welcome( back)?\b|hey\b|hi\b|hello\b|howdy\b|what'?s up\b|good (morning|afternoon|evening)\b|"
+    r"today,? (we|i)\b|today on\b|in (this|today'?s) (video|episode)\b|my name is\b|i'?m your host\b|"
+    r"(so,? )?(guys|everyone|everybody|folks)\b|this is \w+ (and|here)\b)",
+    re.IGNORECASE,
+)
+
+
+def opens_with_greeting(row):
+    answer = row["messages"][-1]["content"]
+    if row.get("source") == "documentary_cold_open":
+        return bool(GREETING.match(answer))
+    if row.get("source") == "shot_plan":
+        try:
+            return bool(GREETING.match(json.loads(answer)["sentences"][0]["text"]))
+        except Exception:
+            return False
+    return False
+
+
 def pick_cloud(rows, caps, other_cap, seed=3407):
     # At most caps[kind] examples of each kind; random, but the same choice every run.
-    by_kind = {}
+    # Cold opens and shot plans that open with a greeting are left out.
+    by_kind, greetings = {}, Counter()
     for r in rows:
         msgs = r.get("messages") or []
         if msgs and msgs[-1].get("role") == "assistant" and isinstance(msgs[-1].get("content"), str):
+            if opens_with_greeting(r):
+                greetings[r.get("source", "?")] += 1
+                continue
             by_kind.setdefault(r.get("source", "?"), []).append(r)
+    if greetings:
+        print("Left out (open with a greeting):", dict(greetings))
     picked = []
     for kind in sorted(by_kind):
         items = by_kind[kind]

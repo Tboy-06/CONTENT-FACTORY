@@ -279,3 +279,11 @@ def test_copilot_test_share_is_stable():
             for i in range(400)]
     held = [r for r in rows if cd.is_copilot_eval(r)]
     assert 5 <= len(held) <= 40 and held == [r for r in rows if cd.is_copilot_eval(r)]
+
+
+def test_greeting_openings_are_rejected():
+    plan = json.loads(json.dumps(GOOD_PLAN))
+    plan["sentences"][0]["text"] = "Hey dolls, today we're opening a mystery box."
+    assert cd.check_teacher_plan(json.dumps(plan))[1] == "opens_with_greeting"
+    intro = "Welcome to Sandwiches of History. " + "We butter the rye toast and add the ham. " * 8
+    assert cd.opening_narration(intro) == ""
