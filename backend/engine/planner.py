@@ -94,6 +94,8 @@ def get_genre_rules(genre: str) -> str:
 - SFX: Heavy bass "thud.wav", typewriter "click.wav"."""
 
 
+from backend.engine.plan_schema import plan_schema, validate_plan
+
 PLANNER_SYSTEM_PROMPT = """You are an elite YouTube documentary director specializing in high-retention vertical shorts (Vox/Johnny Harris/Editor-V1 style).
 For any given topic, structure an 8-sentence documentary script.
 Each sentence must be split into exactly 2 rapid visual beats (each beat lasting between 1.0s and 1.8s, total 16 beats).
@@ -588,6 +590,7 @@ async def plan_documentary(
                     format_json=True,
                     num_predict=1500,
                     engine_mode=engine_mode,
+                    json_schema=plan_schema(count),
                 )
                 m = re.search(r'\{.*\}', raw_act_json, re.DOTALL)
                 if m:
@@ -647,11 +650,15 @@ async def plan_documentary(
             system_prompt=effective_system_prompt,
             format_json=True,
             engine_mode=engine_mode,
+            json_schema=plan_schema(4),
         )
 
         match = re.search(r'\{.*\}', raw_json_str, re.DOTALL)
         if match:
             parsed = json.loads(match.group(0))
+            plan_ok, plan_problems = validate_plan(parsed, min_sentences=4)
+            if plan_problems:
+                logger.info(f"[Planner] Plan problems (healed below where possible): {plan_problems[:5]}")
             if "sentences" in parsed and len(parsed["sentences"]) >= 4:
                 parsed["job_id"] = job_id
                 parsed["topic"] = topic

@@ -48,3 +48,17 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Note:** the harvester currently running is an older, separate copy at
   `C:\cf_training\dataset_collector.py`. It keeps running unchanged; restart it from the repo
   copy to pick this up.
+
+## 5. Local model can only answer in the right shape
+- **What:** new `backend/engine/plan_schema.py` describes a plan: sentences with text, 1–3
+  shots each, shot types from the list the renderer knows, a search query and visual prompt
+  on every shot. llama-server turns it into a grammar, so the local model *cannot* write
+  anything else. If a server rejects the schema, the request retries in plain JSON mode.
+  Cloud answers are checked against the same rules and problems are logged.
+- **Tested live** with the real local model on "Project Azorian": before, 1 sentence and no
+  search queries; after, 4 valid sentences with a search query on every shot.
+- **Bug fixed:** offline mode cut every request off at 120 seconds (95 per call), but a full
+  plan takes about 150 seconds on this PC, so offline planning *always* fell back to the
+  template script. The offline limit is now 330 seconds (`CF_OFFLINE_BRAIN_DEADLINE`).
+- **Why:** the review's step 3 — give the small model a narrow job with a fixed answer shape
+  instead of hoping it writes valid JSON.
