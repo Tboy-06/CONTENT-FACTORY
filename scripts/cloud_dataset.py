@@ -308,6 +308,22 @@ def plan_json_schema() -> Dict[str, Any]:
     return schema
 
 
+def strict_plan_json_schema() -> Dict[str, Any]:
+    """plan_json_schema, plus: a photo shot (hero_hook, treated_image, broll_video) must have a
+    search_query of at least 3 characters. Uses anyOf and minLength; if the teacher's server
+    does not accept that, the notebook falls back to plan_json_schema."""
+    import copy
+
+    schema = plan_json_schema()
+    beats = schema["properties"]["sentences"]["items"]["properties"]["beats"]
+    image, other = copy.deepcopy(beats["items"]), copy.deepcopy(beats["items"])
+    image["properties"]["type"] = {"type": "string", "enum": [t for t in BEAT_TYPES if t in IMAGE_TYPES]}
+    image["properties"]["search_query"] = {"type": "string", "minLength": 3}
+    other["properties"]["type"] = {"type": "string", "enum": [t for t in BEAT_TYPES if t not in IMAGE_TYPES]}
+    beats["items"] = {"anyOf": [image, other]}
+    return schema
+
+
 RESCUE_JSON_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {"queries": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}},
@@ -330,19 +346,25 @@ def check_teacher_plan(text: str, min_sentences: int = PLAN_MIN_SENTENCES) -> Tu
             return None, "unknown_beat_type"
         return None, "missing_text_or_beats"
     sentences = []
-    for s in plan["sentences"]:
+    for i, s in enumerate(plan["sentences"]):
         beats = []
-        for b in s.get("beats", [])[:3]:
+        for j, b in enumerate(s.get("beats", [])[:3]):
             beat = {k: v for k, v in b.items() if k in _BEAT_KEYS and v not in (None, "")}
             for key in ("grade", "camera_movement", "sfx"):
                 allowed = BEAT_SCHEMA["properties"][key]["enum"]
                 if key in beat and beat[key] not in allowed:
                     beat.pop(key)
             if beat["type"] in IMAGE_TYPES and not str(beat.get("search_query") or "").strip():
-                return None, "image_beat_without_search_query"
+                # A photo shot with nothing to search for cannot be placed. Drop it, unless it is
+                # the opening hook or the sentence's only shot: then the whole plan is unusable.
+                if i == 0 and j == 0:
+                    return None, "image_beat_without_search_query"
+                continue
             beat.setdefault("search_query", "")
             beat.setdefault("visual_prompt", "")
             beats.append(beat)
+        if not beats:
+            return None, "image_beat_without_search_query"
         sentences.append({"text": str(s["text"]).strip(), "beats": beats})
     return {"topic": str(plan.get("topic") or "").strip(), "sentences": sentences}, ""
 

@@ -163,3 +163,28 @@ def test_plan_json_schema_requires_search_query():
     beat = schema["properties"]["sentences"]["items"]["properties"]["beats"]["items"]
     assert "search_query" in beat["required"]
     assert schema["properties"]["sentences"]["minItems"] == 4
+
+
+def test_photo_shot_without_search_is_dropped_not_the_whole_plan():
+    plan = json.loads(json.dumps(GOOD_PLAN))
+    plan["sentences"][2]["beats"][0]["search_query"] = ""
+    kept, reason = cd.check_teacher_plan(json.dumps(plan))
+    assert reason == "" and kept is not None
+    assert [b["type"] for b in kept["sentences"][2]["beats"]] == ["motion_card"]
+    assert len(kept["sentences"][1]["beats"]) == 2
+
+
+def test_sentence_left_without_shots_rejects_the_plan():
+    plan = json.loads(json.dumps(GOOD_PLAN))
+    plan["sentences"][3]["beats"] = [dict(plan["sentences"][3]["beats"][0], search_query="")]
+    assert cd.check_teacher_plan(json.dumps(plan)) == (None, "image_beat_without_search_query")
+
+
+def test_strict_schema_splits_photo_shots_from_others():
+    schema = cd.strict_plan_json_schema()
+    image, other = schema["properties"]["sentences"]["items"]["properties"]["beats"]["items"]["anyOf"]
+    assert set(image["properties"]["type"]["enum"]) == cd.IMAGE_TYPES
+    assert image["properties"]["search_query"]["minLength"] == 3
+    assert not set(other["properties"]["type"]["enum"]) & cd.IMAGE_TYPES
+    assert "minLength" not in other["properties"]["search_query"]
+    assert "anyOf" not in json.dumps(cd.plan_json_schema())  # the fallback stays the plain schema
