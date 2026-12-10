@@ -137,6 +137,18 @@ def fetch_wikipedia_dossier(topic: str) -> Dict[str, Any]:
             return {}
 
         extract = clean_text(sum_data.get("extract") or "")
+        # The summary is one short paragraph; the full introduction has several, which the
+        # backup script can narrate (planner.weave_facts_into_fallback).
+        intro_url = (
+            "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exchars=3000&explaintext=1&exsectionformat=plain"
+            f"&redirects=1&format=json&titles={urllib.parse.quote(top_title)}"
+        )
+        intro_data = _fetch_json(intro_url, timeout=6.0) or {}
+        intro_pages = (intro_data.get("query") or {}).get("pages") or {}
+        # Keep prose lines only: section headings have no full stop.
+        intro_lines = [ln for p in intro_pages.values() for ln in (p.get("extract") or "").splitlines()]
+        intro_text = clean_text(" ".join(ln for ln in intro_lines if ln.strip().endswith((".", "!", "?", '"'))))
+        long_extract = intro_text if len(intro_text) > len(extract) else extract
         coords_raw = sum_data.get("coordinates")
         coords_str = None
         if coords_raw and "lat" in coords_raw and "lon" in coords_raw:
@@ -151,6 +163,7 @@ def fetch_wikipedia_dossier(topic: str) -> Dict[str, Any]:
             "canonical_title": sum_data.get("title", top_title),
             "description": sum_data.get("description", ""),
             "extract": extract,
+            "long_extract": long_extract,
             "source_url": page_url,
             "coordinates": coords_str,
             "metrics": extract_key_metrics(extract),
@@ -301,6 +314,7 @@ async def research_fact_dossier(topic: str) -> Dict[str, Any]:
         "canonical_title": canonical_title,
         "description": description,
         "summary": extract[:400] if extract else f"UNVERIFIED: No external archival extract retrieved for {canonical_title}.",
+        "extract": (wiki_res.get("long_extract") or extract)[:3000],
         "key_dates": dates,
         "key_metrics": metrics,
         "key_entities": entities,

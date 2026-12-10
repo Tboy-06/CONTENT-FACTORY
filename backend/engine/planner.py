@@ -492,6 +492,73 @@ def generate_fallback_manifest(
     }
 
 
+def fact_sentences(extract: str, max_words: int = 35) -> List[str]:
+    """Narratable sentences from an encyclopedia extract: no parentheses (pronunciations,
+    alternative names), no fragments, none too long to say in one breath."""
+    text = re.sub(r"\s*\([^)]*\)", "", str(extract or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    pieces: List[str] = []
+    for piece in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"“])", text):
+        # "U.S. Central Intelligence Agency", "Dr. Smith": an abbreviation, not a sentence end.
+        if pieces and re.search(r"(?:\b[A-Z]\.)+$|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Inc|Ltd|Co|vs|No|Gen|Col|Lt|Capt)\.$", pieces[-1]):
+            pieces[-1] = f"{pieces[-1]} {piece}"
+        else:
+            pieces.append(piece)
+    out: List[str] = []
+    for sent in pieces:
+        for part in _split_long_sentence(sent.strip(), max_words):
+            words = part.split()
+            if not (5 <= len(words) <= max_words) or part[-1:] not in ".!?" or part.endswith(("...", "…")):
+                continue  # too short, too long, or cut off by the source's length limit
+            if words[0] in ("They", "He", "She", "These", "Those", "His", "Her", "Their"):
+                continue  # who "they" are is lost out of context
+            out.append(part)
+    return out
+
+
+def _split_long_sentence(sent: str, max_words: int) -> List[str]:
+    """Split a sentence too long to narrate at "; " or ", and/but/while" into two sentences."""
+    if len(sent.split()) <= max_words:
+        return [sent]
+    best = None
+    for m in re.finditer(r"; |, (?:and|but|while|so) ", sent):
+        left, right = sent[: m.start()], sent[m.end():]
+        if len(left.split()) >= 6 and len(right.split()) >= 6:
+            balance = abs(len(left.split()) - len(right.split()))
+            if best is None or balance < best[0]:
+                best = (balance, left, right)
+    if not best:
+        return [sent]
+    _, left, right = best
+    right = right[0].upper() + right[1:]
+    return _split_long_sentence(left.rstrip(",;") + ".", max_words) + _split_long_sentence(right, max_words)
+
+
+def weave_facts_into_fallback(manifest: Dict[str, Any], fact_dossier: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Replace the backup script's filler narration with real facts from the research step.
+
+    The hook (first sentence) and the closing sentence stay; the sentences between them are
+    replaced in order by sentences from the verified Wikipedia extract. Visual beats are kept,
+    and because the narration now names real people, places and years, the shots' photo
+    searches find real pictures (see image_search.derive_search_query).
+    """
+    dossier = fact_dossier or {}
+    if str(dossier.get("verification_status") or "").upper() != "VERIFIED":
+        return manifest
+    extract = dossier.get("extract") or ""
+    if not extract:
+        summary = str(dossier.get("summary") or "")
+        extract = "" if summary.upper().startswith("UNVERIFIED") else summary
+    facts = fact_sentences(extract)
+    sentences = manifest.get("sentences") or []
+    if not facts or len(sentences) < 3:
+        return manifest
+    for slot, fact in zip(range(1, len(sentences) - 1), facts):
+        sentences[slot]["text"] = fact
+    manifest["narration_source"] = "wikipedia"
+    return manifest
+
+
 async def plan_documentary(
     topic: str,
     job_id: int,
@@ -703,6 +770,7 @@ async def plan_documentary(
         fact_dossier=fact_dossier,
         genre=resolved_genre
     )
+    weave_facts_into_fallback(manifest, fact_dossier)
     manifest["aspect_ratio"] = aspect_ratio
     manifest["duration_target"] = duration_target
     manifest["fact_dossier"] = fact_dossier

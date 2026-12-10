@@ -42,6 +42,7 @@ _STOP_WORDS = {
     "do", "does", "did", "will", "would", "can", "could", "should", "may", "might", "must", "not", "no",
     "show", "shows", "showing", "reveals", "reveal", "everyone", "else", "nobody", "everything",
 }
+_UNITS = {"km", "kg", "mph", "kph", "usd", "eur", "gbp", "gb", "mb", "tb", "cm", "mm", "ft", "lbs"}
 _YEAR = re.compile(r"^(1[5-9]\d\d|20\d\d)s?$")
 
 
@@ -79,6 +80,8 @@ def _specific_terms(sentence: str, max_terms: int = 4) -> List[str]:
         # A capital right after . ! ? : starts a new sentence; it isn't a name.
         starts_sentence = i == 0 or raw[i - 1].rstrip("\"')”").endswith((".", "!", "?", ":"))
         is_name = tok[0].isupper() and not starts_sentence and low not in _STOP_WORDS and low not in _STYLE_WORDS
+        if not _YEAR.match(tok) and (low in _UNITS or any(c in raw[i] for c in "$€£%")):
+            continue  # money, percentages and units find no pictures
         if (_YEAR.match(tok) or is_name or (tok.isupper() and len(tok) >= 2 and i > 0)) and low not in {t.lower() for t in terms}:
             terms.append(tok)
         if len(terms) >= max_terms:
@@ -99,8 +102,11 @@ def derive_search_query(beat: Dict[str, Any], sentence_text: str = "", topic: st
         return " ".join(terms)
     subject = clean_search_query(beat.get("visual_prompt") or beat.get("prompt") or "", max_words=5)
     if subject:
-        first = subject.split()[0]
-        if not first.isupper():
+        parts = subject.split()
+        first = parts[0]
+        # "Aggressive seagull" -> "aggressive seagull", but "Great Molasses Flood" is a name.
+        next_is_name = len(parts) > 1 and parts[1][:1].isupper()
+        if not first.isupper() and not next_is_name:
             subject = first[0].lower() + first[1:] + subject[len(first):]
         return subject
     return clean_search_query(topic) or str(topic or "").strip()

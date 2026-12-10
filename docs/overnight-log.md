@@ -100,3 +100,19 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   cache hit counts as a use.
 - **Why:** C: is 94% full and the cache only ever grew. It is small today (15 MB), so this
   is prevention, in the spirit of AGENTS.md's "never accumulate temp video".
+
+## 11. Backup script narrates real facts
+- **What:** when no AI model answers, the template script used to say things like "The
+  documented history behind X reveals a critical investigative timeline" for most of the
+  video. Now the middle sentences are replaced with real sentences from Wikipedia (the hook
+  and closing line stay):
+  - the research step reads ~3,000 characters of the article instead of only the short
+    summary paragraph (`researcher.py`);
+  - `fact_sentences` removes parentheses, keeps "U.S."/"Dr." inside sentences, splits
+    over-long sentences at "; " or ", and", and skips cut-off sentences and ones that begin
+    with an unclear "They/He/She".
+- **Checked live:** "Project Azorian" and "Great Molasses Flood" now narrate 6 real facts each
+  (K-129, 1968, the North End tank, 35 mph wave...).
+- **Bonus:** the narration now names real people, places and years, so the photo search from
+  item 2 finds real pictures ("Boston's North End Purity", "Soviet Union K-129").
+  Money and units ("US$800", "KM") are no longer used as search words.

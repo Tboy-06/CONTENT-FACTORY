@@ -87,3 +87,9 @@ def test_capital_after_a_question_mark_is_not_a_name():
     beat = {"type": "hero_hook", "visual_prompt": STYLE_ONLY}
     q = derive_search_query(beat, "Skipping the bikini on your Hawaiian getaway? Think again, because Maui police are brutal.", "")
     assert "Think" not in q.split() and "Hawaiian" in q and "Maui" in q
+
+
+def test_money_and_units_are_not_search_terms():
+    beat = {"type": "treated_image", "visual_prompt": STYLE_ONLY}
+    q = derive_search_query(beat, "It cost US$800 million and reached 2,510 KM deep in the Cold War.", "")
+    assert "US$800" not in q and "KM" not in q.split() and "Cold" in q
