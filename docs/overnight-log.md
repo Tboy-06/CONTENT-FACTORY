@@ -184,7 +184,15 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Why not Colab:** about 10 million tokens is several hours on one T4. Colab stops when the
   browser closes and saved nothing until the end, so a restart lost the whole run.
 - **Tests:** `tests/test_finetune_notebook.py` (cells parse; user rows kept; caps per kind;
-  the raw dataset is refused; the smoke test needs no files).
+  the raw dataset is refused; the smoke test needs no files; unsupported settings are skipped).
+- **Smoke tests on Kaggle** (`SMOKE_TEST = True`, 64 built-in examples, about 10 minutes each):
+  1. failed at once: transformers 5.27 (what the notebook installs) renamed `group_by_length`
+     and `torch_dtype`. The old Colab notebook used both, so it was broken too. Fixed.
+  2. passed end to end (train, merge, 1.80 GB Q4_K_M GGUF, quick score), but on one GPU: both
+     processes loaded the model at once and clashed over the hub-kernel signature cache. Fixed by
+     loading on one GPU after the other.
+  3. trained on both GPUs: 895 tokens per second against 510 on one, so the full set
+     (about 8 million tokens) takes roughly 2.5 hours.
 
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
