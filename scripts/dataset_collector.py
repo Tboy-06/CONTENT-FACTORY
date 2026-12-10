@@ -2481,8 +2481,13 @@ def run_continuous_harvest(
         if ref_added > 0:
             print(f"     [REFLEXION SYNC] Synced +{ref_added} mistake-to-fix records into HOUSE_5")
 
-        # 2. Stream real scene analyses & dialogues via Hugging Face REST API (0 MB disk bloat)
-        hf_added = stream_huggingface_batch(state, count_per_cycle=count_per_task)
+        # 2. Hugging Face text streams (writing prompts, children's stories, Alpaca). Off by
+        # default: none of them is about editing, and prepare_training_set.py drops every row
+        # they produce (~7,300 of 11,000 rows in the Dec 2026 review). Set
+        # CF_HARVEST_HF_STREAMS=1 to turn them back on.
+        hf_added = 0
+        if os.environ.get("CF_HARVEST_HF_STREAMS") == "1":
+            hf_added = stream_huggingface_batch(state, count_per_cycle=count_per_task)
         if hf_added > 0:
             print(f"     [HF REST STREAM] Streamed +{hf_added} real records into Houses 1, 2, 5")
 

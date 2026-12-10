@@ -39,3 +39,12 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Why:** the review found ~75% of the data wasn't about editing, and some of it actively
   taught wrong behaviour. A smaller clean set trains a better model, and faster
   (Colab estimate updated to 10–20 minutes).
+
+## 4. Harvester stops collecting junk
+- **What:** in `scripts/dataset_collector.py` the Hugging Face text streams (writing prompts,
+  children's stories, Alpaca) are off unless `CF_HARVEST_HF_STREAMS=1`.
+- **Why:** they produced most of the junk in item 3, which the prep script now throws away
+  anyway; collecting it wasted time, API calls and disk.
+- **Note:** the harvester currently running is an older, separate copy at
+  `C:\cf_training\dataset_collector.py`. It keeps running unchanged; restart it from the repo
+  copy to pick this up.
