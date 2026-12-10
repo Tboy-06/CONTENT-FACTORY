@@ -135,3 +135,31 @@ def test_dedupe_and_row_shape():
     assert len(cd.dedupe([a, b])) == 1
     assert [m["role"] for m in a["messages"]] == ["system", "user", "assistant"]
     assert a["messages"][1]["content"].startswith("[HOUSE: HOUSE_1_HOOK_PSYCHOLOGY")
+
+
+def test_reject_reasons_explain_failures():
+    assert cd.check_teacher_plan("Sorry, I cannot.")[1] == "no_json"
+    assert cd.check_teacher_plan(json.dumps(GOOD_PLAN)[:300])[1] == "cut_off_or_broken_json"
+    short = {"sentences": GOOD_PLAN["sentences"][:2]}
+    assert cd.check_teacher_plan(json.dumps(short))[1] == "too_few_sentences"
+    bad = json.loads(json.dumps(GOOD_PLAN))
+    bad["sentences"][0]["beats"][0]["type"] = "drone_shot"
+    assert cd.check_teacher_plan(json.dumps(bad))[1] == "unknown_beat_type"
+    bad = json.loads(json.dumps(GOOD_PLAN))
+    bad["sentences"][0]["beats"][0]["search_query"] = " "
+    assert cd.check_teacher_plan(json.dumps(bad))[1] == "image_beat_without_search_query"
+    plan, reason = cd.check_teacher_plan(json.dumps(GOOD_PLAN))
+    assert plan is not None and reason == ""
+
+
+def test_plan_topic_from_new_and_old_rows():
+    row = cd.plan_example("Project Azorian", "notes", json.dumps(GOOD_PLAN))
+    assert cd.plan_topic(row) == "Project Azorian"
+    assert cd.plan_topic(cd.example("HOUSE_1_HOOK_PSYCHOLOGY", "x", "u", "a")) == ""
+
+
+def test_plan_json_schema_requires_search_query():
+    schema = cd.plan_json_schema()
+    beat = schema["properties"]["sentences"]["items"]["properties"]["beats"]["items"]
+    assert "search_query" in beat["required"]
+    assert schema["properties"]["sentences"]["minItems"] == 4

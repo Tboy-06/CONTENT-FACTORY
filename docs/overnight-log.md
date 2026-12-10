@@ -143,8 +143,17 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Code:** converters are in `scripts/cloud_dataset.py` (tested offline in
   `tests/test_cloud_dataset.py`). The planner's instructions moved to `plan_schema.py` so the
   teacher gets exactly the rules the app uses.
-- **Not yet checked:** a real Kaggle run. FineVideo's label field names come from its
-  documentation; the notebook prints them and skips that part if they differ.
+- **First Kaggle run (10 Dec 2026):** read 2.2 million transcripts and saved 614 cold opens
+  to the private dataset `Aremu06/cf-training-cloud`. FineVideo was skipped (its terms were not
+  yet accepted). The teacher on one T4 was slow: about 64 plans every 40 minutes, and only
+  55% passed the rules.
+- **Faster second version:** the teacher now runs as a local server split over both T4s
+  (falling back to one GPU if that will not start), answers about 48 requests at once, and its
+  answers are locked to the plan schema, so it cannot return broken or incomplete JSON. Each run
+  keeps the examples already in the dataset, skips topics that already have a plan, prints
+  why plans were rejected, and uploads after every chunk.
+- **Not yet checked:** FineVideo's label field names come from its documentation; the
+  notebook prints them and skips that part if they differ.
 - **Why:** nothing downloads to the nearly full laptop drives, it runs while the laptop is
   off, and the brain learns several skills of editing instead of only filling in a format.
 

@@ -21,7 +21,7 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
@@ -33,6 +33,7 @@ from backend.engine.plan_schema import (  # noqa: E402
     BEAT_SCHEMA,
     BEAT_TYPES,
     PLANNER_SYSTEM_PROMPT,
+    plan_schema,
     validate_plan,
 )
 from prepare_training_set import SYSTEM_DIRECTIVE, _EDIT_WORDS, dedupe_key  # noqa: E402
@@ -296,30 +297,59 @@ def _first_json(text: str) -> Optional[Any]:
         return None
 
 
-def clean_teacher_plan(text: str, min_sentences: int = 4) -> Optional[Dict[str, Any]]:
-    """The teacher's answer reduced to the schema's fields, or None if it breaks the rules."""
+PLAN_MIN_SENTENCES = 4
+
+
+def plan_json_schema() -> Dict[str, Any]:
+    """The schema the teacher's answer is locked to: the app's own plan schema, capped at
+    14 sentences so a 45-second plan cannot run past the answer length and get cut off."""
+    schema = plan_schema(PLAN_MIN_SENTENCES)
+    schema["properties"]["sentences"]["maxItems"] = 14
+    return schema
+
+
+RESCUE_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {"queries": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}},
+    "required": ["queries"],
+    "additionalProperties": False,
+}
+
+
+def check_teacher_plan(text: str, min_sentences: int = PLAN_MIN_SENTENCES) -> Tuple[Optional[Dict[str, Any]], str]:
+    """(plan reduced to the schema's fields, "") or (None, why it was rejected)."""
     plan = _first_json(text)
-    ok, _ = validate_plan(plan, min_sentences)
+    if plan is None:
+        return None, "no_json" if "{" not in (text or "") else "cut_off_or_broken_json"
+    ok, problems = validate_plan(plan, min_sentences)
     if not ok:
-        return None
+        first = problems[0] if problems else ""
+        if "needs at least" in first or "not an object" in first:
+            return None, "too_few_sentences"
+        if "unknown type" in first:
+            return None, "unknown_beat_type"
+        return None, "missing_text_or_beats"
     sentences = []
     for s in plan["sentences"]:
         beats = []
         for b in s.get("beats", [])[:3]:
             beat = {k: v for k, v in b.items() if k in _BEAT_KEYS and v not in (None, "")}
-            if beat.get("type") not in BEAT_TYPES:
-                return None
             for key in ("grade", "camera_movement", "sfx"):
                 allowed = BEAT_SCHEMA["properties"][key]["enum"]
                 if key in beat and beat[key] not in allowed:
                     beat.pop(key)
             if beat["type"] in IMAGE_TYPES and not str(beat.get("search_query") or "").strip():
-                return None
+                return None, "image_beat_without_search_query"
             beat.setdefault("search_query", "")
             beat.setdefault("visual_prompt", "")
             beats.append(beat)
         sentences.append({"text": str(s["text"]).strip(), "beats": beats})
-    return {"topic": str(plan.get("topic") or "").strip(), "sentences": sentences}
+    return {"topic": str(plan.get("topic") or "").strip(), "sentences": sentences}, ""
+
+
+def clean_teacher_plan(text: str, min_sentences: int = PLAN_MIN_SENTENCES) -> Optional[Dict[str, Any]]:
+    """The teacher's answer reduced to the schema's fields, or None if it breaks the rules."""
+    return check_teacher_plan(text, min_sentences)[0]
 
 
 def plan_example(topic: str, notes: str, teacher_answer: str) -> Optional[Dict[str, Any]]:
@@ -328,6 +358,17 @@ def plan_example(topic: str, notes: str, teacher_answer: str) -> Optional[Dict[s
         return None
     plan["topic"] = plan["topic"] or topic
     return example("HOUSE_3_VISUAL_DIRECTOR", "shot_plan", plan_user_prompt(topic, notes), plan)
+
+
+_TOPIC_IN_PROMPT = re.compile(r"on the topic: '(.*)'\.\n\[SOURCE NOTES\]")
+
+
+def plan_topic(row: Dict[str, Any]) -> str:
+    """The topic a shot-plan row was written for ("" for other rows), so a later run skips it."""
+    if row.get("source") != "shot_plan":
+        return ""
+    m = _TOPIC_IN_PROMPT.search(row["messages"][1]["content"])
+    return m.group(1) if m else ""
 
 
 def rescue_user_prompt(sentence: str, failed_query: str) -> str:
