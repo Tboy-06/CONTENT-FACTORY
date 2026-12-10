@@ -208,9 +208,13 @@ and the inventory of the training data turned up three problems in how it is pro
 - **Blind timeline:** the copilot saw beat types but not what the narrator says, so "the beat
   about the submarine" could not work. The timeline now lists each sentence once with its beats,
   showing only the fields each beat uses (it also fits the 2,048-token training length).
-- **Answer format:** the local brain gets the copilot's answer schema (only actions the app can
-  carry out), and answers the app cannot carry out are logged. Chatter around the JSON no longer
-  makes the whole answer fail.
+- **Answer format:** the local brain gets the copilot's answer schema, narrowed to the open job:
+  timeline edits only with a timeline (and only on beats it has), video edits only with an
+  uploaded video, shorts only with a video or a YouTube link. Before narrowing, the local brain
+  answered "make beat 3 hit harder" with a video edit when no video was open; after, it turned
+  Beat 3 into a red slam word card. Answers the app cannot carry out are logged, and chatter
+  around the JSON no longer makes the whole answer fail. Each answer still takes about 3.5
+  minutes on the laptop's CPU with the full instructions.
 - **Teacher examples:** `kaggle_build_dataset` has a copilot stage (`STAGES = {"copilot"}` runs
   only that). From each of the teacher's shot plans it makes a timeline (sometimes an uploaded
   video), has the teacher write 6 requests a creator might type, and answers each under the app's

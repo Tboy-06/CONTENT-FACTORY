@@ -175,6 +175,28 @@ _ENUMS = {"type": BEAT_TYPES, "template": MOTION_TEMPLATES, "grade": GRADES, "sf
 _YOUTUBE = re.compile(r"https?://(www\.)?(youtube\.com|youtu\.be)/\S+")
 
 
+def answer_schema(n_beats: int = 0, has_video: bool = False, prompt: str = "") -> Dict[str, Any]:
+    """ANSWER_SCHEMA narrowed to what can be done right now: timeline edits only when a timeline is
+    open (and only on beats it has), video edits only with an uploaded video, shorts only with a
+    video or a YouTube link. The local brain then cannot pick an action the app would have to skip."""
+    import copy
+    schema = copy.deepcopy(ANSWER_SCHEMA)
+    keep = []
+    for variant in schema["properties"]["actions"]["items"]["anyOf"]:
+        name = variant["properties"]["action"]["enum"][0]
+        if name in ("modify_timeline_beats", "recut_genre") and n_beats <= 0:
+            continue
+        if name == "edit_uploaded_video" and not has_video:
+            continue
+        if name == "slice_viral_shorts" and not (has_video or _YOUTUBE.search(prompt or "")):
+            continue
+        if name == "modify_timeline_beats":
+            variant["properties"]["beat_modifications"]["items"]["properties"]["beat_index"]["maximum"] = n_beats - 1
+        keep.append(variant)
+    schema["properties"]["actions"]["items"]["anyOf"] = keep
+    return schema
+
+
 def parse_answer(text: str) -> Optional[Dict[str, Any]]:
     """The answer object (fences and chatter around it ignored), or None."""
     clean = re.sub(r"^```(?:json)?|```$", "", (text or "").strip(), flags=re.MULTILINE).strip()

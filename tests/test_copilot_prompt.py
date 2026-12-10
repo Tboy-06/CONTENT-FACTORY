@@ -84,3 +84,18 @@ def test_answer_schema_lists_every_action_once():
     mod = variants[0]["properties"]["beat_modifications"]["items"]
     assert mod["properties"]["type"]["enum"] == BEAT_TYPES
     assert set(mod["properties"]) - {"beat_index"} == set(cp.BEAT_FIELDS)
+
+
+def test_answer_format_only_offers_what_the_open_job_allows():
+    def names(schema):
+        return [v["properties"]["action"]["enum"][0] for v in schema["properties"]["actions"]["items"]["anyOf"]]
+
+    assert names(cp.answer_schema(0, False, "make it pop")) == ["clone_reference_style"]
+    timeline = cp.answer_schema(16, False, "make beat 3 hit harder")
+    assert names(timeline) == ["modify_timeline_beats", "recut_genre", "clone_reference_style"]
+    mod = timeline["properties"]["actions"]["items"]["anyOf"][0]["properties"]["beat_modifications"]["items"]
+    assert mod["properties"]["beat_index"]["maximum"] == 15
+    assert "edit_uploaded_video" in names(cp.answer_schema(0, True))
+    assert "slice_viral_shorts" in names(cp.answer_schema(0, False, "shorts from https://youtu.be/abc"))
+    assert "maximum" not in cp.ANSWER_SCHEMA["properties"]["actions"]["items"]["anyOf"][0][
+        "properties"]["beat_modifications"]["items"]["properties"]["beat_index"]

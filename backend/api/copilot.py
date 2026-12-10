@@ -1184,7 +1184,7 @@ async def copilot_chat(req: CopilotChatRequest):
             format_json=True,
             engine_mode=req.engine_mode,
             # The local brain can then only answer with actions the app can carry out.
-            json_schema=copilot_prompt.ANSWER_SCHEMA,
+            json_schema=copilot_prompt.answer_schema(n_timeline_beats, bool(req.video_context), req.prompt),
         )
         problems = copilot_prompt.answer_problems(
             raw_response, n_beats=n_timeline_beats, has_video=bool(req.video_context), prompt=req.prompt)
