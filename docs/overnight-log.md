@@ -26,3 +26,16 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   found went from 0 to 7 of 8; job 9 went from junk queries to four different real photos.
 - **Also:** the render cache key now includes the search fields, so a different search can't
   reuse an old cached shot.
+
+## 3. Junk removed from the training data
+- **What:** `scripts/prepare_training_set.py` now drops harvested rows that teach nothing
+  about editing, with a count per reason:
+  - children's-story prompts turned into "hooks" (3,141),
+  - general questions paired with Copilot edit actions (1,136); real edit requests are kept,
+  - Reddit writing prompts turned into beat sheets (3,037),
+  - "editing rules" made of the harvester's 7 hard-coded sentences (242).
+- **Result:** 3,758 training examples and 167 test examples, down from 11,000+.
+  The raw `dataset.jsonl` is untouched; only `train.jsonl` and `eval_set.jsonl` are rebuilt.
+- **Why:** the review found ~75% of the data wasn't about editing, and some of it actively
+  taught wrong behaviour. A smaller clean set trains a better model, and faster
+  (Colab estimate updated to 10–20 minutes).
