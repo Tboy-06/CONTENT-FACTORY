@@ -1,0 +1,374 @@
+"""
+Builds training examples from public datasets, for the cloud notebook
+scripts/kaggle_build_dataset.ipynb. Pure functions, no downloads: the notebook streams
+the data and calls these, and tests/test_cloud_dataset.py checks them offline.
+
+The aim is a brain that knows how videos are made, not one that only fills in one format.
+Every example is tagged with the House it trains:
+
+- HOUSE_1 hooks: real documentary cold opens (YouTube-Commons transcripts, CC-BY).
+- HOUSE_2 story: how real videos are split into scenes and storylines (FineVideo).
+- HOUSE_3 visuals: full shot plans in the app's exact format, written by a teacher model
+  from real documentary narration, plus "the search found nothing, what else?" answers,
+  so the modules can ask the brain when they are stuck.
+- HOUSE_4 cutting: what an editor did in each real scene, and why (FineVideo).
+
+Examples use the same {"house", "messages"} rows as scripts/prepare_training_set.py, so the
+Colab notebook trains on both together.
+"""
+
+import json
+import os
+import re
+import sys
+from typing import Any, Dict, Iterable, List, Optional
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = os.path.dirname(_HERE)
+for _p in (_ROOT, _HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from backend.engine.plan_schema import (  # noqa: E402
+    BEAT_SCHEMA,
+    BEAT_TYPES,
+    PLANNER_SYSTEM_PROMPT,
+    validate_plan,
+)
+from prepare_training_set import SYSTEM_DIRECTIVE, _EDIT_WORDS, dedupe_key  # noqa: E402
+
+# Beats that show a photo or clip need a search query; the others are drawn as text.
+IMAGE_TYPES = {"hero_hook", "treated_image", "broll_video"}
+_BEAT_KEYS = set(BEAT_SCHEMA["properties"].keys())
+
+# ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+
+
+def example(house: str, sub_room: str, user_text: str, answer: Any, credit: str = "") -> Dict[str, Any]:
+    """One training row. Objects are stored as compact JSON, like prepare_training_set does.
+    `credit` keeps the original video link for CC-BY attribution; training ignores it."""
+    if isinstance(answer, (dict, list)):
+        answer = json.dumps(answer, ensure_ascii=False, separators=(", ", ": "))
+    return {
+        "house": house,
+        "source": sub_room,
+        "credit": credit,
+        "messages": [
+            {"role": "system", "content": SYSTEM_DIRECTIVE},
+            {"role": "user", "content": f"[HOUSE: {house} | SUB_ROOM: {sub_room} | GENRE: auto]\n{user_text}"},
+            {"role": "assistant", "content": str(answer).strip()},
+        ],
+    }
+
+
+def _text(value: Any) -> str:
+    """Readable text from the nested shapes FineVideo uses (str, {"description": ...}, lists)."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ("description", "text", "name", "title"):
+            if value.get(key):
+                return _text(value[key])
+        return ""
+    if isinstance(value, list):
+        return "; ".join(t for t in (_text(v) for v in value) if t)
+    return str(value).strip()
+
+
+def dedupe(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Drop rows whose answer repeats an earlier one (same rule as prepare_training_set)."""
+    seen, out = set(), []
+    for row in rows:
+        key = dedupe_key(row["messages"][-1]["content"])
+        if key and key not in seen:
+            seen.add(key)
+            out.append(row)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# YouTube-Commons transcripts -> documentary cold opens
+# ---------------------------------------------------------------------------
+
+DOC_WORDS = re.compile(
+    r"\b(documentary|history|mystery|mysteries|unsolved|true crime|crime|declassified|disaster|"
+    r"investigation|secret|lost|ancient|war|cold war|heist|conspiracy|explained|the story of|"
+    r"what happened|incident|expedition|shipwreck|cia|kgb|fbi)\b",
+    re.IGNORECASE,
+)
+# Openings that are channel chatter, not narration.
+CHATTER = re.compile(
+    r"\b(subscribe|welcome back|hey guys|hi guys|what's up|sponsor|patreon|link in the description|"
+    r"smash that|like button|today's video is brought|before we (get started|begin))\b",
+    re.IGNORECASE,
+)
+_NOISE = re.compile(r"\[(music|applause|laughter|inaudible|__)\]|>>|♪", re.IGNORECASE)
+
+
+def clean_transcript(text: str) -> str:
+    text = _NOISE.sub(" ", text or "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def opening_narration(text: str, max_words: int = 110, min_words: int = 45) -> str:
+    """The first sentences of a transcript, cut at a sentence end, or "" if it is not usable."""
+    sentences = re.split(r"(?<=[.!?])\s+", clean_transcript(text))
+    out: List[str] = []
+    words = 0
+    for s in sentences:
+        n = len(s.split())
+        if words + n > max_words:
+            break
+        out.append(s)
+        words += n
+    opening = " ".join(out).strip()
+    if words < min_words or CHATTER.search(opening) or not opening.endswith((".", "!", "?")):
+        return ""
+    return opening
+
+
+def is_documentary(row: Dict[str, Any]) -> bool:
+    lang = str(row.get("transcription_language") or row.get("original_language") or "en").lower()
+    if not lang.startswith("en"):
+        return False
+    title = f"{row.get('title') or ''} {row.get('channel') or ''}"
+    return bool(DOC_WORDS.search(title)) and len(str(row.get("text") or "").split()) >= 300
+
+
+_TITLE_TAIL = re.compile(
+    r"\s*[|\-–—:]\s*(full |free |complete )?(documentary|doc|history documentary)\b.*$", re.IGNORECASE
+)
+
+
+def clean_title(title: str) -> str:
+    """A video title as a topic: no "| Full Documentary" tail, no hashtags."""
+    title = re.sub(r"#\w+", "", str(title or ""))
+    title = _TITLE_TAIL.sub("", title)
+    title = re.sub(r"\((full )?documentary\)|\[(full )?documentary\]", "", title, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", title).strip(" -|:")
+
+
+def transcript_examples(row: Dict[str, Any]) -> List[Dict[str, Any]]:
+    if not is_documentary(row):
+        return []
+    title = clean_title(str(row.get("title") or ""))
+    opening = opening_narration(str(row.get("text") or ""))
+    if not title or not opening:
+        return []
+    return [example(
+        "HOUSE_1_HOOK_PSYCHOLOGY", "documentary_cold_open",
+        f"Write the spoken cold open (the first 30 seconds of narration) for a documentary titled: \"{title}\". "
+        "Open on the most surprising concrete fact, no greetings.",
+        opening,
+        credit=str(row.get("video_link") or ""),
+    )]
+
+
+def narration_excerpt(row: Dict[str, Any], max_words: int = 220) -> str:
+    """Source notes for a teacher plan: the start of the narration, chatter removed."""
+    sentences = re.split(r"(?<=[.!?])\s+", clean_transcript(str(row.get("text") or "")))
+    kept = [s for s in sentences if not CHATTER.search(s)]
+    return " ".join(" ".join(kept).split()[:max_words])
+
+
+# ---------------------------------------------------------------------------
+# FineVideo annotations -> scene structure and editing knowledge
+# ---------------------------------------------------------------------------
+
+
+def finevideo_meta(row: Dict[str, Any]) -> Dict[str, Any]:
+    """The annotation object, whichever way the row wraps it."""
+    meta = row.get("json", row)
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta)
+        except json.JSONDecodeError:
+            return {}
+    if isinstance(meta, dict) and isinstance(meta.get("content_metadata"), dict):
+        meta = meta["content_metadata"]
+    return meta if isinstance(meta, dict) else {}
+
+
+def _scene_summary(scene: Dict[str, Any]) -> Dict[str, Any]:
+    out = {
+        "title": _text(scene.get("title")),
+        "mood": _text(scene.get("mood")),
+        "what_happens": _text(scene.get("narrativeProgression")) or _text(scene.get("activities")),
+    }
+    return {k: v[:300] for k, v in out.items() if v}
+
+
+def finevideo_examples(row: Dict[str, Any], max_scenes: int = 8) -> List[Dict[str, Any]]:
+    meta = finevideo_meta(row)
+    title = _text(meta.get("title"))
+    description = _text(meta.get("description"))[:500]
+    scenes = [s for s in (meta.get("scenes") or []) if isinstance(s, dict)][:max_scenes]
+    if not title or not scenes:
+        return []
+    rows: List[Dict[str, Any]] = []
+
+    structure = [_scene_summary(s) for s in scenes]
+    structure = [s for s in structure if s.get("what_happens")]
+    if len(structure) >= 2:
+        answer: Dict[str, Any] = {"scenes": structure}
+        storyline = meta.get("storylines")
+        if storyline:
+            answer["storyline"] = _text(storyline)[:400]
+            climax = _text(storyline.get("climax")) if isinstance(storyline, dict) else ""
+            if climax:
+                answer["climax"] = climax[:300]
+        rows.append(example(
+            "HOUSE_2_SCREENWRITER_ARC", "scene_structure",
+            f"Break this video into scenes, with the mood and what happens in each.\n"
+            f"Title: {title}\nDescription: {description or 'none'}",
+            answer,
+        ))
+
+    for scene in scenes:
+        editing = _text(scene.get("videoEditingDetails"))
+        happens = _text(scene.get("activities")) or _text(scene.get("narrativeProgression"))
+        if not editing or not happens or len(editing.split()) < 6:
+            continue
+        rows.append(example(
+            "HOUSE_4_SOUND_AND_CUT_EDITOR", "scene_editing",
+            f"How should this scene be cut and edited?\nVideo: {title}\n"
+            f"Scene: {_text(scene.get('title')) or 'untitled'}\nWhat happens: {happens[:400]}\n"
+            f"Mood: {_text(scene.get('mood'))[:200] or 'unknown'}",
+            {"editing": editing[:600]},
+        ))
+
+    trims = _text(meta.get("trimmingSuggestions"))
+    if trims and len(structure) >= 2 and len(trims.split()) >= 8:
+        rows.append(example(
+            "HOUSE_4_SOUND_AND_CUT_EDITOR", "trim_suggestions",
+            "Which parts of this video should be trimmed to make it more dynamic, and why?\n"
+            f"Title: {title}\nScenes: " + json.dumps(structure, ensure_ascii=False),
+            {"trim": trims[:600]},
+        ))
+
+    for qa in meta.get("qAndA") or []:
+        if not isinstance(qa, dict):
+            continue
+        q, a = _text(qa.get("question")), _text(qa.get("answer"))
+        if q and a and _EDIT_WORDS.search(q):
+            rows.append(example(
+                "HOUSE_4_SOUND_AND_CUT_EDITOR", "video_understanding",
+                f"About the video \"{title}\": {q}", a,
+            ))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Teacher model -> shot plans in the app's exact format, and search rescue
+# ---------------------------------------------------------------------------
+
+
+def plan_user_prompt(topic: str, notes: str, seconds: int = 45) -> str:
+    """The request as the student will see it (close to what planner.py sends)."""
+    return (
+        f"Plan a {seconds}-second high-retention 9:16 vertical documentary short on the topic: '{topic}'.\n"
+        f"[SOURCE NOTES]: {notes}"
+    )
+
+
+def plan_teacher_messages(topic: str, notes: str) -> List[Dict[str, str]]:
+    """What the teacher model gets: the planner's full rules, plus the source notes."""
+    return [
+        {"role": "system", "content": PLANNER_SYSTEM_PROMPT},
+        {"role": "user", "content": plan_user_prompt(topic, notes) + (
+            "\nUse only facts from the source notes; do not invent numbers or names. "
+            "Return only the JSON object."
+        )},
+    ]
+
+
+def _first_json(text: str) -> Optional[Any]:
+    m = re.search(r"\{.*\}", text or "", re.DOTALL)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+
+
+def clean_teacher_plan(text: str, min_sentences: int = 4) -> Optional[Dict[str, Any]]:
+    """The teacher's answer reduced to the schema's fields, or None if it breaks the rules."""
+    plan = _first_json(text)
+    ok, _ = validate_plan(plan, min_sentences)
+    if not ok:
+        return None
+    sentences = []
+    for s in plan["sentences"]:
+        beats = []
+        for b in s.get("beats", [])[:3]:
+            beat = {k: v for k, v in b.items() if k in _BEAT_KEYS and v not in (None, "")}
+            if beat.get("type") not in BEAT_TYPES:
+                return None
+            for key in ("grade", "camera_movement", "sfx"):
+                allowed = BEAT_SCHEMA["properties"][key]["enum"]
+                if key in beat and beat[key] not in allowed:
+                    beat.pop(key)
+            if beat["type"] in IMAGE_TYPES and not str(beat.get("search_query") or "").strip():
+                return None
+            beat.setdefault("search_query", "")
+            beat.setdefault("visual_prompt", "")
+            beats.append(beat)
+        sentences.append({"text": str(s["text"]).strip(), "beats": beats})
+    return {"topic": str(plan.get("topic") or "").strip(), "sentences": sentences}
+
+
+def plan_example(topic: str, notes: str, teacher_answer: str) -> Optional[Dict[str, Any]]:
+    plan = clean_teacher_plan(teacher_answer)
+    if plan is None:
+        return None
+    plan["topic"] = plan["topic"] or topic
+    return example("HOUSE_3_VISUAL_DIRECTOR", "shot_plan", plan_user_prompt(topic, notes), plan)
+
+
+def rescue_user_prompt(sentence: str, failed_query: str) -> str:
+    return (
+        f"The photo search \"{failed_query}\" found nothing usable for this narration line:\n"
+        f"\"{sentence}\"\n"
+        "Give 3 different search queries (2-5 concrete words each: names, places, years, objects) "
+        "that could find a real photo or stock clip for it, best first."
+    )
+
+
+def rescue_teacher_messages(sentence: str, failed_query: str) -> List[Dict[str, str]]:
+    return [
+        {"role": "system", "content": "You help a video editor find real archive photos and stock footage. Answer with JSON only."},
+        {"role": "user", "content": rescue_user_prompt(sentence, failed_query) + ' Reply as {"queries": ["...", "...", "..."]}.'},
+    ]
+
+
+def rescue_example(sentence: str, failed_query: str, teacher_answer: str) -> Optional[Dict[str, Any]]:
+    data = _first_json(teacher_answer)
+    queries = data.get("queries") if isinstance(data, dict) else None
+    if not isinstance(queries, list):
+        return None
+    clean = []
+    for q in queries:
+        q = re.sub(r"\s+", " ", str(q)).strip().strip('"')
+        if 2 <= len(q.split()) <= 6 and q.lower() != failed_query.lower() and q not in clean:
+            clean.append(q)
+    if len(clean) < 2:
+        return None
+    return example("HOUSE_3_VISUAL_DIRECTOR", "search_rescue",
+                   rescue_user_prompt(sentence, failed_query), {"queries": clean[:3]})
+
+
+def rescue_tasks(plan_row: Dict[str, Any]) -> List[Dict[str, str]]:
+    """(sentence, query) pairs from a finished plan, to ask the teacher for alternatives."""
+    plan = json.loads(plan_row["messages"][-1]["content"])
+    tasks = []
+    for s in plan.get("sentences", []):
+        for b in s.get("beats", []):
+            if b.get("type") in IMAGE_TYPES and b.get("search_query"):
+                tasks.append({"sentence": s["text"], "query": b["search_query"]})
+                break
+    return tasks

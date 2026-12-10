@@ -94,67 +94,8 @@ def get_genre_rules(genre: str) -> str:
 - SFX: Heavy bass "thud.wav", typewriter "click.wav"."""
 
 
-from backend.engine.plan_schema import plan_schema, validate_plan
+from backend.engine.plan_schema import PLANNER_SYSTEM_PROMPT, plan_schema, validate_plan
 
-PLANNER_SYSTEM_PROMPT = """You are an elite YouTube documentary director specializing in high-retention vertical shorts (Vox/Johnny Harris/Editor-V1 style).
-For any given topic, structure an 8-sentence documentary script.
-Each sentence must be split into exactly 2 rapid visual beats (each beat lasting between 1.0s and 1.8s, total 16 beats).
-
-Strict Visual Choreography Rules:
-1. Beat #1 MUST be "hero_hook": A high-tension 3-second moving cinematic video hook or 3D camera move.
-2. Beat types to balance across the 16 beats:
-   - "hero_hook": Beat 1 moving video opening.
-   - "declassified_scan": Aged government memo / CIA dossier with redacted black bars and translucent yellow highlighter sweep.
-   - "evidence_board": Dark forensic pinboard with entity suspect nodes and connecting red yarn lines.
-   - "map_flyover": Tactical geopolitical vector grid with targeting reticle, coordinates, and radar beacon.
-   - "motion_card" (templates: "red_slam_word", "stat_counter", "3_item_list", "quote_box", "workflow_stepper", "star_badge") with "headline", "highlight", and sfx ("thud.wav" or "whoosh.wav").
-   - "treated_image": With explicit "visual_prompt", "grade" ("hard_bw"|"teal_split"|"amber"|"skit_warm"|"action_crush"|"cinema_scope"), and "camera_movement" ("orbital"|"dolly_vertigo"|"rack_focus_bokeh"|"snap_zoom"|"camera_shake").
-   - "broll_video": Free moving B-roll with "broll_query" and "visual_prompt".
-
-Ensure high visual variety: every 2-3 beats must alternate between motion cards/highlighters and 3D treated imagery.
-
-Images: every "hero_hook", "treated_image" and "broll_video" beat needs BOTH:
-   - "search_query": 2-5 concrete words to find a REAL photo or stock clip of what the sentence is about:
-     names, places, years, objects (e.g. "Glomar Explorer 1974", "Soviet submarine K-129", "Pacific Ocean storm").
-     No camera or style words. Different beats about the same subject should use different angles of it.
-   - "visual_prompt": the subject first, then the look (e.g. "The Glomar Explorer ship at sea, 1970s archival photo, grainy").
-     Used only to generate an image when no real one is found.
-
-Return ONLY a valid JSON object matching this schema:
-{
-  "topic": string,
-  "style": "editor-v1",
-  "genre": "crime_doc",
-  "duration_target": 45.0,
-  "sentences": [
-    {
-      "id": 1,
-      "text": "Spoken sentence text...",
-      "beats": [
-        {
-          "id": "beat_01",
-          "type": "motion_card",
-          "template": "red_slam_word",
-          "headline": "SHORT UPPERCASE HEADLINE",
-          "highlight": "KEYWORD FOCUS",
-          "duration": 1.4,
-          "sfx": "thud.wav"
-        },
-        {
-          "id": "beat_02",
-          "type": "treated_image",
-          "search_query": "Glomar Explorer 1974",
-          "visual_prompt": "The Glomar Explorer salvage ship at sea in 1974, archival documentary photo, 35mm grain, slow push-in",
-          "grade": "hard_bw",
-          "camera_movement": "slow_zoom_in",
-          "duration": 1.6,
-          "sfx": "click.wav"
-        }
-      ]
-    }
-  ]
-}
-"""
 
 
 def generate_fallback_manifest(

@@ -129,6 +129,25 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
 - **Why:** you can now steer the real-photo search directly, and every re-roll and search
   edit is recorded as training feedback (item from the earlier session).
 
+## 13. Training data built in the cloud
+- **What:** `scripts/kaggle_build_dataset.ipynb` runs on Kaggle's free GPUs and builds a
+  private Hugging Face dataset of examples that teach how videos are made, not one format:
+  - House 1: real documentary cold opens (YouTube-Commons transcripts, CC-BY, link kept);
+  - House 2: how real videos split into scenes, moods and storylines (FineVideo labels);
+  - House 3: full shot plans in the app's exact format, written by an open teacher model
+    (Qwen2.5-14B, Apache-2.0) from real documentary narration and checked against the plan
+    schema; plus "the photo search found nothing, what else?" answers, so the modules can
+    ask the brain when stuck;
+  - House 4: what the editor did in each real scene, and what to trim (FineVideo labels).
+  The Colab notebook takes `HF_CLOUD_DATASET` and mixes up to 6,000 of these with `train.jsonl`.
+- **Code:** converters are in `scripts/cloud_dataset.py` (tested offline in
+  `tests/test_cloud_dataset.py`). The planner's instructions moved to `plan_schema.py` so the
+  teacher gets exactly the rules the app uses.
+- **Not yet checked:** a real Kaggle run. FineVideo's label field names come from its
+  documentation; the notebook prints them and skips that part if they differ.
+- **Why:** nothing downloads to the nearly full laptop drives, it runs while the laptop is
+  off, and the brain learns several skills of editing instead of only filling in a format.
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar
