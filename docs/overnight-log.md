@@ -69,3 +69,14 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   whatever was left of the 45s.
 - **Why:** the local model was effectively never able to finish a plan as a fallback, so a
   cloud outage meant the generic template script even with a working local model.
+
+## 7. Real word timings for the offline Kokoro voice
+- **What:** new `backend/engine/word_timing.py`. Kokoro returns only audio, so word times
+  were spread evenly. Now the audio's real pauses are found and matched to the commas and
+  full stops in the sentence, and each phrase's words share its time by syllable count
+  (acronyms like "CIA" count as spelled out). Leading silence is skipped.
+- **Measured on real Kokoro audio:** the words after each comma used to be placed over a
+  second early (0.91s and 4.11s); now they land where speech actually resumes (1.94s and
+  5.46s).
+- **Why:** captions and the new word-boundary cuts (item 1) both depend on word times. With
+  Edge-TTS they were right; with the offline voice they were guesses.

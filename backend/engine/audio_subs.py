@@ -132,13 +132,9 @@ def try_kokoro_local_tts(
             except OSError:
                 pass
         dur = get_exact_audio_duration(output_path)
-        clean_words = text.split()
-        words: List[Dict[str, Any]] = []
-        cur_t = 0.0
-        step = dur / max(1, len(clean_words))
-        for w in clean_words:
-            words.append({"text": w, "start": round(cur_t, 3), "duration": round(step * 0.92, 3)})
-            cur_t += step
+        # Kokoro reports no word times: find them from the audio's pauses and syllable counts.
+        from backend.engine.word_timing import estimate_word_timings
+        words: List[Dict[str, Any]] = estimate_word_timings(text, samples, sample_rate)
         logger.info(f"[audio_subs] Generated Kokoro-82M local CPU voiceover ({kokoro_voice}) -> {output_path}")
         return dur, words
     except Exception as e:
