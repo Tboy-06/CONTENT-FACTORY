@@ -1,0 +1,28 @@
+# Overnight work log
+
+Running list of changes made while working on my own, with the reason for each.
+Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
+
+## 1. Cuts land on word boundaries (commit d26336a)
+- **What:** shot changes are placed in the gaps between spoken words, preferring pauses,
+  punctuation and turn words, avoiding cuts right after "of/the/to".
+- **Why:** each sentence used to be split evenly between its shots, so 6 of 8 cuts on a real
+  script landed inside a word. Now 0 of 8.
+
+## 2. Real images found with real search queries
+- **What:** every image shot gets a short `search_query` (names, places, years, objects),
+  separate from the long cinematic prompt used only to generate pictures.
+  - Named subjects try a real Wikimedia Commons photo first, generic ones try Pexels stock
+    footage first; a picture is generated only if neither finds anything.
+  - Shots sharing a subject, and re-rolls, take the next search result (`search_variant`),
+    so the same photo isn't repeated.
+  - A Wikimedia search that finds nothing retries with fewer words.
+  - The planner is told to write `search_query`, and its example prompt now has a subject
+    (it used to be only camera words, which models copied).
+  - Fixed: the hero shot searched stock footage with the literal words "Cinematic 35mm
+    anamorphic film shot".
+- **Why:** searches used the cinematic prompt, which often had no subject left after removing
+  camera words, so the app fell back to AI-generated pictures. On job 8's script, real photos
+  found went from 0 to 7 of 8; job 9 went from junk queries to four different real photos.
+- **Also:** the render cache key now includes the search fields, so a different search can't
+  reuse an old cached shot.

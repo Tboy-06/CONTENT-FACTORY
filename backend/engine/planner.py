@@ -111,6 +111,13 @@ Strict Visual Choreography Rules:
 
 Ensure high visual variety: every 2-3 beats must alternate between motion cards/highlighters and 3D treated imagery.
 
+Images: every "hero_hook", "treated_image" and "broll_video" beat needs BOTH:
+   - "search_query": 2-5 concrete words to find a REAL photo or stock clip of what the sentence is about:
+     names, places, years, objects (e.g. "Glomar Explorer 1974", "Soviet submarine K-129", "Pacific Ocean storm").
+     No camera or style words. Different beats about the same subject should use different angles of it.
+   - "visual_prompt": the subject first, then the look (e.g. "The Glomar Explorer ship at sea, 1970s archival photo, grainy").
+     Used only to generate an image when no real one is found.
+
 Return ONLY a valid JSON object matching this schema:
 {
   "topic": string,
@@ -134,8 +141,8 @@ Return ONLY a valid JSON object matching this schema:
         {
           "id": "beat_02",
           "type": "treated_image",
-          "visual_prompt": "Cinematic 35mm anamorphic archival film shot, volumetric chiaroscuro shadows, 35mm Kodak grain, slow dramatic push-in zoom, 8k UHD",
-          "prompt": "Detailed archival documentary prompt",
+          "search_query": "Glomar Explorer 1974",
+          "visual_prompt": "The Glomar Explorer salvage ship at sea in 1974, archival documentary photo, 35mm grain, slow push-in",
           "grade": "hard_bw",
           "camera_movement": "slow_zoom_in",
           "duration": 1.6,

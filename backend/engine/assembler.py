@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.engine.ev1_treat import (
     apply_color_grade,
@@ -32,6 +32,7 @@ import backend.engine.forensic_canvas as forensic_canvas
 import backend.engine.depth_cortex as depth_cortex
 import backend.engine.zero_gpu_hook as zero_gpu_hook
 from backend.engine.reflexion import audit_and_heal_beats, log_system_fallback
+from backend.engine.image_search import derive_search_query, generation_prompt, is_specific_subject
 
 from backend.config import get_settings
 
@@ -258,6 +259,10 @@ def compute_beat_render_hash(beat: Dict[str, Any], fps: int = 30) -> str:
         "custom_media": beat.get("custom_media", ""),
         "fps": int(fps),
     }
+    # Only when set, so beats from older plans keep their cached renders.
+    if beat.get("search_query"):
+        payload["search_query"] = beat["search_query"]
+        payload["search_variant"] = int(beat.get("search_variant") or 0)
     serialized = json.dumps(payload, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
@@ -286,6 +291,47 @@ def _fetch_archival_image(prompt: str, target_path: str, width: int = 720, heigh
         except Exception:
             logger.debug("Ignored non-fatal error", exc_info=True)
     return False
+
+
+async def _archive_photo_clip(
+    query: str,
+    variant: int,
+    raw_img_path: str,
+    plate_path: str,
+    parallax_mp4: str,
+    grade: str,
+    duration: float,
+    fps: int,
+    out_w: int,
+    out_h: int,
+    fetch_w: int,
+    fetch_h: int,
+) -> Tuple[bool, Optional[str]]:
+    """A real Wikimedia Commons photo, graded, turned into a depth-parallax clip when possible.
+    Returns (found a photo, parallax clip path or None)."""
+    if not query:
+        return False, None
+    wiki_ok = await asyncio.to_thread(
+        visual_cortex.fetch_wikimedia_commons_image,
+        query=query,
+        output_path=raw_img_path,
+        width=fetch_w,
+        height=fetch_h,
+        pick=variant,
+    )
+    if not (wiki_ok and os.path.exists(raw_img_path)):
+        return False, None
+    apply_color_grade(raw_img_path, plate_path, grade=grade, target_width=out_w, target_height=out_h)
+    parallax_ok = await asyncio.to_thread(
+        depth_cortex.render_2layer_depth_parallax,
+        input_image_path=plate_path,
+        output_video_path=parallax_mp4,
+        duration=duration,
+        fps=fps,
+        width=out_w,
+        height=out_h,
+    )
+    return True, (parallax_mp4 if parallax_ok and os.path.exists(parallax_mp4) else None)
 
 
 async def render_beat_pass1(
@@ -359,17 +405,34 @@ async def render_beat_pass1(
     elif beat.get("type") in ("hero_hook", "ai_video") or (beat_id in ("b01", "beat_01") and duration <= 4.0):
         # Beat 1 Intro Priority:
         # 1. Try real HD moving Pexels B-Roll video first (100% real camera footage, zero AI look)
+        # Named subjects (people, places, events) try a real archive photo before stock footage.
         broll_dest = os.path.join(beats_dir, f"{beat_id}_broll.mp4")
-        prompt = beat.get("visual_prompt") or beat.get("prompt", "cinematic documentary")
-        broll_query = beat.get("broll_query") or " ".join(prompt.split()[:5])
-        fetched_broll = await asyncio.to_thread(
-            visual_cortex.fetch_pexels_broll,
-            query=broll_query,
-            output_path=broll_dest,
-            aspect_ratio=aspect_ratio,
-            duration=duration
-        )
-        if fetched_broll and os.path.exists(broll_dest):
+        prompt = generation_prompt(beat) or "cinematic documentary"
+        search_q = beat.get("search_query") or derive_search_query(beat)
+        variant = int(beat.get("search_variant") or 0)
+        intro_grade = beat.get("grade") or ("cinema_scope" if beat.get("genre") == "movie_cinema" else "teal_split")
+        archive_found, archive_clip = False, None
+        if search_q and is_specific_subject(search_q):
+            archive_found, archive_clip = await _archive_photo_clip(
+                search_q, variant, raw_img_path, plate_path,
+                os.path.join(beats_dir, f"{beat_id}_parallax.mp4"), intro_grade,
+                duration, fps, out_w, out_h, fetch_w, fetch_h,
+            )
+        fetched_broll = False
+        if not archive_found:
+            fetched_broll = await asyncio.to_thread(
+                visual_cortex.fetch_pexels_broll,
+                query=search_q or prompt,
+                output_path=broll_dest,
+                aspect_ratio=aspect_ratio,
+                duration=duration,
+                pick=variant,
+            )
+        if archive_found:
+            if archive_clip:
+                is_video_input = True
+                video_source_path = archive_clip
+        elif fetched_broll and os.path.exists(broll_dest):
             is_video_input = True
             video_source_path = broll_dest
         else:
@@ -391,13 +454,14 @@ async def render_beat_pass1(
                 video_source_path = hero_dest
             else:
                 # 3. Fallback to natural color-graded documentary photojournalism plate via 6-stage free_visuals router
-                intro_grade = beat.get("grade") or ("cinema_scope" if beat.get("genre") == "movie_cinema" else "teal_split")
+                # (archive photos were already tried with the search query above when relevant)
                 fetched = await asyncio.to_thread(
                     free_visuals.resolve_image_plate,
                     prompt=prompt,
                     output_path=raw_img_path,
                     width=fetch_w,
-                    height=fetch_h
+                    height=fetch_h,
+                    prefer_archival=False,
                 )
                 if fetched and os.path.exists(raw_img_path):
                     apply_color_grade(raw_img_path, plate_path, grade=intro_grade, target_width=out_w, target_height=out_h)
@@ -465,21 +529,22 @@ async def render_beat_pass1(
 
     elif beat.get("type") == "broll_video":
         # Tier 2: Free Moving B-Roll (Pexels / local slicer)
-        broll_query = beat.get("broll_query") or beat.get("prompt", "cinematic documentary")
+        broll_query = beat.get("search_query") or derive_search_query(beat) or "cinematic documentary"
         broll_dest = os.path.join(beats_dir, f"{beat_id}_broll.mp4")
         fetched_broll = await asyncio.to_thread(
             visual_cortex.fetch_pexels_broll,
             query=broll_query,
             output_path=broll_dest,
             aspect_ratio=aspect_ratio,
-            duration=duration
+            duration=duration,
+            pick=int(beat.get("search_variant") or 0),
         )
         if fetched_broll and os.path.exists(broll_dest):
             is_video_input = True
             video_source_path = broll_dest
         else:
             # Fallback to Tier 1 Pollinations Flux
-            prompt = beat.get("visual_prompt") or beat.get("prompt", "cinematic archival photo")
+            prompt = generation_prompt(beat) or "cinematic archival photo"
             fetched = await asyncio.to_thread(
                 visual_cortex.fetch_pollinations_flux,
                 prompt=prompt,
@@ -501,26 +566,51 @@ async def render_beat_pass1(
                 apply_color_grade(plate_path, plate_path, grade=beat.get("grade", "hard_bw"))
 
     else:
-        # "Real Camera Footage First" Hybrid Visual Priority:
-        # 1. Try real 1080p moving Pexels camera B-Roll first (uses active PEXELS_API_KEY, 0% AI look)
-        # 2. Try real Wikimedia Commons archival photograph -> 2-Layer Depth Parallax clip
-        # 3. Fallback to Pollinations Flux / OpenRouter :free image plate
+        # Real images first, generation last. The search uses the beat's short search_query,
+        # never the long generation prompt:
+        # - named subjects (people, places, years): Wikimedia Commons archive photo first,
+        #   then Pexels stock footage;
+        # - generic subjects ("ocean at night"): Pexels stock footage first, then Wikimedia.
+        # The archive photo becomes a 2-layer depth-parallax clip. If nothing real is found,
+        # an image is generated from the visual prompt (Pollinations / OpenRouter :free).
         grade = beat.get("grade", "hard_bw")
-        prompt = beat.get("visual_prompt") or beat.get("prompt", "declassified intelligence document archival photo")
-        broll_query = beat.get("broll_query") or prompt
+        prompt = generation_prompt(beat) or "declassified intelligence document archival photo"
+        search_q = beat.get("search_query") or derive_search_query(beat)
+        variant = int(beat.get("search_variant") or 0)
         broll_dest = os.path.join(beats_dir, f"{beat_id}_broll.mp4")
+        parallax_mp4 = os.path.join(beats_dir, f"{beat_id}_parallax.mp4")
+        archive_first = bool(search_q) and is_specific_subject(search_q)
 
-        fetched_real_broll = False
-        if beat.get("prefer_broll", True):
-            fetched_real_broll = await asyncio.to_thread(
+        async def _try_stock() -> bool:
+            if not (search_q and beat.get("prefer_broll", True)):
+                return False
+            ok = await asyncio.to_thread(
                 visual_cortex.fetch_pexels_broll,
-                query=broll_query,
+                query=search_q,
                 output_path=broll_dest,
                 aspect_ratio=aspect_ratio,
                 duration=duration,
+                pick=variant,
+            )
+            return bool(ok and os.path.exists(broll_dest))
+
+        async def _try_archive() -> Tuple[bool, Optional[str]]:
+            return await _archive_photo_clip(
+                search_q, variant, raw_img_path, plate_path, parallax_mp4, grade,
+                duration, fps, out_w, out_h, fetch_w, fetch_h,
             )
 
-        if fetched_real_broll and os.path.exists(broll_dest):
+        archive_found, archive_clip, got_stock = False, None, False
+        if archive_first:
+            archive_found, archive_clip = await _try_archive()
+            if not archive_found:
+                got_stock = await _try_stock()
+        else:
+            got_stock = await _try_stock()
+            if not got_stock:
+                archive_found, archive_clip = await _try_archive()
+
+        if got_stock:
             is_video_input = True
             video_source_path = broll_dest
             # Save a preview frame for QC1 storyboard thumbnails if missing
@@ -532,50 +622,31 @@ async def render_beat_pass1(
                     timeout=10,
                     creationflags=_NO_WIN,
                 )
+        elif archive_found:
+            if archive_clip:
+                is_video_input = True
+                video_source_path = archive_clip
         else:
-            wiki_ok = await asyncio.to_thread(
-                visual_cortex.fetch_wikimedia_commons_image,
-                query=prompt,
+            fetched = await asyncio.to_thread(
+                free_visuals.resolve_image_plate,
+                prompt=prompt,
                 output_path=raw_img_path,
                 width=fetch_w,
                 height=fetch_h,
+                prefer_archival=False,
             )
-            if wiki_ok and os.path.exists(raw_img_path):
+            if fetched and os.path.exists(raw_img_path):
                 apply_color_grade(raw_img_path, plate_path, grade=grade, target_width=out_w, target_height=out_h)
-                parallax_mp4 = os.path.join(beats_dir, f"{beat_id}_parallax.mp4")
-                parallax_ok = await asyncio.to_thread(
-                    depth_cortex.render_2layer_depth_parallax,
-                    input_image_path=plate_path,
-                    output_video_path=parallax_mp4,
-                    duration=duration,
-                    fps=fps,
+            else:
+                render_motion_card(
+                    template="quote_box",
+                    headline="ARCHIVAL EVIDENCE",
+                    highlight=(search_q or prompt)[:45],
+                    output_path=plate_path,
                     width=out_w,
                     height=out_h,
                 )
-                if parallax_ok and os.path.exists(parallax_mp4):
-                    is_video_input = True
-                    video_source_path = parallax_mp4
-            else:
-                fetched = await asyncio.to_thread(
-                    free_visuals.resolve_image_plate,
-                    prompt=prompt,
-                    output_path=raw_img_path,
-                    width=fetch_w,
-                    height=fetch_h,
-                    prefer_archival=False,
-                )
-                if fetched and os.path.exists(raw_img_path):
-                    apply_color_grade(raw_img_path, plate_path, grade=grade, target_width=out_w, target_height=out_h)
-                else:
-                    render_motion_card(
-                        template="quote_box",
-                        headline="ARCHIVAL EVIDENCE",
-                        highlight=prompt[:45],
-                        output_path=plate_path,
-                        width=out_w,
-                        height=out_h,
-                    )
-                    apply_color_grade(plate_path, plate_path, grade=grade)
+                apply_color_grade(plate_path, plate_path, grade=grade)
 
     # 2. Build Video / Image Filter & Transition SFX
     total_frames = max(30, int(duration * fps))

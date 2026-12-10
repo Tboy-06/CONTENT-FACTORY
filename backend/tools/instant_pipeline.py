@@ -681,6 +681,9 @@ async def _run_instant_pipeline_locked(
         # manifests had no per-beat ratio and silently fell back to 9:16).
         manifest["aspect_ratio"] = aspect_ratio
         stamp_beat_aspect_ratio(manifest, aspect_ratio)
+        # Short real-photo search queries, separate from the image-generation prompts.
+        from backend.engine.image_search import stamp_search_queries
+        stamp_search_queries(manifest)
 
         _raise_if_cancelled(job_id)
 

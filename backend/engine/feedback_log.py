@@ -32,7 +32,7 @@ FEEDBACK_FILENAME = "feedback.jsonl"
 _TOP_FIELDS = ("topic", "genre", "unified_style", "duration_target", "aspect_ratio")
 _SENTENCE_FIELDS = ("id", "text")
 _BEAT_FIELDS = (
-    "id", "type", "visual_prompt", "headline", "highlight", "camera_movement",
+    "id", "type", "search_query", "visual_prompt", "headline", "highlight", "camera_movement",
     "duration", "sfx", "transition", "act", "is_hero_beat",
 )
 # Not kept: sound_design is filled in by code after planning (planner.spot_three_layer_sound),

@@ -554,6 +554,7 @@ async def _rebuild_job_via_pass2(
         if idx >= len(beats):
             break
         b = beats[idx]
+        prompt_changed = bool(sc.get("prompt")) and sc["prompt"] != b.get("visual_prompt")
         if sc.get("prompt"):
             b["prompt"] = sc["prompt"]
             b["visual_prompt"] = sc["prompt"]
@@ -564,6 +565,15 @@ async def _rebuild_job_via_pass2(
         img_cand = resolve_local_media_path(sc.get("image_path"))
         if idx in mod_set:
             b["_force_reroll"] = True
+            # A re-roll should show a different picture: a new prompt searches for its own
+            # subject; the same prompt moves on to the next search result.
+            from backend.engine.image_search import clean_search_query
+            new_query = clean_search_query(sc["prompt"]) if prompt_changed else ""
+            if new_query:
+                b["search_query"] = new_query
+                b["search_variant"] = 0
+            elif b.get("search_query"):
+                b["search_variant"] = int(b.get("search_variant") or 0) + 1
             if vid_cand and os.path.exists(vid_cand):
                 b["custom_media"] = vid_cand
                 b["type"] = "ai_video" if sc.get("visual_type") == "ai_video" else "broll_video"

@@ -49,10 +49,13 @@ def fetch_wikimedia_commons_image(
     width: int = 1080,
     height: int = 1920,
     timeout: float = 8.0,
+    pick: int = 0,
 ) -> bool:
     """
     Tier 0 Real Historical / Archival Photo Retrieval via Wikimedia Commons MediaWiki API ($0, 0 API keys).
     Searches public-domain / CC archival bitmap photographs before falling back to AI plates.
+    `pick` selects which usable result to take (cycling), so shots sharing a subject and
+    re-rolls get different photos.
     """
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     # Extract concrete nouns/subject terms and strip synthetic camera jargon
@@ -70,23 +73,38 @@ def fetch_wikimedia_commons_image(
     clean_q = " ".join(tokens[:6]).strip()
     if len(clean_q) < 4:
         return False
+    # Commons needs every word to match, so long phrases often find nothing: retry with
+    # the first three, then the first two words.
+    attempts = [clean_q]
+    for k in (3, 2):
+        shorter = " ".join(tokens[:k]).strip()
+        if len(tokens) > k and len(shorter) >= 4 and shorter not in attempts:
+            attempts.append(shorter)
+    from backend.config import get_settings
+    for attempt_q in attempts:
+        if _fetch_wikimedia_once(attempt_q, output_path, width, timeout, pick, get_settings().public_app_url):
+            return True
+    return False
 
+
+def _fetch_wikimedia_once(clean_q: str, output_path: str, width: int, timeout: float, pick: int, app_url: str) -> bool:
     encoded_q = urllib.parse.quote(f"filetype:bitmap {clean_q}")
     api_url = (
         f"https://commons.wikimedia.org/w/api.php?action=query&generator=search"
-        f"&gsrsearch={encoded_q}&gsrnamespace=6&gsrlimit=5&prop=imageinfo"
+        f"&gsrsearch={encoded_q}&gsrnamespace=6&gsrlimit=12&prop=imageinfo"
         f"&iiprop=url|dimensions&iiurlwidth={max(width, 1080)}&format=json"
     )
-    from backend.config import get_settings
     req = urllib.request.Request(
         api_url,
-        headers={"User-Agent": f"ContentFactoryDocumentaryStudio/2.0 ({get_settings().public_app_url})"}
+        headers={"User-Agent": f"ContentFactoryDocumentaryStudio/2.0 ({app_url})"}
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             pages = (payload.get("query") or {}).get("pages") or {}
-            for _, page in pages.items():
+            usable = []
+            # "index" is the search rank; the dict order is not.
+            for page in sorted(pages.values(), key=lambda pg: pg.get("index", 0)):
                 infos = page.get("imageinfo") or []
                 if not infos:
                     continue
@@ -98,6 +116,12 @@ def fetch_wikimedia_commons_image(
                     continue
                 if img_url.lower().endswith((".svg", ".gif", ".tif", ".tiff", ".pdf")):
                     continue
+                usable.append(img_url)
+            from backend.engine.image_search import pick_index
+            if usable:
+                start = pick_index(pick, len(usable))
+                usable = usable[start:] + usable[:start]
+            for img_url in usable:
                 img_req = urllib.request.Request(
                     img_url,
                     headers={"User-Agent": "ContentFactoryDocumentaryStudio/2.0"}
@@ -171,7 +195,8 @@ def fetch_pexels_broll(
     aspect_ratio: str = "9:16",
     duration: float = 4.0,
     api_key: Optional[str] = None,
-    timeout: float = 20.0
+    timeout: float = 20.0,
+    pick: int = 0,
 ) -> bool:
     """
     Tier 2: Slices a free HD moving B-roll clip from Pexels API (20,000 free requests/month).
@@ -219,8 +244,9 @@ def fetch_pexels_broll(
             if not videos:
                 return False
 
-            # Select best matching video file
-            video_files = videos[0].get("video_files", [])
+            # Select best matching video file (`pick` rotates through results for variety)
+            from backend.engine.image_search import pick_index
+            video_files = videos[pick_index(pick, len(videos))].get("video_files", [])
             target_file_url = None
             for vf in video_files:
                 if aspect_ratio == "9:16" and (vf.get("width", 0) or 0) < (vf.get("height", 0) or 0):
