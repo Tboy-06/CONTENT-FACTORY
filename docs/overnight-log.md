@@ -62,3 +62,10 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   template script. The offline limit is now 330 seconds (`CF_OFFLINE_BRAIN_DEADLINE`).
 - **Why:** the review's step 3 — give the small model a narrow job with a fixed answer shape
   instead of hoping it writes valid JSON.
+
+## 6. Local fallback gets its own time when the cloud fails
+- **What:** in auto mode, cloud engines (Gemini, OpenRouter, Pollinations) keep their 45s
+  limit; if they all fail and the local model is running, it now gets its own 330s instead of
+  whatever was left of the 45s.
+- **Why:** the local model was effectively never able to finish a plan as a fallback, so a
+  cloud outage meant the generic template script even with a working local model.

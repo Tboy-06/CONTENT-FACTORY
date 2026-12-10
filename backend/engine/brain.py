@@ -696,18 +696,54 @@ async def ask_brain(
     - "cloud": Forces cloud waterfall (Kimi K3 -> Gemini AI Studio -> OpenRouter :free -> Pollinations Free).
     - "auto": Online Cloud priority (Gemini AI Studio -> OpenRouter :free -> Pollinations Free) with automatic Ollama offline fallback.
     """
-    effective_deadline = OFFLINE_BRAIN_DEADLINE_SECS if engine_mode == "offline_spark" else MAX_BRAIN_DEADLINE_SECS
-    return await asyncio.wait_for(
-        _ask_brain_inner(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            format_json=format_json,
-            num_predict=num_predict,
-            engine_mode=engine_mode,
-            json_schema=json_schema,
-        ),
-        timeout=effective_deadline,
-    )
+    if engine_mode in ("offline_spark", "cloud", "antigravity_agent"):
+        effective_deadline = OFFLINE_BRAIN_DEADLINE_SECS if engine_mode == "offline_spark" else MAX_BRAIN_DEADLINE_SECS
+        return await asyncio.wait_for(
+            _ask_brain_inner(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+                num_predict=num_predict,
+                engine_mode=engine_mode,
+                json_schema=json_schema,
+            ),
+            timeout=effective_deadline,
+        )
+
+    # Cloud engines get the 45s budget; the local fallback gets its own, because a full plan
+    # from the local model takes minutes and used to be cut off by the cloud's deadline.
+    cloud_error: Optional[BaseException] = None
+    try:
+        return await asyncio.wait_for(
+            _ask_brain_inner(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+                num_predict=num_predict,
+                engine_mode=engine_mode,
+                json_schema=json_schema,
+                allow_local=False,
+            ),
+            timeout=MAX_BRAIN_DEADLINE_SECS,
+        )
+    except Exception as e:  # includes asyncio.TimeoutError
+        cloud_error = e
+    if is_ollama_ready():
+        logger.info(f"[Brain] Cloud engines failed ({type(cloud_error).__name__}); engaging local GGUF with its own deadline")
+        res = await asyncio.wait_for(
+            call_ollama(
+                prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+                num_predict=num_predict,
+                json_schema=json_schema,
+                timeout=OFFLINE_BRAIN_DEADLINE_SECS - 10,
+            ),
+            timeout=OFFLINE_BRAIN_DEADLINE_SECS,
+        )
+        if res:
+            return clean_json_text(res) if format_json else res
+    raise cloud_error
 
 
 async def _ask_brain_inner(
@@ -717,6 +753,7 @@ async def _ask_brain_inner(
     num_predict: int = 2048,
     engine_mode: str = "auto",
     json_schema: Optional[Dict[str, Any]] = None,
+    allow_local: bool = True,
 ) -> str:
     if engine_mode == "antigravity_agent":
         try:
@@ -837,7 +874,7 @@ async def _ask_brain_inner(
             logger.warning(f"[Brain] Free cloud fallback error: {e}")
 
     # 2. Offline Failover: Query local GGUF engine ONLY if already running (never auto-spawn background processes in 'auto' mode)
-    if is_ollama_ready() and engine_mode != "cloud":
+    if allow_local and is_ollama_ready() and engine_mode != "cloud":
         logger.info(f"[Brain] Engaging local GGUF ({DEFAULT_OLLAMA_MODEL}) offline engine...")
         res = await call_ollama(
             prompt,
