@@ -16,7 +16,7 @@ import re
 import subprocess
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from backend.engine.ev1_treat import apply_color_grade
 
@@ -189,6 +189,38 @@ def fetch_pollinations_flux(
     return False
 
 
+def choose_pexels_file(videos: List[Dict[str, Any]], pick: int, aspect_ratio: str, duration: float) -> Optional[str]:
+    """The download link to use from a Pexels search result.
+
+    Clips at least as long as the shot come first (a short clip would end early); `pick`
+    rotates through them. Within the clip: a file in the frame's orientation, the smallest one
+    that still fills the frame (full HD, not a 4K download), else the largest available.
+    """
+    from backend.engine.image_search import pick_index
+    if not videos:
+        return None
+    long_enough = [v for v in videos if float(v.get("duration") or 0) >= float(duration or 0)]
+    pool = long_enough or videos
+    video = pool[pick_index(pick, len(pool))]
+    files = [f for f in (video.get("video_files") or []) if f.get("link")]
+    if not files:
+        return None
+    portrait = aspect_ratio == "9:16"
+
+    def oriented(f: Dict[str, Any]) -> bool:
+        w, h = int(f.get("width") or 0), int(f.get("height") or 0)
+        return w < h if portrait else w >= h
+
+    def short_side(f: Dict[str, Any]) -> int:
+        return min(int(f.get("width") or 0), int(f.get("height") or 0))
+
+    candidates = [f for f in files if oriented(f)] or files
+    full = sorted((f for f in candidates if short_side(f) >= 1080), key=short_side)
+    if full:
+        return full[0]["link"]
+    return max(candidates, key=short_side)["link"]
+
+
 def fetch_pexels_broll(
     query: str,
     output_path: str,
@@ -244,20 +276,7 @@ def fetch_pexels_broll(
             if not videos:
                 return False
 
-            # Select best matching video file (`pick` rotates through results for variety)
-            from backend.engine.image_search import pick_index
-            video_files = videos[pick_index(pick, len(videos))].get("video_files", [])
-            target_file_url = None
-            for vf in video_files:
-                if aspect_ratio == "9:16" and (vf.get("width", 0) or 0) < (vf.get("height", 0) or 0):
-                    target_file_url = vf.get("link")
-                    break
-                elif aspect_ratio == "16:9" and (vf.get("width", 0) or 0) >= (vf.get("height", 0) or 0):
-                    target_file_url = vf.get("link")
-                    break
-
-            if not target_file_url and video_files:
-                target_file_url = video_files[0].get("link")
+            target_file_url = choose_pexels_file(videos, pick, aspect_ratio, duration)
 
             if not target_file_url:
                 return False

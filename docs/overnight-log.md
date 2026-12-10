@@ -80,3 +80,10 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   5.46s).
 - **Why:** captions and the new word-boundary cuts (item 1) both depend on word times. With
   Edge-TTS they were right; with the offline voice they were guesses.
+
+## 8. Better stock clip choice from Pexels
+- **What:** `choose_pexels_file` picks clips at least as long as the shot first (a shorter
+  clip ended early and left a gap), then the smallest file that still fills a 1080p frame in
+  the right orientation, instead of whichever file Pexels listed first (sometimes 360p,
+  sometimes a 4K download several times bigger than needed).
+- **Checked live:** two different clips for the same query (pick 0 and 1), 1–2 MB each.
