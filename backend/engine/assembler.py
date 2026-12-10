@@ -230,6 +230,37 @@ def enforce_lru_cache_cap(max_mb: float = MAX_TEMP_CACHE_MB) -> Dict[str, Any]:
     }
 
 
+BEAT_CACHE_MAX_MB = float(os.environ.get("CF_BEAT_CACHE_MAX_MB", "1024"))
+
+
+def prune_beat_cache(cache_dir: str = None, max_mb: float = None) -> int:
+    """Delete the least recently used cached shots until the cache fits in `max_mb`.
+    The cache lives on the nearly full C: drive and otherwise only grows. Returns files removed."""
+    cache_dir = cache_dir or BEAT_CACHE_DIR
+    limit = (BEAT_CACHE_MAX_MB if max_mb is None else max_mb) * 1024 * 1024
+    try:
+        entries = []
+        for name in os.listdir(cache_dir):
+            if name.endswith(".mp4"):
+                path = os.path.join(cache_dir, name)
+                st = os.stat(path)
+                entries.append((st.st_mtime, st.st_size, path))
+    except OSError:
+        return 0
+    total = sum(e[1] for e in entries)
+    removed = 0
+    for _, size, path in sorted(entries):
+        if total <= limit:
+            break
+        try:
+            os.remove(path)
+            total -= size
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def compute_beat_render_hash(beat: Dict[str, Any], fps: int = 30) -> str:
     """
     Computes a deterministic SHA-256 hash over a beat's visual and audio render parameters.
@@ -376,6 +407,11 @@ async def render_beat_pass1(
                         shutil.copy2(cached_candidate, local_hash_mp4)
                     except Exception:
                         logger.debug("Ignored non-fatal error", exc_info=True)
+                if cached_candidate == global_cache_mp4:
+                    try:
+                        os.utime(global_cache_mp4, None)  # mark recently used for pruning
+                    except OSError:
+                        pass
                 beat["rendered_path"] = out_mp4
                 beat["_cache_hit"] = True
                 logger.info(f"[assembler] Pass 1 SHA-256 CACHE HIT for {beat_id} ({beat_hash[:12]}) -> {out_mp4}")
@@ -762,6 +798,11 @@ async def render_beat_pass1(
                 shutil.copy2(out_mp4, cache_dest)
             except Exception:
                 logger.debug("Ignored non-fatal error", exc_info=True)
+        try:
+            os.utime(global_cache_mp4, None)  # copy2 keeps the old time; this one is new
+        except OSError:
+            pass
+        prune_beat_cache()
 
     beat["rendered_path"] = out_mp4
     logger.info(f"[assembler] Pass 1 rendered {beat_id} ({beat_hash[:12]}) -> {out_mp4}")

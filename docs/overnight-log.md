@@ -93,3 +93,10 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   be a kind the renderer can draw (from the same list as the schema in item 5).
 - **Why:** a model that invents shot types produces videos with missing pictures; the
   scorer only checked JSON shape, count and timing before.
+
+## 10. Shot cache can't fill the disk
+- **What:** the shared cache of rendered shots (`C:\cf_training\temp\beat_cache`) is capped
+  at 1 GB (`CF_BEAT_CACHE_MAX_MB`); the least recently used shots are deleted first, and a
+  cache hit counts as a use.
+- **Why:** C: is 94% full and the cache only ever grew. It is small today (15 MB), so this
+  is prevention, in the spirit of AGENTS.md's "never accumulate temp video".
