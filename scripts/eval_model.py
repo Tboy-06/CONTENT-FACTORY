@@ -33,6 +33,12 @@ import urllib.request
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from backend.engine.plan_schema import BEAT_TYPES  # noqa: E402
+
+# Old training data names a few shot kinds differently; they are still drawable.
+_KNOWN_TYPES = set(BEAT_TYPES) | {"ai_video", "image", "video", "text_card"}
+
 TRAINING_DIR = os.path.abspath(os.environ.get("CF_TRAINING_DIR", r"C:\cf_training"))
 EVAL_PATH = os.path.join(TRAINING_DIR, "eval_set.jsonl")
 RESULTS_DIR = os.path.join(TRAINING_DIR, "eval_results")
@@ -81,6 +87,10 @@ def score(reference: str, answer: str) -> Dict[str, bool]:
             got = set(ans_obj.keys()) if isinstance(ans_obj, dict) else set()
             checks["keys"] = len(got & set(ref_obj.keys())) / len(ref_obj) >= 0.6
         ref_beats = beats_of(ref_obj)
+        ans_typed = [b for b in (beats_of(ans_obj) or []) if isinstance(b, dict) and "type" in b]
+        if ans_typed:
+            # Shots must be kinds the renderer can draw, not invented ones.
+            checks["beat_types"] = all(str(b.get("type")) in _KNOWN_TYPES for b in ans_typed)
         if ref_beats:
             ans_beats = beats_of(ans_obj) or []
             checks["beats"] = abs(len(ans_beats) - len(ref_beats)) <= max(1, 0.35 * len(ref_beats))

@@ -87,3 +87,9 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   the right orientation, instead of whichever file Pexels listed first (sometimes 360p,
   sometimes a 4K download several times bigger than needed).
 - **Checked live:** two different clips for the same query (pick 0 and 1), 1–2 MB each.
+
+## 9. Model scorer checks shot types
+- **What:** `scripts/eval_model.py` gains a `beat_types` check: every shot in an answer must
+  be a kind the renderer can draw (from the same list as the schema in item 5).
+- **Why:** a model that invents shot types produces videos with missing pictures; the
+  scorer only checked JSON shape, count and timing before.
