@@ -95,3 +95,30 @@ def test_smoke_test_needs_no_files(tmp_path, monkeypatch):
     ns, rows = _run_examples_cell(tmp_path, {"SMOKE_TEST": True})
     assert len(rows) == 64
     json.loads(rows[0]["messages"][-1]["content"])
+
+
+def _script_function(name):
+    script = re.search(r'TRAIN_SCRIPT = r"""(.*?)\n"""', _cell_with("TRAIN_SCRIPT"), re.DOTALL).group(1)
+    fn = next(n for n in ast.parse(script).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    return ast.get_source_segment(script, fn)
+
+
+def test_training_settings_skip_what_the_installed_version_lacks():
+    # The newest transformers dropped group_by_length; the run must go on without it.
+    import dataclasses
+    import inspect
+
+    @dataclasses.dataclass
+    class NewArgs:
+        output_dir: str = ""
+        fp16: bool = False
+        train_sampling_strategy: str = "random"
+
+    said = []
+    ns = {"inspect": inspect, "say": lambda *a: said.append(" ".join(map(str, a)))}
+    exec(_script_function("supported"), ns)
+    kept = ns["supported"](NewArgs.__init__, {"output_dir": "x", "fp16": True, "group_by_length": True}, "transformers")
+    assert kept == {"output_dir": "x", "fp16": True}
+    assert "group_by_length" in said[0]
+    kwargs_fn = lambda a=1, **kw: None  # noqa: E731
+    assert ns["supported"](kwargs_fn, {"anything": 1}, "x") == {"anything": 1}
