@@ -170,6 +170,22 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   alive instead of deleting the Studio's render lock after 15 minutes.
 - **Tests:** `tests/test_harvester_guards.py` (uses a temp folder, never the real C:\cf_training).
 
+## 15. Fewer teacher plans thrown away; training moves to Kaggle
+- **Plans:** in the two-GPU run, 52% of the teacher's plans were thrown away because one photo
+  shot had an empty search. That shot is now dropped and the plan kept (unless it was the opening
+  hook or the sentence's only shot), and the teacher is asked for a format that requires the
+  search. The next run kept 383 of its first 384 plans.
+- **Training notebook:** `scripts/colab_finetune_spark_4b_gguf.ipynb` now runs on Kaggle as well
+  as Colab. On Kaggle it runs in the background (up to 12 hours, the laptop can sleep), trains on
+  both T4s (falling back to one), stops by itself after `TRAIN_HOURS` and still exports the GGUF,
+  and reads the cloud examples straight from the `kaggle_build_dataset` notebook's output.
+- **Which cloud examples:** a cap per kind (4,000 shot plans, 1,500 search rescues, 1,500 cold
+  opens) instead of 6,000 at random, so the shot plans are not the ones left out.
+- **Why not Colab:** about 10 million tokens is several hours on one T4. Colab stops when the
+  browser closes and saved nothing until the end, so a restart lost the whole run.
+- **Tests:** `tests/test_finetune_notebook.py` (cells parse; user rows kept; caps per kind;
+  the raw dataset is refused; the smoke test needs no files).
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar
