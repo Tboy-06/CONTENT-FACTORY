@@ -37,6 +37,8 @@ from backend.engine.plan_schema import (  # noqa: E402
     validate_plan,
 )
 from prepare_training_set import SYSTEM_DIRECTIVE, _EDIT_WORDS, dedupe_key  # noqa: E402
+from backend.engine import copilot_prompt as cp  # noqa: E402
+from backend.engine.genre_physics import GENRES, physics_lines  # noqa: E402
 
 # Beats that show a photo or clip need a search query; the others are drawn as text.
 IMAGE_TYPES = {"hero_hook", "treated_image", "broll_video"}
@@ -435,3 +437,246 @@ def rescue_tasks(plan_row: Dict[str, Any]) -> List[Dict[str, str]]:
                 tasks.append({"sentence": s["text"], "query": b["search_query"]})
                 break
     return tasks
+
+
+# ---------------------------------------------------------------------------
+# Copilot chat (HOUSE 5): the teacher answers creators' requests with the app's actions
+# ---------------------------------------------------------------------------
+# A scenario is what the copilot sees: a timeline made from one of the teacher's own shot plans,
+# an uploaded video, or both. The teacher first writes the requests a creator might type, then
+# answers each one under the exact instructions the app sends (backend/engine/copilot_prompt.py).
+# Only answers the app can carry out, and that do what the request asked, are kept.
+
+COPILOT_KINDS = {
+    "beat_edit": "asks to change one or two specific beats, naming them by number (\"beat 5\") or by what is said there",
+    "style_edit": "asks for a broader change across several beats (darker look, punchier headlines, more motion cards, different sound)",
+    "advice": "asks for advice or an opinion about the video without asking for a change",
+    "recut": "asks to re-cut the whole video in another genre (comedy, action, cinematic, crime documentary, explainer)",
+    "clone": "asks for a brand-new video on another topic in the same style",
+    "upload_edit": "asks to color grade, add burned-in subtitles or cut the silences in the uploaded video",
+    "shorts": "asks to cut short vertical clips from the uploaded video (or from a YouTube link they paste)",
+    "off_topic": "asks something that has nothing to do with video editing",
+    "unclear": "a vague request that cannot be done without one clarifying question",
+}
+# Kinds whose right answer changes nothing.
+NO_ACTION_KINDS = {"advice", "off_topic", "unclear"}
+_BEAT_NUMBER = re.compile(r"\bbeats?\s*#?\s*(\d+)(?:\s*(?:-|to|and|&)\s*#?(\d+))?", re.IGNORECASE)
+_URL = re.compile(r"https?://\S+")
+
+TEACHER_COPILOT_NOTE = (
+    "\n\nYou are writing a reference answer that a smaller model will learn from. Do exactly what the "
+    "request asks and nothing more. Keep \"message\" to 1-3 plain sentences and call beats by the "
+    "number the user sees (Beat 1 is beat_index 0). Headlines are 1-4 UPPERCASE words. If the request "
+    "needs a timeline or video that is not there, or is unclear, or is not about video editing, "
+    "explain briefly and use no actions."
+)
+
+
+def plan_manifest(plan_row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A job timeline (the shape copilot_prompt.timeline_context reads) from a shot-plan row."""
+    try:
+        plan = json.loads(plan_row["messages"][-1]["content"])
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError):
+        return None
+    sentences, beats, total = [], [], 0.0
+    for s in plan.get("sentences") or []:
+        sb = []
+        for b in s.get("beats") or []:
+            beat = {k: b[k] for k in ("type", "template", "headline", "highlight", "grade", "sfx") if b.get(k)}
+            if b.get("visual_prompt"):
+                beat["prompt"] = b["visual_prompt"]
+            total += float(b.get("duration") or 1.5)
+            sb.append(beat)
+        if sb and s.get("text"):
+            sentences.append({"text": s["text"], "beats": sb})
+            beats += sb
+    if len(beats) < 4:
+        return None
+    return {"topic": plan.get("topic") or plan_topic(plan_row), "total_duration": round(max(total, 20.0), 1),
+            "sentences": sentences, "beats": beats}
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:40] or "clip"
+
+
+def copilot_scenario(plan_row: Dict[str, Any], seed: int) -> Optional[Dict[str, Any]]:
+    """What the copilot sees for one conversation, and which kinds of request to ask about.
+    The same plan and seed always give the same scenario."""
+    import random
+    manifest = plan_manifest(plan_row)
+    if manifest is None:
+        return None
+    rng = random.Random(f"{seed}:{manifest['topic']}")
+    situation = rng.choices(["timeline", "both", "video"], weights=[70, 15, 15])[0]
+    narration = " ".join(s["text"] for s in manifest["sentences"])
+    video = None
+    if situation != "timeline":
+        vertical = rng.random() < 0.5
+        cpm = round(rng.uniform(3, 40), 1)
+        video = {
+            "filename": f"{_slug(manifest['topic'])}_{rng.choice(['raw', 'final', 'v2', 'export'])}.mp4",
+            "duration": round(rng.uniform(40, 900), 1),
+            "dimensions": {"width": 1080 if vertical else 1920, "height": 1920 if vertical else 1080},
+            "pacing": {"cuts_per_minute": cpm, "avg_cut_interval": round(60 / cpm, 1)},
+            "audio": {"words_per_minute": rng.randint(110, 195),
+                      "total_silence_seconds": round(rng.uniform(0, 45), 1)},
+            "full_text": narration,
+        }
+    topic = manifest["topic"]
+    if situation == "video":
+        manifest = None
+    kinds = ["beat_edit", "beat_edit", "style_edit", "advice", "recut", "clone", "off_topic", "unclear",
+             "upload_edit", "shorts"]
+    if situation == "video":
+        kinds = ["upload_edit", "upload_edit", "shorts", "advice", "clone", "beat_edit", "off_topic", "unclear"]
+    rng.shuffle(kinds)
+    return {
+        "topic": topic,
+        "job_id": rng.randint(11, 480),
+        "manifest": manifest,
+        "video": video,
+        "genre": rng.choice(GENRES),
+        "kinds": kinds[:6],
+        "credit": plan_row.get("credit", ""),
+    }
+
+
+def copilot_system(scenario: Dict[str, Any]) -> str:
+    """The instructions the app would send in this scenario (vault part: the genre's editing rules)."""
+    m = scenario.get("manifest")
+    return cp.system_prompt(
+        "\n".join(physics_lines(scenario["genre"])),
+        cp.timeline_context(scenario["job_id"], m) if m else "",
+        cp.video_context(scenario["video"]) if scenario.get("video") else "",
+    )
+
+
+def copilot_request_schema(n: int) -> Dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {"requests": {"type": "array", "minItems": n, "maxItems": n, "items": {
+            "type": "object",
+            "properties": {"kind": {"type": "string", "enum": list(COPILOT_KINDS)},
+                           "text": {"type": "string", "minLength": 4}},
+            "required": ["kind", "text"], "additionalProperties": False}}},
+        "required": ["requests"], "additionalProperties": False,
+    }
+
+
+def copilot_request_messages(scenario: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Ask the teacher for the messages a creator might type in this scenario, one per kind."""
+    m, v = scenario.get("manifest"), scenario.get("video")
+    seen = []
+    if m:
+        seen.append(cp.timeline_context(scenario["job_id"], m))
+    if v:
+        seen.append(cp.video_context(v))
+    wanted = "\n".join(f"{i + 1}. kind \"{k}\": the creator {COPILOT_KINDS[k]}"
+                       for i, k in enumerate(scenario["kinds"]))
+    return [
+        {"role": "system", "content": "You write realistic chat messages that video creators send to an AI video-editing assistant. Answer with JSON only."},
+        {"role": "user", "content": (
+            "The creator has this open in the editor:\n\n" + "\n".join(seen) + "\n\n"
+            f"Write {len(scenario['kinds'])} different messages they might type, in this order:\n{wanted}\n\n"
+            "Write like a real person typing quickly: short, casual, sometimes lowercase, sometimes vague. "
+            "Refer to things that are really on the timeline above. Do not number the messages. "
+            'Reply as {"requests": [{"kind": "...", "text": "..."}, ...]}.'
+        )},
+    ]
+
+
+def copilot_requests(scenario: Dict[str, Any], teacher_answer: str) -> List[Dict[str, str]]:
+    """The requests the teacher wrote, matched to the kinds asked for (others are dropped)."""
+    data = _first_json(teacher_answer)
+    items = data.get("requests") if isinstance(data, dict) else None
+    out = []
+    for item, kind in zip(items if isinstance(items, list) else [], scenario["kinds"]):
+        text = re.sub(r"\s+", " ", str(item.get("text") if isinstance(item, dict) else "")).strip()
+        if isinstance(item, dict) and item.get("kind") == kind and 4 <= len(text) <= 400:
+            out.append({"kind": kind, "text": text})
+    return out
+
+
+def copilot_answer_messages(scenario: Dict[str, Any], request: str) -> List[Dict[str, str]]:
+    """The app's exact instructions plus a note for the teacher (the note is not trained on)."""
+    return [
+        {"role": "system", "content": copilot_system(scenario) + TEACHER_COPILOT_NOTE},
+        {"role": "user", "content": request},
+    ]
+
+
+def _mentioned_beats(text: str) -> List[int]:
+    nums = []
+    for a, b in _BEAT_NUMBER.findall(text):
+        nums.append(int(a))
+        if b:
+            nums.append(int(b))
+    return nums
+
+
+def check_copilot_answer(scenario: Dict[str, Any], request: Dict[str, str], teacher_answer: str
+                         ) -> Tuple[Optional[Dict[str, Any]], str]:
+    """(answer, "passed") if the app can carry it out and it does what the request asked;
+    otherwise (None, reason)."""
+    answer = cp.parse_answer(teacher_answer)
+    if answer is None:
+        return None, "not_json"
+    n_beats = len((scenario.get("manifest") or {}).get("beats") or [])
+    has_video = bool(scenario.get("video"))
+    problems = cp.answer_problems(answer, n_beats=n_beats, has_video=has_video, prompt=request["text"])
+    if problems:
+        return None, problems[0].split(":")[0]
+    if set(answer) != {"message", "actions"}:
+        return None, "extra_keys"
+    names = [a["action"] for a in answer["actions"]]
+    kind = request["kind"]
+    has_url = bool(_URL.search(request["text"]))
+    expected = {
+        "beat_edit": "modify_timeline_beats" if n_beats else None,
+        "style_edit": "modify_timeline_beats" if n_beats else None,
+        "recut": "recut_genre" if n_beats else None,
+        "clone": "clone_reference_style",
+        "upload_edit": "edit_uploaded_video" if has_video else None,
+        "shorts": "slice_viral_shorts" if (has_video or has_url) else None,
+    }.get(kind)
+    if kind in NO_ACTION_KINDS or expected is None:
+        if names:
+            return None, "acted_when_it_should_not"
+    elif expected not in names:
+        return None, "wrong_action"
+    if kind == "beat_edit" and n_beats:
+        nums = [n for n in _mentioned_beats(request["text"]) if 1 <= n <= n_beats]
+        if nums:
+            lo, hi = min(nums), max(nums)
+            touched = [m["beat_index"] + 1 for a in answer["actions"] if a["action"] == "modify_timeline_beats"
+                       for m in a["beat_modifications"]]
+            if any(not lo <= t <= hi for t in touched):
+                return None, "wrong_beat_number"
+    return answer, "passed"
+
+
+def copilot_example(scenario: Dict[str, Any], request: Dict[str, str], teacher_answer: str
+                    ) -> Optional[Dict[str, Any]]:
+    answer, _ = check_copilot_answer(scenario, request, teacher_answer)
+    if answer is None:
+        return None
+    return {
+        "house": "HOUSE_5_COPILOT_AND_REFLEXION",
+        "source": "copilot_chat",
+        "credit": scenario.get("credit", ""),
+        "topic": scenario.get("topic", ""),   # so a later run skips this plan
+        "messages": [
+            {"role": "system", "content": copilot_system(scenario)},
+            {"role": "user", "content": request["text"]},
+            {"role": "assistant", "content": json.dumps(answer, ensure_ascii=False, separators=(", ", ": "))},
+        ],
+    }
+
+
+def is_copilot_eval(row: Dict[str, Any], share: int = 20) -> bool:
+    """About 1 in `share` copilot rows is held back as a test, the same rows on every run."""
+    import hashlib
+    key = row["messages"][0]["content"] + "\n" + row["messages"][1]["content"]
+    return int(hashlib.sha1(key.encode("utf-8")).hexdigest(), 16) % share == 0
+

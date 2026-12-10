@@ -86,6 +86,12 @@ def score(reference: str, answer: str) -> Dict[str, bool]:
         if isinstance(ref_obj, dict) and ref_obj:
             got = set(ans_obj.keys()) if isinstance(ans_obj, dict) else set()
             checks["keys"] = len(got & set(ref_obj.keys())) / len(ref_obj) >= 0.6
+        if isinstance(ref_obj, dict) and isinstance(ref_obj.get("actions"), list):
+            # Copilot chat: the same edit actions as the reference (or none, when it changed nothing).
+            def _names(obj: Any) -> List[str]:
+                acts = obj.get("actions") if isinstance(obj, dict) else None
+                return sorted(str(a.get("action")) for a in acts if isinstance(a, dict)) if isinstance(acts, list) else ["?"]
+            checks["same_actions"] = _names(ans_obj) == _names(ref_obj)
         ref_beats = beats_of(ref_obj)
         ans_typed = [b for b in (beats_of(ans_obj) or []) if isinstance(b, dict) and "type" in b]
         if ans_typed:

@@ -194,6 +194,33 @@ Newest at the bottom. Every item is committed and pushed to `fix/review-bugs`.
   3. trained on both GPUs: 895 tokens per second against 510 on one, so the full set
      (about 8 million tokens) takes roughly 2.5 hours.
 
+## 16. Copilot chat: real examples, honest instructions, no junk few-shots
+The copilot (HOUSE 5, turning chat requests into edit actions) had only 66 training examples,
+and the inventory of the training data turned up three problems in how it is prompted:
+- **Junk few-shot examples:** the vault fed the copilot "examples" from the raw harvest, such as
+  a rectangle-area math answer turned into edit commands. These are the rows the training set
+  already throws away. The vault now skips them too; the filter lives in
+  `backend/engine/training_filters.py`, shared with `prepare_training_set.py`.
+- **Wrong options:** the instructions offered a beat type the renderer does not have
+  (`forensic_doc`), left out four real ones, three of the six grades, `hit.wav`, one motion card
+  template and the `recut_genre` action the app does run. They are now built from the renderer's
+  own lists (`backend/engine/copilot_prompt.py`, with `MOTION_TEMPLATES` in `plan_schema.py`).
+- **Blind timeline:** the copilot saw beat types but not what the narrator says, so "the beat
+  about the submarine" could not work. The timeline now lists each sentence once with its beats,
+  showing only the fields each beat uses (it also fits the 2,048-token training length).
+- **Answer format:** the local brain gets the copilot's answer schema (only actions the app can
+  carry out), and answers the app cannot carry out are logged. Chatter around the JSON no longer
+  makes the whole answer fail.
+- **Teacher examples:** `kaggle_build_dataset` has a copilot stage (`STAGES = {"copilot"}` runs
+  only that). From each of the teacher's shot plans it makes a timeline (sometimes an uploaded
+  video), has the teacher write 6 requests a creator might type, and answers each under the app's
+  exact instructions. Answers are kept only if the app can carry them out and they do what was
+  asked: right beat number, no actions for questions or off-topic chat, nothing that needs a
+  missing timeline or video. About 1 in 20 is kept apart in `copilot_eval.jsonl`; the training
+  notebook adds those to its before/after score, and `eval_model.py` checks the actions match.
+- **Notebook sources:** the generators of both notebooks now live in
+  `scripts/notebook_sources/`; a test fails if a committed notebook differs from what they write.
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar

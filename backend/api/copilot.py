@@ -38,6 +38,7 @@ from backend.engine.assembler import (
 from backend.engine.brain import ask_brain
 from backend.engine.reflexion import log_editorial_mistake, get_learned_mistakes
 from backend.engine.vault_graph import query_director_vault
+from backend.engine import copilot_prompt
 from backend.vault import repository
 
 from pathlib import Path
@@ -1158,106 +1159,41 @@ async def copilot_chat(req: CopilotChatRequest):
     - Returns conversational response + executes video actions in real-time
     """
     job_manifest_context = ""
+    n_timeline_beats = 0
     current_job_id = req.job_id
 
     if current_job_id:
         try:
             manifest_data = await get_or_create_manifest(current_job_id)
-            beats_summary = []
-            for idx, b in enumerate(manifest_data.get("beats", [])):
-                beats_summary.append(
-                    f"Beat {idx+1} (idx={idx}): Type='{b.get('type')}', Template='{b.get('template')}', "
-                    f"Headline='{b.get('headline')}', Highlight='{b.get('highlight')}', Grade='{b.get('grade')}', SFX='{b.get('sfx')}'"
-                )
-            job_manifest_context = (
-                f"Current Job #{current_job_id} Topic: \"{manifest_data.get('topic')}\"\n"
-                f"Duration: {manifest_data.get('total_duration', 50)}s | Beats: {len(beats_summary)}\n"
-                f"Timeline Beats:\n" + "\n".join(beats_summary)
-            )
+            n_timeline_beats = len(manifest_data.get("beats") or [])
+            job_manifest_context = copilot_prompt.timeline_context(current_job_id, manifest_data)
         except Exception as e:
             logger.warning(f"[copilot] Could not load manifest for Job {current_job_id}: {e}")
 
-    video_ctx_str = ""
-    if req.video_context:
-        vc = req.video_context
-        pacing = vc.get("pacing", {})
-        audio = vc.get("audio", {})
-        video_ctx_str = (
-            f"Uploaded Video Telemetry:\n"
-            f"- File: {vc.get('filename')}\n"
-            f"- Duration: {vc.get('duration')}s | Resolution: {vc.get('dimensions', {}).get('width')}x{vc.get('dimensions', {}).get('height')}\n"
-            f"- Pacing: {pacing.get('cuts_per_minute', 'N/A')} cuts/min (avg cut every {pacing.get('avg_cut_interval', 'N/A')}s)\n"
-            f"- Speech: {audio.get('words_per_minute', 'N/A')} WPM | Silences: {audio.get('total_silence_seconds', 'N/A')}s dead air\n"
-            f"- Spoken Narration: \"{vc.get('full_text', '')[:350]}\"\n"
-        )
+    video_ctx_str = copilot_prompt.video_context(req.video_context) if req.video_context else ""
 
     active_genre = req.genre or "auto"
     vault_context = query_director_vault(req.prompt, genre=active_genre, house="HOUSE_5")
 
-    system_prompt = f"""You are the elite AI Creative Director & Chief Video Editor of CONTENT-FACTORY.
-You possess full agentic power to inspect videos and execute real editing operations on the video timeline.
-
-{vault_context}
-
-{job_manifest_context}
-{video_ctx_str}
-
-AVAILABLE ACTIONS YOU CAN TRIGGER:
-1. "modify_timeline_beats":
-   Modify specific beats in the timeline.
-   Parameters:
-   "beat_modifications": [
-     {{
-       "beat_index": 0, // 0-based integer index
-       "type": "map_flyover" | "forensic_doc" | "evidence_board" | "treated_image" | "motion_card",
-       "template": "workflow_stepper" | "star_badge" | "red_slam_word" | "quote_box" | "3_item_list",
-       "headline": "UPPERCASE HEADLINE",
-       "highlight": "KEYWORD",
-       "grade": "teal_split" | "hard_bw" | "amber",
-       "sfx": "thud.wav" | "whoosh.wav" | "click.wav" | "riser.wav",
-       "prompt": "visual prompt description"
-     }}
-   ]
-
-2. "clone_reference_style":
-   Clone reference pacing, rhythm, and velocity to create a brand-new documentary Short.
-   Parameters:
-   "topic": "New video topic to research and generate",
-   "style_preset": "Dark Documentary" | "Vintage 35mm" | "Cyberpunk Neo-Noir",
-   "voice": "en-US-AriaNeural" | "en-US-ChristopherNeural"
-
-3. "edit_uploaded_video":
-   Apply color grading, karaoke subtitle burn, or silence trimming to the uploaded video file.
-   Parameters:
-   "color_grade": "teal_split" | "hard_bw" | "amber" | "none",
-   "burn_subtitles": true | false,
-   "cut_silences": true | false
-
-4. "slice_viral_shorts":
-   Extract the top 3 viral 9:16 vertical Shorts (30s-50s) with burned kinetic karaoke subtitles from this video or a YouTube URL.
-   Parameters:
-   "target_count": 3,
-   "youtube_url": "https://..." (optional)
-
-OUTPUT FORMAT:
-Output strictly a valid JSON object with:
-{{
-  "message": "Conversational, highly knowledgeable director reasoning explaining what was changed and why it enhances retention.",
-  "actions": [ ... list of action objects ... ]
-}}
-If the user is simply chatting or asking for advice, set "actions": []. Output strictly JSON without markdown fences.
-"""
+    system_prompt = copilot_prompt.system_prompt(vault_context, job_manifest_context, video_ctx_str)
 
     try:
         raw_response = await ask_brain(
             prompt=req.prompt,
             system_prompt=system_prompt,
             format_json=True,
-            engine_mode=req.engine_mode
+            engine_mode=req.engine_mode,
+            # The local brain can then only answer with actions the app can carry out.
+            json_schema=copilot_prompt.ANSWER_SCHEMA,
         )
+        problems = copilot_prompt.answer_problems(
+            raw_response, n_beats=n_timeline_beats, has_video=bool(req.video_context), prompt=req.prompt)
+        if problems:
+            logger.info(f"[copilot] Answer issues: {problems[:5]}")
 
-        clean_json = re.sub(r"^```(?:json)?|```$", "", raw_response.strip(), flags=re.MULTILINE).strip()
-        parsed = json.loads(clean_json)
+        parsed = copilot_prompt.parse_answer(raw_response)
+        if parsed is None:
+            raise ValueError("the brain's answer is not a JSON object")
         message = parsed.get("message", "Request received.")
         actions = parsed.get("actions", [])
 

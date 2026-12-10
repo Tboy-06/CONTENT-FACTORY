@@ -15,6 +15,8 @@ BEAT_TYPES = [
 GRADES = ["hard_bw", "teal_split", "amber", "skit_warm", "action_crush", "cinema_scope"]
 CAMERA_MOVES = ["push_in", "orbital", "dolly_vertigo", "rack_focus_bokeh", "snap_zoom", "camera_shake"]
 SFX = ["thud.wav", "whoosh.wav", "click.wav", "hit.wav"]
+# Motion card layouts that backend/engine/motion_cards.py draws.
+MOTION_TEMPLATES = ["red_slam_word", "stat_counter", "3_item_list", "quote_box", "workflow_stepper", "star_badge"]
 
 # The planner's instructions. Kept here (no heavy imports) so the cloud dataset builder
 # (scripts/cloud_dataset.py) can give a teacher model the exact same rules.

@@ -188,3 +188,94 @@ def test_strict_schema_splits_photo_shots_from_others():
     assert not set(other["properties"]["type"]["enum"]) & cd.IMAGE_TYPES
     assert "minLength" not in other["properties"]["search_query"]
     assert "anyOf" not in json.dumps(cd.plan_json_schema())  # the fallback stays the plain schema
+
+
+# --- Copilot chat examples ---------------------------------------------------------------
+
+def _plan_row():
+    plan = json.loads(json.dumps(GOOD_PLAN))
+    for i, s in enumerate(plan["sentences"]):
+        s["text"] = f"The Glomar Explorer story, part {i + 1}."
+    return cd.plan_example("Project Azorian", "notes", json.dumps(plan))
+
+
+def _scenario(situation_seed=None):
+    # Find a seed whose scenario has a timeline (most do) or only a video.
+    for seed in range(200):
+        sc = cd.copilot_scenario(_plan_row(), seed)
+        if situation_seed == "timeline" and sc["manifest"] and not sc["video"]:
+            return sc
+        if situation_seed == "video" and not sc["manifest"]:
+            return sc
+    raise AssertionError("no such scenario")
+
+
+def _ans(actions, message="Done: tightened the opening."):
+    return json.dumps({"message": message, "actions": actions})
+
+
+def test_timeline_from_a_shot_plan():
+    m = cd.plan_manifest(_plan_row())
+    assert m["topic"] == "Project Azorian" and len(m["beats"]) == 8 and len(m["sentences"]) == 4
+    assert m["beats"][1] == {"type": "motion_card", "template": "red_slam_word", "headline": "1974", "sfx": "thud.wav"}
+    assert "Beat 8 (idx=7)" in cd.copilot_system({"manifest": m, "video": None, "genre": "crime_doc", "job_id": 3})
+
+
+def test_scenarios_repeat_for_the_same_seed():
+    a, b = cd.copilot_scenario(_plan_row(), 5), cd.copilot_scenario(_plan_row(), 5)
+    assert a == b and len(a["kinds"]) == 6 and set(a["kinds"]) <= set(cd.COPILOT_KINDS)
+
+
+def test_requests_are_matched_to_the_kinds_asked_for():
+    sc = _scenario("timeline")
+    reply = {"requests": [{"kind": k, "text": f"please do the {k} thing"} for k in sc["kinds"]]}
+    reply["requests"][1]["kind"] = "nonsense"
+    got = cd.copilot_requests(sc, json.dumps(reply))
+    assert [r["kind"] for r in got] == [sc["kinds"][0]] + sc["kinds"][2:]
+
+
+def test_copilot_answer_kept_only_when_it_does_what_was_asked():
+    sc = _scenario("timeline")
+    edit = {"kind": "beat_edit", "text": "make beat 3 hit harder"}
+    right = _ans([{"action": "modify_timeline_beats",
+                   "beat_modifications": [{"beat_index": 2, "template": "red_slam_word", "headline": "CLASSIFIED"}]}])
+    off_by_one = _ans([{"action": "modify_timeline_beats",
+                        "beat_modifications": [{"beat_index": 3, "headline": "CLASSIFIED"}]}])
+    assert cd.check_copilot_answer(sc, edit, right)[1] == "passed"
+    assert cd.check_copilot_answer(sc, edit, off_by_one)[1] == "wrong_beat_number"
+    assert cd.check_copilot_answer(sc, edit, _ans([]))[1] == "wrong_action"
+    chat = {"kind": "off_topic", "text": "what's the capital of france"}
+    assert cd.check_copilot_answer(sc, chat, _ans([], "Paris. Want me to tighten the edit?"))[1] == "passed"
+    assert cd.check_copilot_answer(sc, chat, right)[1] == "acted_when_it_should_not"
+    no_video = {"kind": "upload_edit", "text": "cut the silences out"}
+    assert cd.check_copilot_answer(sc, no_video, _ans([]))[1] == "passed"
+
+
+def test_copilot_answer_needs_the_video_or_timeline_it_uses():
+    sc = _scenario("video")
+    grade = {"kind": "upload_edit", "text": "give it the black and white look and burn subs"}
+    act = _ans([{"action": "edit_uploaded_video", "color_grade": "hard_bw", "burn_subtitles": True, "cut_silences": False}])
+    assert cd.check_copilot_answer(sc, grade, act)[1] == "passed"
+    beat = {"kind": "beat_edit", "text": "change beat 2"}
+    edit = _ans([{"action": "modify_timeline_beats", "beat_modifications": [{"beat_index": 1, "headline": "X"}]}])
+    assert cd.check_copilot_answer(sc, beat, edit)[1] == "timeline_edit_without_timeline"
+
+
+def test_copilot_example_trains_on_the_apps_own_instructions():
+    sc = _scenario("timeline")
+    req = {"kind": "advice", "text": "is the intro too slow?"}
+    row = cd.copilot_example(sc, req, "Sure:\n" + _ans([], "A little: beat 2 holds too long."))
+    system, user, answer = (m["content"] for m in row["messages"])
+    assert row["source"] == "copilot_chat" and row["house"] == "HOUSE_5_COPILOT_AND_REFLEXION"
+    assert system == cd.copilot_system(sc) and cd.TEACHER_COPILOT_NOTE.strip() not in system
+    assert user == req["text"] and json.loads(answer) == {"message": "A little: beat 2 holds too long.", "actions": []}
+    teacher = cd.copilot_answer_messages(sc, req["text"])
+    assert teacher[0]["content"].endswith(cd.TEACHER_COPILOT_NOTE)
+
+
+def test_copilot_test_share_is_stable():
+    sc = _scenario("timeline")
+    rows = [cd.copilot_example(sc, {"kind": "advice", "text": f"thoughts on version {i}?"}, _ans([], f"Fine {i}."))
+            for i in range(400)]
+    held = [r for r in rows if cd.is_copilot_eval(r)]
+    assert 5 <= len(held) <= 40 and held == [r for r in rows if cd.is_copilot_eval(r)]

@@ -21,6 +21,8 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.config import get_settings
+from backend.engine.genre_physics import GENRES, GENRE_EDITING_PHYSICS, physics_lines  # noqa: F401
+from backend.engine.training_filters import junk_reason
 
 import logging
 logger = logging.getLogger(__name__)
@@ -32,7 +34,6 @@ HOUSES_DIR = os.path.join(VAULT_DIR, "houses")
 DATASET_FILE = _CFG.dataset_file
 STATE_FILE = _CFG.harvest_state_file
 
-GENRES = ["crime_doc", "comedy_skit", "action_hype", "movie_cinema", "viral_edu"]
 HOUSES = [
     "HOUSE_1_HOOK_PSYCHOLOGY",
     "HOUSE_2_SCREENWRITER_ARC",
@@ -40,54 +41,6 @@ HOUSES = [
     "HOUSE_4_SOUND_AND_CUT_EDITOR",
     "HOUSE_5_COPILOT_AND_REFLEXION"
 ]
-
-GENRE_EDITING_PHYSICS = {
-    "crime_doc": {
-        "pacing_cpm": "18-24 CPM (2.5s - 3.3s interval)",
-        "camera": "cosine_in, pan_right, dolly_vertigo",
-        "filter": "teal_split, hard_bw, amber",
-        "motion_type": "declassified_scan, evidence_board, map_flyover, quote_box",
-        "sfx": "thud.wav, whoosh.wav, click.wav",
-        "audio_rules": "Archival radio voice filter (300Hz-3200Hz bandpass), dialogue -14 LUFS, music ducking -16dB.",
-        "hook_focus": "Curiosity gap, classified document reveal, unsolved anomaly."
-    },
-    "comedy_skit": {
-        "pacing_cpm": "25-35 CPM jump-cuts (1.7s - 2.4s interval)",
-        "camera": "snap_zoom (1.35x sudden punch-in on punchlines), cosine_in",
-        "filter": "skit_warm (bright, saturated)",
-        "motion_type": "red_slam_word, quote_box, treated_image",
-        "sfx": "click.wav, whoosh.wav",
-        "audio_rules": "0.3s comedic dead-air pause (pause_before: 0.3) right before twist punchline lines.",
-        "hook_focus": "Relatable absurdity, dramatic overreaction, comedic premise subversion."
-    },
-    "action_hype": {
-        "pacing_cpm": "40-55 CPM (1.0s - 1.8s beat cuts)",
-        "camera": "camera_shake (handheld impact shake), dolly_vertigo, snap_zoom",
-        "filter": "action_crush (high-contrast crushed blacks)",
-        "motion_type": "red_slam_word, treated_image, stat_counter",
-        "sfx": "thud.wav, whoosh.wav",
-        "audio_rules": "Heavy bass thud/impact on reveals, rapid whoosh transitions, sidechain ducking -18dB.",
-        "hook_focus": "High-velocity danger, immediate physical threat, adrenaline countdown."
-    },
-    "movie_cinema": {
-        "pacing_cpm": "12-18 CPM (3.3s - 5.0s interval)",
-        "camera": "orbital, rack_focus_bokeh, cosine_in, cosine_out",
-        "filter": "cinema_scope (35mm film grain, anamorphic teal/amber)",
-        "motion_type": "2.35:1 widescreen anamorphic letterbox bars, minimal text overlays, treated_image",
-        "sfx": "whoosh.wav, none",
-        "audio_rules": "Orchestral swell, atmospheric environmental room tone, subtle cinematic sound design.",
-        "hook_focus": "Atmospheric mystery, philosophical dilemma, grand cinematic scale."
-    },
-    "viral_edu": {
-        "pacing_cpm": "28-38 CPM (1.8s - 2.5s visual switches)",
-        "camera": "cosine_in, snap_zoom",
-        "filter": "teal_split, amber",
-        "motion_type": "stat_counter, workflow_stepper, 3_item_list",
-        "sfx": "click.wav, whoosh.wav, thud.wav",
-        "audio_rules": "Punchy compressed vocal presence (-14 LUFS), kinetic text sound sync.",
-        "hook_focus": "Counter-intuitive metric, 'How X really works', high-value actionable insight."
-    }
-}
 
 STOP_WORDS = {
     "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are",
@@ -355,6 +308,11 @@ def get_vault_corpus() -> BM25Corpus:
                         continue
                     try:
                         rec = json.loads(line_s)
+                        if junk_reason(rec):
+                            # Rows the training set throws away (children's stories as hooks,
+                            # math questions answered with edit commands) must not become few-shot
+                            # examples in live prompts either.
+                            continue
                         resp_str = str(rec.get("output") or rec.get("response") or "")
                         prompt_str = str(rec.get("instruction") or rec.get("input") or rec.get("prompt") or "")
 
@@ -407,7 +365,6 @@ def query_director_vault(
     if resolved_genre not in GENRES:
         resolved_genre = "crime_doc"
 
-    physics = GENRE_EDITING_PHYSICS.get(resolved_genre, GENRE_EDITING_PHYSICS["crime_doc"])
     query_str = f"{topic} {resolved_genre}"
 
     # Query matching notes/records: Composite 5-House Retrieval when house is None or "ALL"
@@ -430,17 +387,7 @@ def query_director_vault(
     if not matches and corpus.n_docs > 0:
         matches = corpus.query(query_str, genre=resolved_genre, top_k=top_k)
 
-    sections = [
-        f"\n[OBSIDIAN SECOND BRAIN RAG — ACTIVE GENRE: {resolved_genre.upper()}]:",
-        f"• EDITING PHYSICS FOR {resolved_genre.upper()}:",
-        f"  - Target Pacing: {physics['pacing_cpm']}",
-        f"  - Allowed Cameras: {physics['camera']}",
-        f"  - Allowed Color Grades: {physics['filter']}",
-        f"  - Allowed Motion Cards: {physics['motion_type']}",
-        f"  - Allowed SFX: {physics['sfx']}",
-        f"  - Audio Mastering Rules: {physics['audio_rules']}",
-        f"  - Hook Focus: {physics['hook_focus']}"
-    ]
+    sections = physics_lines(resolved_genre)
 
     # Ingest retrieved Obsidian principles & distilled few-shot examples
     if matches:
