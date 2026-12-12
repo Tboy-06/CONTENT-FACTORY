@@ -1252,6 +1252,15 @@ def assemble_spoken_sentences(raw_segments: List[Dict[str, Any]]) -> List[Dict[s
 
 _YT_SUB_429_CONSECUTIVE = 0
 _YT_SUB_429_COOLDOWN_UNTIL = 0.0
+# How many cooldowns in a row ended in another refusal. Each one doubles the next pause
+# (15, 30, 60, then 120 minutes): retrying every 15 minutes only kept YouTube's limit going
+# (Dec 12: no new example for 2+ hours, refused again within 3 requests each time).
+_YT_SUB_COOLDOWN_STREAK = 0
+_YT_SUB_COOLDOWN_STEPS_SECONDS = (900.0, 1800.0, 3600.0, 7200.0)
+
+
+def _subtitle_cooldown_seconds(streak: int) -> float:
+    return _YT_SUB_COOLDOWN_STEPS_SECONDS[min(max(streak, 0), len(_YT_SUB_COOLDOWN_STEPS_SECONDS) - 1)]
 
 
 def is_yt_subtitles_on_cooldown() -> bool:
@@ -1260,7 +1269,7 @@ def is_yt_subtitles_on_cooldown() -> bool:
 
 def extract_subtitles_stream(info: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Extracts genuine spoken dialogue lines from subtitles/captions without downloading video."""
-    global _YT_SUB_429_CONSECUTIVE, _YT_SUB_429_COOLDOWN_UNTIL
+    global _YT_SUB_429_CONSECUTIVE, _YT_SUB_429_COOLDOWN_UNTIL, _YT_SUB_COOLDOWN_STREAK
     if is_yt_subtitles_on_cooldown():
         return []
     all_subs = {**info.get("automatic_captions", {}), **info.get("subtitles", {})}
@@ -1324,6 +1333,7 @@ def extract_subtitles_stream(info: Dict[str, Any]) -> List[Dict[str, Any]]:
                     raw_chunks.append({"start": 0.0, "duration": 3.0, "end": 3.0, "text": clean})
 
         _YT_SUB_429_CONSECUTIVE = 0
+        _YT_SUB_COOLDOWN_STREAK = 0
         return assemble_spoken_sentences(raw_chunks)
     except Exception as e:
         err_s = str(e)
@@ -1331,8 +1341,15 @@ def extract_subtitles_stream(info: Dict[str, Any]) -> List[Dict[str, Any]]:
         if "429" in err_s or "too many requests" in err_s.lower():
             _YT_SUB_429_CONSECUTIVE += 1
             if _YT_SUB_429_CONSECUTIVE >= 3:
-                _YT_SUB_429_COOLDOWN_UNTIL = time.time() + 900.0
-                print("     [YT 429 CIRCUIT BREAKER] 3 consecutive HTTP 429 errors on YouTube subtitles. Auto-skipping YouTube for 15m and continuing via Hugging Face REST Streaming!")
+                pause = _subtitle_cooldown_seconds(_YT_SUB_COOLDOWN_STREAK)
+                _YT_SUB_COOLDOWN_STREAK += 1
+                _YT_SUB_429_CONSECUTIVE = 0
+                _YT_SUB_429_COOLDOWN_UNTIL = time.time() + pause
+                print(
+                    f"     [YT 429 CIRCUIT BREAKER] YouTube refused 3 subtitle downloads in a row "
+                    f"(HTTP 429). Pausing YouTube for {int(pause // 60)} min "
+                    f"(pause #{_YT_SUB_COOLDOWN_STREAK} in a row; each one doubles, up to 2 h)."
+                )
         return []
 
 

@@ -85,3 +85,23 @@ def test_background_harvester_logs_to_a_capped_file(dc, tmp_path, monkeypatch):
     newest = log.read_text(encoding="utf-8") + (tmp_path / "harvester.log.1").read_text(encoding="utf-8")
     assert "line 39" in newest and "line 0 " not in newest  # old lines rotate out
     sys.stdout._fh.close()
+
+
+def test_subtitle_refusals_back_off_longer_each_time(dc, monkeypatch):
+    """Three HTTP 429s pause YouTube; each pause that ends in more refusals doubles, up to 2 h."""
+    import urllib.error
+
+    def refuse(*a, **k):
+        raise urllib.error.HTTPError("https://www.youtube.com/api/timedtext", 429, "Too Many Requests", None, None)
+
+    monkeypatch.setattr(dc.urllib.request, "urlopen", refuse)
+    info = {"automatic_captions": {"en": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?x"}]}}
+    now = [1000.0]
+    monkeypatch.setattr(dc.time, "time", lambda: now[0])
+    pauses = []
+    for _ in range(5):
+        for _ in range(3):
+            assert dc.extract_subtitles_stream(info) == []
+        pauses.append(dc._YT_SUB_429_COOLDOWN_UNTIL - now[0])
+        now[0] = dc._YT_SUB_429_COOLDOWN_UNTIL + 1  # the pause ends, YouTube refuses again
+    assert pauses == [900.0, 1800.0, 3600.0, 7200.0, 7200.0]
