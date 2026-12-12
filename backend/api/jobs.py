@@ -85,14 +85,15 @@ class ApproveRequest(BaseModel):
 @router.get('')
 async def get_jobs():
     jobs = await repository.get_jobs(limit=50)
+    all_pending_approvals = await repository.get_pending_approvals()  # once, not once per job
+    output_dir = str(_get_job_settings().output_dir)
     formatted_jobs = []
     for j in jobs:
         stages = await repository.get_job_stages(j.id)
         assets = await repository.get_job_assets(j.id)
-        approvals = await repository.get_pending_approvals()  # just approximation
-        # we need approvals for this job
-        approvals = [a for a in approvals if a.job_id == j.id]
+        approvals = [a for a in all_pending_approvals if a.job_id == j.id]
         costs = await repository.get_job_costs(j.id)
+        thumb_name = f"thumb_{j.id}_v1_16x9.jpg"
         
         # formatting stages
         stages_data = []
@@ -148,6 +149,8 @@ async def get_jobs():
             "assets": assets_data,
             "approvals": approvals_data,
             "costs": costs_data,
+            # Only set when the file exists, so the studio does not request missing thumbnails.
+            "thumb_url": f"/output/{thumb_name}" if os.path.isfile(os.path.join(output_dir, thumb_name)) else None,
             "analytics": {
                 "views": 0, "likes": 0, "comments": 0, "shares": 0, "retention_rate": 0, "revenue": 0
             }

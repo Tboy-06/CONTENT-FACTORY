@@ -375,14 +375,16 @@ export default function Vault() {
                         }`}
                       >
                         <div className={`relative h-36 ${cardBannerClass} flex items-center justify-center overflow-hidden`}>
-                          <img
-                            src={`/output/thumb_${job.id}_v1_16x9.jpg`}
-                            alt=""
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
+                          {job.thumb_url && (
+                            <img
+                              src={job.thumb_url}
+                              alt=""
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          )}
                           <span className="preserve-white absolute top-2.5 left-2.5 text-[11px] font-mono px-2 py-0.5 rounded bg-black/65 text-white border border-white/15">
                             {job.config?.format || '9:16'}
                           </span>
@@ -509,7 +511,7 @@ export default function Vault() {
                             <video
                               key={screenedVideoUrl}
                               src={screenedVideoUrl}
-                              poster={`/output/thumb_${screenedJob.id}_v1_16x9.jpg`}
+                              poster={screenedJob.thumb_url || undefined}
                               controls
                               playsInline
                               className="w-full max-h-[316px] object-contain"

@@ -47,13 +47,13 @@ function parseSecondsEstimate(job: any): number {
 const isReviewJob = (j: any) => j.current_stage === 'QC1' || j.status === 'AWAITING_APPROVAL';
 const isFailedJob = (j: any) => j.status === 'FAILED';
 
-function Thumb({ jobId, className }: { jobId: number; className: string }) {
+function Thumb({ src, className }: { src?: string | null; className: string }) {
   const [missing, setMissing] = useState(false);
   return (
     <div className={`relative rounded iridescent-card-crime overflow-hidden shrink-0 flex items-center justify-center ${className}`}>
-      {!missing && (
+      {src && !missing && (
         <img
-          src={`/output/thumb_${jobId}_v1_16x9.jpg`}
+          src={src}
           alt=""
           className="w-full h-full object-cover"
           onError={() => setMissing(true)}
@@ -132,7 +132,7 @@ export default function Dashboard({ globalSearch = '' }: DashboardProps) {
         <div className="glass-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[var(--ac)]">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="relative">
-              <Thumb jobId={spotlightJob.id} className="w-16 h-11" />
+              <Thumb src={spotlightJob.thumb_url} className="w-16 h-11" />
               <Play size={12} className="text-white absolute inset-0 m-auto" />
             </div>
             <div className="min-w-0">
@@ -258,7 +258,7 @@ export default function Dashboard({ globalSearch = '' }: DashboardProps) {
                     className="cursor-pointer transition-colors hover:bg-[var(--row-hover)]"
                   >
                     <td className="py-2.5 pr-3 font-normal text-[var(--tx)] flex items-center gap-2.5">
-                      <Thumb jobId={job.id} className="w-9 h-6" />
+                      <Thumb src={job.thumb_url} className="w-9 h-6" />
                       <span className="truncate max-w-[320px]">{job.niche}</span>
                     </td>
                     <td className="py-2.5 px-3">

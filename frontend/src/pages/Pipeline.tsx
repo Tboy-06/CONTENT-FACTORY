@@ -310,7 +310,7 @@ export default function Pipeline() {
                             const isSelected = inspectedJob?.id === job.id;
                             const hasVideo = Boolean(resolveVideoUrl(job));
                             const progressVal = getJobProgress(job);
-                            const thumbSrc = `/output/thumb_${job.id}_v1_16x9.jpg`;
+                            const thumbSrc: string | null = job.thumb_url || null;
                             const vidMeta = job.assets?.find((a: any) => a.type === 'VIDEO' || a.type === 'video')?.metadata;
                             const styleInfo = resolveStyleMeta(vidMeta?.unified_style || job.config?.unified_style || job.config?.genre);
                             const isSample = Boolean(vidMeta?.is_preview_sample || job.config?.preview_sample);
@@ -327,14 +327,16 @@ export default function Pipeline() {
                                 }`}
                               >
                                 <div className="relative h-24 iridescent-card-crime overflow-hidden flex items-center justify-center">
-                                  <img
-                                    src={thumbSrc}
-                                    alt=""
-                                    className="w-full h-full object-cover"
-                                    onError={(e) => {
-                                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                    }}
-                                  />
+                                  {thumbSrc && (
+                                    <img
+                                      src={thumbSrc}
+                                      alt=""
+                                      className="w-full h-full object-cover"
+                                      onError={(e) => {
+                                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                      }}
+                                    />
+                                  )}
                                   <span className="preserve-white absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/65 text-[11px] font-mono text-white border border-white/15">
                                     <Meta
                                       className="!gap-x-1.5"
@@ -651,7 +653,7 @@ export default function Pipeline() {
                     <video
                       key={inspectedVideoUrl}
                       src={inspectedVideoUrl}
-                      poster={`/output/thumb_${inspectedJob.id}_v1_16x9.jpg`}
+                      poster={inspectedJob.thumb_url || undefined}
                       controls
                       playsInline
                       className="w-full max-h-[296px] object-contain"
