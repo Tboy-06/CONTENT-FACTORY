@@ -155,16 +155,34 @@ def print_summary(label: str, s: Dict[str, Any]) -> None:
         print(f"  {k:36} {v}")
 
 
+def _current_prompts() -> Optional[set]:
+    if not os.path.exists(EVAL_PATH):
+        return None
+    with open(EVAL_PATH, "r", encoding="utf-8") as f:
+        return {json.loads(l)["messages"][1]["content"][:200] for l in f if l.strip()}
+
+
 def compare(a: str, b: str) -> int:
-    loaded = {}
+    runs = {}
     for label in (a, b):
         path = os.path.join(RESULTS_DIR, f"{label}.json")
         if not os.path.exists(path):
             print(f"No results for '{label}' at {path}", file=sys.stderr)
             return 1
         with open(path, "r", encoding="utf-8") as f:
-            loaded[label] = json.load(f)["summary"]
-    sa, sb = loaded[a], loaded[b]
+            runs[label] = json.load(f)
+    # Score both runs on the same items: ones both answered that are still in the test set
+    # (the test set drops items whose reference answer came from a harvester template).
+    current = _current_prompts()
+    prompts = [{r.get("prompt") for r in runs[x].get("results", [])} for x in (a, b)]
+    common = prompts[0] & prompts[1]
+    if current is not None:
+        common &= current
+    if common and None not in common:
+        sa, sb = (summarise([r for r in runs[x]["results"] if r.get("prompt") in common]) for x in (a, b))
+        print(f"Compared on the {len(common)} test items both runs answered.")
+    else:
+        sa, sb = runs[a]["summary"], runs[b]["summary"]
     print(f"{'':36} {a:>10} {b:>10}   change")
     rows = [("score", sa["score"], sb["score"])]
     rows += [(k, sa["checks"].get(k), sb["checks"].get(k)) for k in sorted(set(sa["checks"]) | set(sb["checks"]))]

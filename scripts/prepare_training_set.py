@@ -37,7 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
-from backend.engine.training_filters import _EDIT_WORDS, junk_reason  # noqa: E402,F401
+from backend.engine.training_filters import _EDIT_WORDS, junk_reason, template_answer_reason  # noqa: E402,F401
 
 TRAINING_DIR = os.path.abspath(os.environ.get("CF_TRAINING_DIR", r"C:\cf_training"))
 RAW_PATH = os.path.join(TRAINING_DIR, "dataset.jsonl")
@@ -269,6 +269,13 @@ def main() -> int:
     if args.keep_eval and os.path.exists(EVAL_PATH):
         with open(EVAL_PATH, "r", encoding="utf-8") as f:
             evals = [json.loads(l) for l in f if l.strip()]
+        # Test items whose reference answer came from a harvester template only measure how
+        # well a model copies that template. Drop them, keeping the order of the rest.
+        kept_evals = [e for e in evals if not template_answer_reason(e["messages"][2]["content"])]
+        stats["eval_dropped_template"] = len(evals) - len(kept_evals)
+        if len(kept_evals) != len(evals):
+            evals = kept_evals
+            stats["eval_rewritten"] = 1
         held = {dedupe_key(e["messages"][2]["content"]) for e in evals}
         train = [t for t in train if dedupe_key(t["messages"][2]["content"]) not in held]
         stats["train"] = len(train)
@@ -289,13 +296,14 @@ def main() -> int:
         print("Dry run: nothing written.")
         return 0
     write_jsonl(TRAIN_PATH, train)
-    if not (args.keep_eval and stats.get("eval_reused")):
+    if not (args.keep_eval and stats.get("eval_reused")) or stats.get("eval_rewritten"):
         write_jsonl(EVAL_PATH, evals)
     if pairs:
         write_jsonl(PREFS_PATH, pairs)
         print(f"Wrote {PREFS_PATH}")
     print(f"Wrote {TRAIN_PATH}")
-    print(f"Kept {EVAL_PATH} as it was" if stats.get("eval_reused") else f"Wrote {EVAL_PATH}")
+    kept_as_is = stats.get("eval_reused") and not stats.get("eval_rewritten")
+    print(f"Kept {EVAL_PATH} as it was" if kept_as_is else f"Wrote {EVAL_PATH}")
     return 0
 
 

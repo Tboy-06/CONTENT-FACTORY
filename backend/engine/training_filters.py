@@ -27,24 +27,39 @@ def junk_reason(row: Dict[str, Any]) -> Optional[str]:
     - Reddit writing prompts turned into beat sheets;
     - "scene" sound-and-cut sheets (794 rows) whose shot types, grades and sounds came from a
       fixed rotation in the harvester, not from the video. They taught a shot type the
-      renderer does not have (forensic_doc) and the new brain copied the rotation badly.
+      renderer does not have (forensic_doc) and the new brain copied the rotation badly;
+    - "visual rhythm" sheets (1,081 rows) built from 7 hard-coded rules, fixed headlines and
+      a cut rate that is ~23 per minute for almost every video.
     """
     instr = str(row.get("instruction") or row.get("prompt") or "")
     inp = str(row.get("input") or "")
     out = row.get("output") if row.get("output") is not None else row.get("response")
     out_text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False) if out is not None else ""
+    template = template_answer_reason(out_text)
+    if template:
+        return template
     if re.search(r"young children|children's story|bedtime story|educational story", inp, re.IGNORECASE):
         return "children_story"
     if "copilot actions" in instr.lower() and not _EDIT_WORDS.search(inp):
         return "copilot_unrelated_question"
-    if '"category": "editing_rules"' in out_text or "'category': 'editing_rules'" in out_text:
-        return "templated_editing_rules"
     if isinstance(out, dict) and out.get("category") == "editing_rules":
         return "templated_editing_rules"
     if re.match(r"\s*\[\s*WP\s*\]", inp):
         return "reddit_writing_prompt"
-    if '"scene_count"' in out_text and '"beat_1"' in out_text:
+    return None
+
+
+def template_answer_reason(answer: str) -> Optional[str]:
+    """Answers the harvester filled from a fixed template, whatever the video said.
+
+    Needs only the answer text, so it also works on test-set items (chat messages).
+    """
+    if '"category": "editing_rules"' in answer or "'category': 'editing_rules'" in answer:
+        return "templated_editing_rules"
+    if '"scene_count"' in answer and '"beat_1"' in answer:
         return "rotation_scene_sheet"
+    if '"motion_card_rules"' in answer and '"actionable_rules"' in answer:
+        return "templated_rhythm_sheet"
     return None
 
 

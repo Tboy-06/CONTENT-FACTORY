@@ -61,3 +61,13 @@ def test_usable_counts_leaves_out_junk_and_repeats(tmp_path):
     assert counts["usable_total"] == 1
     assert counts["usable_by_house"] == {"HOUSE_2_SCREENWRITER_ARC": 1}
     assert counts["left_out"] == {"duplicate": 1, "children_story": 1, "unreadable": 1}
+
+
+def test_rhythm_template_sheets_are_dropped():
+    from backend.engine.training_filters import junk_reason, template_answer_reason
+    sheet = {"pacing": {"cuts_per_minute": 23.0}, "motion_card_rules": [{"template": "red_slam_word"}],
+             "actionable_rules": ["Cut to archival or contextual B-roll every 2.0 to 2.8 seconds."]}
+    row = {"instruction": "Analyze the visual rhythm", "input": "Title: x", "output": sheet}
+    assert junk_reason(row) == "templated_rhythm_sheet"
+    assert template_answer_reason(json.dumps(sheet)) == "templated_rhythm_sheet"
+    assert template_answer_reason('{"message": "ok", "actions": []}') is None
