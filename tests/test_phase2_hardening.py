@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import json
 import os
+from backend.config import get_settings
 import shutil
 import subprocess
 import zipfile
@@ -71,7 +72,7 @@ async def test_beat_sha256_cache_and_ffmpeg_semaphore_and_e2e_video():
     assert isinstance(assembler._FFMPEG_SEMAPHORE, asyncio.Semaphore)
     assert hasattr(assembler, "compute_beat_render_hash")
 
-    test_job_dir = r"C:\cf_training\temp\test_e2e_phase2_job"
+    test_job_dir = os.path.join(get_settings().temp_root_dir, "test_e2e_phase2_job")
     shutil.rmtree(test_job_dir, ignore_errors=True)
     os.makedirs(test_job_dir, exist_ok=True)
 
@@ -169,7 +170,7 @@ async def test_beat_sha256_cache_and_ffmpeg_semaphore_and_e2e_video():
 async def test_export_pack_zip_bundle(monkeypatch):
     from backend.api.jobs import build_job_export_zip
 
-    test_job_dir = r"C:\cf_training\temp\test_e2e_phase2_job"
+    test_job_dir = os.path.join(get_settings().temp_root_dir, "test_e2e_phase2_job")
     final_mp4 = os.path.join(test_job_dir, "final_9x16.mp4")
     ass_path = os.path.join(test_job_dir, "captions.ass")
 
@@ -201,7 +202,7 @@ async def test_export_pack_zip_bundle(monkeypatch):
 
     zip_path = await build_job_export_zip(99902, job_dir_override=test_job_dir)
     assert os.path.exists(zip_path)
-    assert zip_path.startswith(r"C:\cf_training\exports")
+    assert zip_path.startswith(get_settings().exports_dir)
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())

@@ -4,7 +4,8 @@ from backend.config import Settings
 
 
 
-def test_default_settings():
+def test_default_settings(monkeypatch):
+    monkeypatch.delenv("CF_STORAGE_ROOT", raising=False)  # conftest points it at a temp folder
     s = Settings(_env_file=None)
     assert s.gemini_model == "models/gemini-3.5-flash-lite"
     assert s.gemini_pro_model == "models/gemini-3.8-flash"

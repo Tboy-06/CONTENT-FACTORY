@@ -1,4 +1,6 @@
 import os
+
+from backend.config import get_settings
 from unittest.mock import patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -66,7 +68,7 @@ def test_hf_zerogpu_stores_clips_strictly_on_c_drive_and_supports_ltx_and_wan_fa
 
     assert res["status"] == "success"
     assert res["cost_usd"] == 0.0
-    assert res["video_path"].startswith(r"C:\cf_training\temp\ai_clips")
+    assert res["video_path"].startswith(get_settings().ai_clips_dir)
     assert os.path.exists(res["video_path"])
     assert any("LTX-2.5" in s for s in call_log)
     assert any("wan2-2" in s for s in call_log)
@@ -183,5 +185,5 @@ def test_video_gen_status_and_beat_endpoint():
     assert body["primary_space"] == "Lightricks/LTX-2.5"
     assert body["fallback_space"] == "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
     assert body["paid_gemini_video_enabled"] is False
-    assert body["storage_dir"].startswith(r"C:\cf_training\temp\ai_clips")
+    assert body["storage_dir"].startswith(get_settings().ai_clips_dir)
 
