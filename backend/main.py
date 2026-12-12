@@ -22,13 +22,14 @@ from backend.api.copilot import router as copilot_router
 from backend.api.jobs import router as jobs_router, get_cache_status, clear_cache
 from backend.api.workflow import router as workflow_router
 from backend.api.settings import router as settings_router
+from backend import log_redact
 
 settings = get_settings()
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)],
+    handlers=[log_redact.install(logging.StreamHandler(sys.stdout))],
 )
 
 logger = logging.getLogger(__name__)

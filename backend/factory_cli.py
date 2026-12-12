@@ -23,9 +23,12 @@ from backend.engine.planner import plan_documentary, save_manifest
 from backend.engine.audio_subs import process_manifest_audio
 from backend.engine.assembler import render_beat_pass1, assemble_final_pass2
 
+from backend import log_redact
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s"
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[log_redact.install(logging.StreamHandler())],
 )
 logger = logging.getLogger("factory_cli")
 
