@@ -14,7 +14,23 @@ BEAT_TYPES = [
 ]
 GRADES = ["hard_bw", "teal_split", "amber", "skit_warm", "action_crush", "cinema_scope"]
 CAMERA_MOVES = ["push_in", "orbital", "dolly_vertigo", "rack_focus_bokeh", "snap_zoom", "camera_shake"]
-SFX = ["thud.wav", "whoosh.wav", "click.wav", "hit.wav"]
+# The sound files in assets/sfx. A planned name with no file there is silently not mixed.
+SFX = ["thud.wav", "whoosh.wav", "click.wav", "riser.wav"]
+# Names that plans (and earlier training data) used for sounds that were never in assets/sfx,
+# mapped to the nearest real one, so those beats still get a sound.
+SFX_ALIASES = {"hit.wav": "thud.wav", "impact.wav": "thud.wav", "boom.wav": "thud.wav",
+               "pop.wav": "click.wav", "tick.wav": "click.wav",
+               "swoosh.wav": "whoosh.wav", "swish.wav": "whoosh.wav", "swell.wav": "riser.wav"}
+
+
+def sfx_file(name: Any) -> str:
+    """The sound file to mix for a planned sfx name, or "" for none."""
+    n = str(name or "").strip().replace("\\", "/").split("/")[-1].lower()
+    if not n or n == "none":
+        return ""
+    if "." not in n:
+        n += ".wav"
+    return SFX_ALIASES.get(n, n)
 # Motion card layouts that backend/engine/motion_cards.py draws.
 MOTION_TEMPLATES = ["red_slam_word", "stat_counter", "3_item_list", "quote_box", "workflow_stepper", "star_badge"]
 

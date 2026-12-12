@@ -26,6 +26,7 @@ from backend.engine.ev1_treat import (
     build_cinema_anamorphic_bars
 )
 from backend.engine.motion_cards import render_motion_card
+from backend.engine.plan_schema import sfx_file
 import backend.engine.visual_cortex as visual_cortex
 import backend.engine.free_visuals as free_visuals
 import backend.engine.forensic_canvas as forensic_canvas
@@ -707,9 +708,9 @@ async def render_beat_pass1(
         cinema_bars = build_cinema_anamorphic_bars(width=out_w, height=out_h, target_aspect=2.35)
         zoom_filter = f"{zoom_filter},{cinema_bars}"
 
-    sfx_name = beat.get("sfx", "whoosh.wav")
-    sfx_path = os.path.abspath(os.path.join("assets", "sfx", sfx_name))
-    has_sfx = os.path.exists(sfx_path)
+    sfx_name = sfx_file(beat.get("sfx", "whoosh.wav"))
+    sfx_path = os.path.join(SFX_DIR, sfx_name)  # not relative to wherever the server was started
+    has_sfx = bool(sfx_name) and os.path.isfile(sfx_path)
 
     enc_args = get_optimal_h264_encoder_args()
     if is_video_input:
@@ -954,9 +955,9 @@ def build_pass2_audio_filter_complex(
             climax_t = cur_t
             climax_cut_dur = max(0.35, float(b.get("audio_cut_before_sec") or 0.40))
 
-        sfx_name = str(b.get("sfx") or "").strip()
-        if sfx_name and sfx_name.lower() != "none":
-            cand = os.path.join(SFX_DIR, os.path.basename(sfx_name))
+        sfx_name = sfx_file(b.get("sfx"))
+        if sfx_name:
+            cand = os.path.join(SFX_DIR, sfx_name)
             if os.path.exists(cand) and len(sfx_inputs) < 18:
                 in_idx = base_input_count + len(sfx_inputs)
                 sfx_inputs.append(cand)
@@ -1274,10 +1275,7 @@ async def _assemble_final_pass2_inner(
         cmd_master.extend(["-i", sfx_p])
 
     # What the master mix is supposed to contain, for the delivery check after encoding.
-    planned_sfx = [
-        str(b.get("sfx")).strip() for b in all_beats
-        if str(b.get("sfx") or "").strip() and str(b.get("sfx")).strip().lower() != "none"
-    ]
+    planned_sfx = [sfx_file(b.get("sfx")) for b in all_beats if sfx_file(b.get("sfx"))]
     render_report: Dict[str, Any] = {
         "renderer": "pass2",
         "captions_burned": bool(ass_path and os.path.exists(ass_path)),

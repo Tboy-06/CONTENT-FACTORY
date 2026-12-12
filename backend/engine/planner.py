@@ -63,7 +63,7 @@ def get_genre_rules(genre: str) -> str:
 - Visual Mechanics: Sudden 1.35x snap-zooms ("camera_movement": "snap_zoom") on punchline beats.
 - Comedic Timing: "pause_before": 0.3 comedic dead-air pause before punchline/twist lines.
 - Color Treatment: "skit_warm" (bright, punchy, high-saturation comedy lighting).
-- SFX: "pop.wav", "hit.wav", "click.wav", "whoosh.wav"."""
+- SFX: "click.wav", "thud.wav", "whoosh.wav"."""
     elif g == "action_hype":
         return """[GENRE EDITING PHYSICS: ACTION / HYPE]:
 - Pacing: Ultra-rapid 40-55 CPM (1.0s-1.8s beat cuts). Maximum velocity.
@@ -119,7 +119,7 @@ def generate_fallback_manifest(
     if genre_clean == "comedy_skit":
         default_grade = "skit_warm"
         hero_cam = "snap_zoom"
-        impact_sfx = "hit.wav"
+        impact_sfx = "thud.wav"
         whoosh_sfx = "whoosh.wav"
     elif genre_clean == "action_hype":
         default_grade = "action_crush"
@@ -857,11 +857,11 @@ def spot_three_layer_sound(manifest: Dict[str, Any]) -> Dict[str, Any]:
         elif b_type in ("declassified_scan", "map_flyover") or any(w in headline_low for w in ("file", "memo", "code", "map", "radar", "data")):
             foley = "click.wav"
         elif b_type == "explainer_2d":
-            foley = "pop.wav" if idx % 2 == 1 else "click.wav"
+            foley = "click.wav"
         elif b_type in ("evidence_board", "hero_hook") or idx == 0 or idx == len(beats) - 1:
             foley = "thud.wav"
         elif style_key == "u8_studio_presenter" and b.get("camera_movement") == "snap_zoom":
-            foley = "hit.wav"
+            foley = "thud.wav"
         else:
             foley = str(b.get("sfx") or "whoosh.wav")
 

@@ -29,7 +29,7 @@ def test_instructions_offer_only_what_the_renderer_draws():
     text = cp.system_prompt()
     for value in BEAT_TYPES + MOTION_TEMPLATES + GRADES + SFX:
         assert f'"{value}"' in text
-    assert "forensic_doc" not in text and "riser.wav" not in text
+    assert "forensic_doc" not in text and "hit.wav" not in text  # no file in assets/sfx
     assert '"recut_genre"' in text
 
 
