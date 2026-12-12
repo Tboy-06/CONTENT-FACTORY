@@ -752,11 +752,11 @@ def save_harvest_state(state: Dict[str, Any]):
         "synced_reflexion_keys": state.get("synced_reflexion_keys", []),
         "last_updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }
+    tmp_path = f"{STATE_PATH}.tmp.{os.getpid()}.{random.getrandbits(32):08x}"
     try:
         import shutil
         os.makedirs(os.path.dirname(os.path.abspath(STATE_PATH)), exist_ok=True)
         bak_path = f"{STATE_PATH}.bak"
-        tmp_path = f"{STATE_PATH}.tmp.{os.getpid()}"
         if os.path.exists(STATE_PATH) and os.path.getsize(STATE_PATH) > 10:
             try:
                 shutil.copy2(STATE_PATH, bak_path)
@@ -769,11 +769,24 @@ def save_harvest_state(state: Dict[str, Any]):
                 os.fsync(f.fileno())
             except OSError:
                 pass
-        os.replace(tmp_path, STATE_PATH)
+        for attempt in range(6):  # Windows refuses the rename while the studio is reading the file
+            try:
+                os.replace(tmp_path, STATE_PATH)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
         if not os.path.exists(bak_path):
             shutil.copy2(STATE_PATH, bak_path)
     except Exception as e:
         print(f"[WARN] Failed writing harvest state: {e}")
+    finally:
+        if os.path.exists(tmp_path):  # never leave a half-written copy behind
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def record_to_house_quota(
@@ -1984,7 +1997,7 @@ def synthesize_visual_audio_task(
     scene_beats = []
     grade_cycle = ["hard_bw", "teal_split", "amber"]
     sfx_cycle = ["thud.wav", "whoosh.wav", "click.wav", "none"]
-    visual_types = ["forensic_doc", "motion_card", "treated_image", "evidence_board", "map_flyover"]
+    visual_types = ["declassified_scan", "motion_card", "treated_image", "evidence_board", "map_flyover"]
     card_templates = ["red_slam_word", "stat_counter", "3_item_list", "workflow_stepper", "star_badge", "quote_box"]
 
     sample_sentences = sentences[:8] if sentences else [{"text": f"The visual progression of {title} begins here."}]
@@ -2053,7 +2066,7 @@ def synthesize_visual_audio_task(
 
 ## Production Parameters
 - Duration: {duration:.1f}s
-- Visual Schema: treated_image, forensic_doc, map_flyover, evidence_board + motion_card paired beats
+- Visual Schema: treated_image, declassified_scan, map_flyover, evidence_board + motion_card paired beats
 - Color Grades: hard_bw, teal_split, amber
 - Sound Effects: thud.wav, whoosh.wav, click.wav, riser.wav
 

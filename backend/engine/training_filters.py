@@ -23,7 +23,10 @@ def junk_reason(row: Dict[str, Any]) -> Optional[str]:
     - general questions ("Give three tips for staying healthy") paired with Copilot edit
       actions, which teaches the model to answer anything with edit commands (1,176 rows);
     - "editing rules" rows whose rules are the harvester's 7 hard-coded sentences (242 rows);
-    - Reddit writing prompts turned into beat sheets.
+    - Reddit writing prompts turned into beat sheets;
+    - "scene" sound-and-cut sheets (794 rows) whose shot types, grades and sounds came from a
+      fixed rotation in the harvester, not from the video. They taught a shot type the
+      renderer does not have (forensic_doc) and the new brain copied the rotation badly.
     """
     instr = str(row.get("instruction") or row.get("prompt") or "")
     inp = str(row.get("input") or "")
@@ -39,4 +42,6 @@ def junk_reason(row: Dict[str, Any]) -> Optional[str]:
         return "templated_editing_rules"
     if re.match(r"\s*\[\s*WP\s*\]", inp):
         return "reddit_writing_prompt"
+    if '"scene_count"' in out_text and '"beat_1"' in out_text:
+        return "rotation_scene_sheet"
     return None

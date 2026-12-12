@@ -295,7 +295,7 @@ def main() -> int:
         write_jsonl(PREFS_PATH, pairs)
         print(f"Wrote {PREFS_PATH}")
     print(f"Wrote {TRAIN_PATH}")
-    print(f"Wrote {EVAL_PATH}")
+    print(f"Kept {EVAL_PATH} as it was" if stats.get("eval_reused") else f"Wrote {EVAL_PATH}")
     return 0
 
 

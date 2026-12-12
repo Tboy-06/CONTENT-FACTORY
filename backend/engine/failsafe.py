@@ -49,6 +49,19 @@ _LAST_RECOVERY_REPORT: Dict[str, Any] = {
 }
 
 
+def replace_with_retry(src: str, dst: str, attempts: int = 6) -> None:
+    """os.replace, retried briefly: on Windows it fails while another process has `dst` open
+    (for example the studio reading harvest_state.json for its status card)."""
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
 def atomic_write_json(path: str, data: Any, indent: int = 2) -> str:
     """
     Crash-safe atomic JSON writer with hardware `os.fsync` and `.bak` mirror.
@@ -73,15 +86,22 @@ def atomic_write_json(path: str, data: Any, indent: int = 2) -> str:
             logger.debug("Ignored non-fatal error", exc_info=True)
 
     serialized = json.dumps(data, indent=indent, ensure_ascii=False)
-    with open(tmp_path, "w", encoding="utf-8") as tf:
-        tf.write(serialized)
-        tf.flush()
-        try:
-            os.fsync(tf.fileno())
-        except OSError:
-            pass
-
-    os.replace(tmp_path, abs_path)
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as tf:
+            tf.write(serialized)
+            tf.flush()
+            try:
+                os.fsync(tf.fileno())
+            except OSError:
+                pass
+        replace_with_retry(tmp_path, abs_path)
+    finally:
+        # A failed save must not leave its temp file behind (they piled up next to harvest_state.json).
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
     # Ensure a .bak mirror also exists on very first write
     if not os.path.exists(bak_path):

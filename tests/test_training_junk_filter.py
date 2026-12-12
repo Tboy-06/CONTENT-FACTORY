@@ -1,4 +1,5 @@
 """The prep script drops harvested rows that teach nothing about editing."""
+import json
 import sys
 from pathlib import Path
 
@@ -33,3 +34,16 @@ def test_keeps_real_video_rows():
     row = {"instruction": "Analyze the visual rhythm and cut pacing", "input": "Title: How I edit documentaries",
            "output": {"title": "x", "beats": []}, "video_id": "abc"}
     assert junk_reason(row) is None
+
+
+def test_rotation_scene_sheets_are_dropped():
+    from backend.engine.training_filters import junk_reason
+    sheet = {"title": "x", "scene_count": 1, "scenes": [{"scene_idx": 1, "spoken_sentence": "s",
+             "beat_1": {"type": "forensic_doc", "grade": "hard_bw", "sfx": "thud.wav"}}]}
+    row = {"instruction": "[HOUSE: HOUSE_4_SOUND_AND_CUT_EDITOR | GENRE: auto] Convert the documentary narration",
+           "input": "Title: x", "output": sheet}
+    assert junk_reason(row) == "rotation_scene_sheet"
+    row["output"] = json.dumps(sheet)
+    assert junk_reason(row) == "rotation_scene_sheet"
+    plan = {"sentences": [{"text": "s", "beats": [{"type": "hero_hook"}]}]}
+    assert junk_reason({"instruction": "Plan", "input": "x", "output": plan}) is None
