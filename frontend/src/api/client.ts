@@ -572,6 +572,12 @@ export interface HouseQuotasResponse {
     counts?: Record<string, number>;
     houses: Record<string, HouseQuota>;
     last_updated?: string;
+    /** Rows training can use after repeats and off-topic rows are left out. */
+    usable?: {
+      usable_total: number;
+      usable_by_house: Record<string, number>;
+      left_out: Record<string, number>;
+    };
   };
 }
 

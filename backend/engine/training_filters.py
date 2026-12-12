@@ -4,6 +4,7 @@ Shared by scripts/prepare_training_set.py (they are left out of training) and
 backend/engine/vault_graph.py (they are never shown to a model as examples).
 """
 import json
+import os
 import re
 from typing import Any, Dict, Optional
 
@@ -45,3 +46,55 @@ def junk_reason(row: Dict[str, Any]) -> Optional[str]:
     if '"scene_count"' in out_text and '"beat_1"' in out_text:
         return "rotation_scene_sheet"
     return None
+
+
+_USABLE_CACHE: Dict[str, Any] = {}
+
+
+def _answer_key(row: Dict[str, Any]) -> str:
+    out = row.get("output") if row.get("output") is not None else row.get("response")
+    text = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, sort_keys=True)
+    return re.sub(r"\s+", " ", text or "").strip().lower()
+
+
+def usable_counts(dataset_path: str) -> Dict[str, Any]:
+    """How many harvested rows training can actually use: not junk, not a repeat, not empty.
+
+    The harvester's own count includes every row it wrote; most are later left out by
+    scripts/prepare_training_set.py. Cached until the file changes.
+    """
+    try:
+        st = os.stat(dataset_path)
+    except OSError:
+        return {"usable_total": 0, "usable_by_house": {}, "left_out": {}}
+    stamp = (st.st_mtime_ns, st.st_size)
+    cached = _USABLE_CACHE.get(dataset_path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    by_house: Dict[str, int] = {}
+    left_out: Dict[str, int] = {}
+    seen = set()
+    with open(dataset_path, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                left_out["unreadable"] = left_out.get("unreadable", 0) + 1
+                continue
+            reason = junk_reason(row)
+            key = _answer_key(row)
+            if not reason and len(key) < 20:
+                reason = "empty"
+            if not reason and key in seen:
+                reason = "duplicate"
+            if reason:
+                left_out[reason] = left_out.get(reason, 0) + 1
+                continue
+            seen.add(key)
+            house = str(row.get("house") or "unknown")
+            by_house[house] = by_house.get(house, 0) + 1
+    result = {"usable_total": sum(by_house.values()), "usable_by_house": by_house, "left_out": left_out}
+    _USABLE_CACHE[dataset_path] = (stamp, result)
+    return result

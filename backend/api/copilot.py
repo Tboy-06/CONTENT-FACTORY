@@ -1527,6 +1527,14 @@ async def get_house_quotas_endpoint():
         except Exception:
             logger.debug("Ignored non-fatal error", exc_info=True)
 
+    # The harvester counts every row it wrote; most are later left out of training
+    # (duplicates, children's stories, rotation-made sheets). Show what training can use.
+    try:
+        from backend.engine.training_filters import usable_counts
+        data["usable"] = await asyncio.to_thread(usable_counts, dataset_file)
+    except Exception:
+        logger.debug("Could not count usable training rows", exc_info=True)
+
     return {"status": "success", "data": data}
 
 

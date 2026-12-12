@@ -47,3 +47,17 @@ def test_rotation_scene_sheets_are_dropped():
     assert junk_reason(row) == "rotation_scene_sheet"
     plan = {"sentences": [{"text": "s", "beats": [{"type": "hero_hook"}]}]}
     assert junk_reason({"instruction": "Plan", "input": "x", "output": plan}) is None
+
+
+def test_usable_counts_leaves_out_junk_and_repeats(tmp_path):
+    from backend.engine.training_filters import usable_counts
+    good = {"house": "HOUSE_2_SCREENWRITER_ARC", "instruction": "Plan", "input": "x",
+            "output": {"sentences": [{"text": "In 1974 the CIA built a claw.", "beats": [{"type": "hero_hook"}]}]}}
+    story = {"house": "HOUSE_1_HOOK_PSYCHOLOGY", "instruction": "Hook",
+             "input": "Write a bedtime story for young children", "output": "Once upon a time there was a fox."}
+    path = tmp_path / "dataset.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in (good, good, story)) + "\nnot json\n", encoding="utf-8")
+    counts = usable_counts(str(path))
+    assert counts["usable_total"] == 1
+    assert counts["usable_by_house"] == {"HOUSE_2_SCREENWRITER_ARC": 1}
+    assert counts["left_out"] == {"duplicate": 1, "children_story": 1, "unreadable": 1}

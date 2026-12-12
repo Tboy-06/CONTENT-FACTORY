@@ -38,6 +38,8 @@ export default function Training() {
     Boolean(qData?.render_lock_active) || milestoneStatus === 'PAUSED_FOR_ACTIVE_RENDER';
   const lastHarvestedItem = qData?.last_harvested_item ?? null;
   const housesMap = qData?.houses || {};
+  const usable = qData?.usable;
+  const leftOutTotal = usable ? Object.values(usable.left_out).reduce((a, b) => a + b, 0) : 0;
 
   if (initialRecordCountRef.current === null && totalRecords > 0) {
     initialRecordCountRef.current = totalRecords;
@@ -55,7 +57,8 @@ export default function Training() {
       (sr: any) => sr?.status === 'OPEN'
     ).length;
     const pct = milestoneCap > 0 ? Math.min(100, Number(((count / houseMilestoneTarget) * 100).toFixed(1))) : 0;
-    return { ...hd, count, openSubRooms, pct };
+    const usableCount = usable?.usable_by_house?.[hd.key];
+    return { ...hd, count, openSubRooms, pct, usableCount };
   });
   const maxHouseCount = Math.max(...houseChartData.map((h) => h.count), 100);
 
@@ -110,6 +113,13 @@ export default function Training() {
           label="Training examples collected"
           color="var(--ac)"
         />
+        {usable && (
+          <p className="text-[12px] text-[var(--mu)]">
+            <span className="timecode text-[var(--tx)]">{usable.usable_total.toLocaleString()}</span> usable for
+            training. The other {leftOutTotal.toLocaleString()} are repeats or not about editing (children&rsquo;s
+            stories, writing prompts, rows made from a fixed template), so training leaves them out.
+          </p>
+        )}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <Meta
             items={[
@@ -194,6 +204,7 @@ export default function Training() {
             <Meta
               items={[
                 `${hovered.count.toLocaleString()} / ${houseMilestoneTarget.toLocaleString()} this phase`,
+                hovered.usableCount !== undefined ? `${hovered.usableCount.toLocaleString()} usable` : null,
                 `${hovered.pct}%`,
                 `${hovered.openSubRooms} topics still collecting`
               ]}
