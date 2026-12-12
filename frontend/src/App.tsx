@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
+import { Button } from './components/ui';
 import {
   LayoutDashboard,
   PlusCircle,
@@ -40,6 +41,22 @@ const STAGE_STEP_NUMBER: Record<string, string> = {
   PLATES: '3/4',
   VIDEO: '4/4',
   FFMPEG: '4/4'
+};
+
+/** An address the studio has no page for used to render an empty main area. */
+const PageNotFound = ({ onHome }: { onHome: () => void }) => {
+  const location = useLocation();
+  return (
+    <div className="glass-panel p-8 flex flex-col items-start gap-3 max-w-[560px]">
+      <h1 className="page-title">Page not found</h1>
+      <p className="text-[13px] text-[var(--mu)]">
+        The studio has no page at <span className="timecode text-[var(--tx)]">{location.pathname}</span>
+      </p>
+      <Button type="button" variant="secondary" onClick={onHome}>
+        Go to Overview
+      </Button>
+    </div>
+  );
 };
 
 const NavItem = ({ to, icon: Icon, label, badgeCount, isCollapsed, onNavigate }: any) => {
@@ -140,7 +157,9 @@ export default function App() {
     ? 'Privacy'
     : location.pathname.startsWith('/terms')
     ? 'Terms'
-    : 'Overview';
+    : location.pathname === '/'
+    ? 'Overview'
+    : 'Page not found';
 
   useEffect(() => {
     syncColorSchemeMeta(theme);
@@ -351,7 +370,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => transitionNavigate('/create')}
-                className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white font-medium text-[12px] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 h-7 shrink-0 whitespace-nowrap rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white font-medium text-[12px] cursor-pointer transition-colors"
               >
                 <Plus size={13} />
                 <span>New video</span>
@@ -397,6 +416,7 @@ export default function App() {
               <Route path="/settings" element={<Settings />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
+              <Route path="*" element={<PageNotFound onHome={() => transitionNavigate('/')} />} />
             </Routes>
             </Suspense>
           </div>
