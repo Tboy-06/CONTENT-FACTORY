@@ -10,6 +10,17 @@ const HOUSE_DEFS = [
   { key: 'HOUSE_5_COPILOT_AND_REFLEXION', id: 'HOUSE_5', short: 'H5', name: 'Learned rules' }
 ];
 
+function formatAge(minutes: number): string {
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+// The harvester saves a new example every few minutes while it works. Longer than this
+// with nothing new means it is running but stuck (search, subtitles or the model failing).
+const STALLED_AFTER_MINUTES = 30;
+
 function formatCompactCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
   if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
@@ -37,6 +48,10 @@ export default function Training() {
   const isPausedForRender =
     Boolean(qData?.render_lock_active) || milestoneStatus === 'PAUSED_FOR_ACTIVE_RENDER';
   const lastHarvestedItem = qData?.last_harvested_item ?? null;
+  const lastNewMs = lastHarvestedItem?.timestamp ? Date.parse(lastHarvestedItem.timestamp) : NaN;
+  const minutesSinceNew = Number.isFinite(lastNewMs) ? (Date.now() - lastNewMs) / 60000 : null;
+  const isStalled =
+    isHarvesterLive && !isPausedForRender && minutesSinceNew !== null && minutesSinceNew > STALLED_AFTER_MINUTES;
   const housesMap = qData?.houses || {};
   const usable = qData?.usable;
   const leftOutTotal = usable ? Object.values(usable.left_out).reduce((a, b) => a + b, 0) : 0;
@@ -67,13 +82,15 @@ export default function Training() {
       ? 'Checkpoint reached'
       : isPausedForRender
       ? 'Paused while a video renders'
+      : isStalled
+      ? `Running, but nothing new for ${formatAge(minutesSinceNew as number)}`
       : isHarvesterLive
       ? 'Collecting'
       : 'Idle';
   const statusTally: 'live' | 'warn' | 'ok' =
-    isHarvesterLive && !isPausedForRender
+    isHarvesterLive && !isPausedForRender && !isStalled
       ? 'live'
-      : isPausedForRender || milestoneStatus === 'PAUSED_AT_100K_CHECKPOINT'
+      : isStalled || isPausedForRender || milestoneStatus === 'PAUSED_AT_100K_CHECKPOINT'
       ? 'warn'
       : 'ok';
 
@@ -148,7 +165,8 @@ export default function Training() {
           <h2 className="text-[15px] font-medium text-[var(--tx)]">Examples by skill</h2>
           {lastHarvestedItem && (
             <span className="text-[12px] text-[var(--mu)] truncate max-w-[520px]">
-              Latest: &ldquo;{lastHarvestedItem.preview}&rdquo;
+              Latest{minutesSinceNew !== null ? ` (${formatAge(minutesSinceNew)} ago)` : ''}: &ldquo;
+              {lastHarvestedItem.preview}&rdquo;
             </span>
           )}
         </div>

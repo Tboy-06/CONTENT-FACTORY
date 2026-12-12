@@ -67,3 +67,21 @@ def test_size_cap(dc):
         f.write("x" * 2048)
     assert dc.is_dataset_disk_cap_reached(0.001) is True
     assert dc.is_dataset_disk_cap_reached(1.0) is False
+
+
+
+def test_background_harvester_logs_to_a_capped_file(dc, tmp_path, monkeypatch):
+    """Under pythonw sys.stdout is None; messages go to harvester.log, which stays small."""
+    monkeypatch.setattr(dc._CappedLog, "MAX_BYTES", 200)
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    dc._log_to_file_without_console()
+    for i in range(40):
+        print(f"line {i} " + "x" * 20)
+    sys.stdout.flush()
+    log = tmp_path / "harvester.log"
+    assert log.exists() and (tmp_path / "harvester.log.1").exists()
+    assert log.stat().st_size < 400
+    newest = log.read_text(encoding="utf-8") + (tmp_path / "harvester.log.1").read_text(encoding="utf-8")
+    assert "line 39" in newest and "line 0 " not in newest  # old lines rotate out
+    sys.stdout._fh.close()

@@ -2748,5 +2748,57 @@ def main():
                 harvest_video_entry(item["url"], task=t, sample_visual_cuts=args.visual_cuts, state=state)
 
 
+class _CappedLog:
+    """Where print() goes when the harvester runs without a console (pythonw at startup).
+
+    There, sys.stdout is None and every message was thrown away, so a harvester that ran
+    for hours without adding anything gave no clue why. Keeps the newest ~2 MB in
+    harvester.log and the previous ~2 MB in harvester.log.1 (never more than ~4 MB).
+    """
+
+    MAX_BYTES = 2 * 1024 * 1024
+
+    def __init__(self, path: str):
+        self.path = path
+        self._fh = None
+        self._open()
+
+    def _open(self):
+        if self._fh:
+            self._fh.close()
+        self._fh = open(self.path, "a", encoding="utf-8", errors="replace", buffering=1)
+
+    def write(self, text: str) -> int:
+        try:
+            if self._fh.tell() > self.MAX_BYTES:
+                self._fh.close()
+                os.replace(self.path, self.path + ".1")
+                self._open()
+            stamp = time.strftime("%H:%M:%S ")
+            lines = text.split("\n")
+            out = "\n".join((stamp + ln) if ln.strip() else ln for ln in lines)
+            return self._fh.write(out)
+        except Exception:
+            return 0
+
+    def flush(self):
+        try:
+            self._fh.flush()
+        except Exception:
+            pass
+
+
+def _log_to_file_without_console() -> None:
+    if sys.stdout is None or sys.stderr is None:
+        os.makedirs(WORKSPACE_DIR, exist_ok=True)
+        sink = _CappedLog(os.path.join(WORKSPACE_DIR, "harvester.log"))
+        if sys.stdout is None:
+            sys.stdout = sink
+        if sys.stderr is None:
+            sys.stderr = sink
+        print(f"\n===== harvester started (pid {os.getpid()}) =====")
+
+
 if __name__ == "__main__":
+    _log_to_file_without_console()
     main()
