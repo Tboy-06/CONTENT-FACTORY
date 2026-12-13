@@ -283,6 +283,18 @@ notebook leaves out the ones already in the dataset (it prints how many).
   unknown address shows "Page not found" instead of a blank page, and the New video button
   stays on one line.
 
+## 20. Review of items 18-19 (13 Dec)
+A bug review of the 12-13 Dec changes found 8 problems; all are fixed, each with a test.
+- **Pasted-script cards** (checked on real sentences): step cards showed a dash on every
+  step; quote cards showed three key words as the quote; "Years later, the files were found
+  and burned" became a 3-item list; "The report, released in 2019, said 40% ..." became a
+  quote card reading "THE REPORT"; "K-129" counted as the statistic 129.
+- **Smaller:** the harvester log stays open if rotating it fails, tracebacks in the server
+  log are redacted like messages, and `eval_model.py --compare` says when two runs share no
+  test items.
+- The harvester was restarted on 13 Dec and runs the new code: it writes
+  `C:\cf_training\harvester.log` and used the longer YouTube pause at 21:01.
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar
