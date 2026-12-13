@@ -233,6 +233,56 @@ its three printed samples opened with a greeting ("Welcome to Sandwiches of Hist
 job. Openings like these are now refused when the cloud examples are made, and the training
 notebook leaves out the ones already in the dataset (it prints how many).
 
+## 18. The first full training run, and the new brain swapped in
+- **Run:** `cf_train_brain` version 4 on Kaggle's two T4s trained for 2.5 hours on 9,556
+  examples (3,660 of yours, 6,010 written by the teacher), 8.1 million tokens. It exported
+  `Spark-X2.5-4B-Q4_K_M.gguf` (1.93 GB).
+- **Kaggle's quick score** (167 test items, plain Qwen to trained): 0.594 to 0.923; valid JSON
+  0.53 to 0.89, right fields 0.0 to 0.88, right copilot actions 0.0 to 0.83.
+- **Against the old brain on the laptop** (40 items): 0.912 to 0.935, no failed answers (2
+  before), 1.8 minutes per answer instead of 2.2. On the 22 items with a real reference answer
+  (see item 19) it is 0.970 to 0.991.
+- The new file replaced the old one at `C:\models\Spark-X2.5-4B-Q4_K_M.gguf`, so the server,
+  pipeline and Settings page use it with no setting changed. The old file was deleted to free
+  1.9 GB, once nothing used it.
+
+## 19. Clean-up pass (12 to 13 Dec)
+- **Security:** each backend start printed the Telegram bot token in the log (httpx logs request
+  URLs and Telegram puts the token in the URL). `backend/log_redact.py` hides bot tokens,
+  `?key=` values and Bearer tokens in the server and CLI logs.
+- **Tests used the real folders:** every test run rendered into the real shot cache, left a test
+  job and an export zip, and put an 8 KB fake clip into the real AI clip cache (35 had built
+  up). `tests/conftest.py` now points `CF_STORAGE_ROOT` at a temp folder that is removed
+  afterwards; the leftovers were deleted.
+- **Silent sounds:** the planner and the brain's list offered `hit.wav` and `pop.wav`, which
+  were never in `assets/sfx`, while `riser.wav` (which is) was missing. The list now matches the
+  files, old names map to the nearest real sound (`sfx_file` in `plan_schema.py`), and the
+  per-shot sound path no longer depends on the folder the server was started from.
+- **Template data out of training:** two more kinds of harvested rows were filled from a fixed
+  template, not from the video: 794 sound-and-cut "scene sheets" (shot types, grades and sounds
+  in a rotation, including the non-existent `forensic_doc`) and 1,081 "visual rhythm" sheets (7
+  hard-coded rules, about 23 cuts a minute for almost every video). Training leaves them out
+  (`train.jsonl`: 1,967 rows) and the test set dropped the 71 items whose answer was such a
+  template. `eval_model.py --compare` scores two runs on the items both answered. The brain's
+  apparent drop in scene counts came only from those template items.
+- **Honest numbers on the Training page:** besides the 13,399 rows harvested it shows the 3,239
+  that training can use, per skill.
+- **Harvester stuck for hours:** since 20:50 YouTube has answered subtitle downloads with HTTP 429
+  after a request or two. The harvester paused 15 minutes, was refused again, and repeated that
+  without adding anything, while the page said "Collecting". Now each pause that ends in more
+  refusals doubles (15, 30, 60, 120 minutes), output goes to `C:\cf_training\harvester.log`
+  when it runs without a console (newest 2 MB plus one older file), and the page says "Running,
+  but nothing new for ...". These take effect when the harvester is restarted.
+- **State saves:** a failed save of `harvest_state.json` left its temp file behind; saves now
+  retry briefly when Windows has the file open and always remove the temp file.
+- **Pasted scripts:** shots for a pasted script were picked by rotation (a stat counter for a
+  sentence with no figure, `slow_zoom_in` which the renderer does not know). Now a quote gets a
+  quote box, a figure a stat counter showing that figure, a sequence a stepper, a list of three a
+  3-item list, anything else one slammed key word; camera moves and sounds follow the sentence.
+- **Studio:** thumbnails are requested only when they exist (404s on every refresh before), an
+  unknown address shows "Page not found" instead of a blank page, and the New video button
+  stays on one line.
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar
