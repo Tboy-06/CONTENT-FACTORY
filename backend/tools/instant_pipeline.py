@@ -354,12 +354,20 @@ _STOP_WORDS = {
 _QUOTE = re.compile(r'["\u201c]([^"\u201d]{3,})["\u201d]')
 _SAID = re.compile(r"\b(said|says|told|wrote|asked|recalled)\b", re.IGNORECASE)
 _FIGURE = re.compile(
-    r"[$\u00a3\u20ac]?\d[\d,.]*\s*%?(?:\s+(?:percent|million|billion|thousand|hundred|"
+    # Not a number inside a name (K-129, B-52, COVID-19).
+    r"(?<![A-Za-z0-9-])[$\u00a3\u20ac]?\d[\d,.]*\s*%?(?:\s+(?:percent|million|billion|thousand|hundred|"
     r"dollars|pounds|euros|people|men|women|years|days|hours|miles|kilometres|kilometers|feet|tons|times))*",
     re.IGNORECASE,
 )
 _STEP_WORDS = re.compile(r"\b(first|then|next|finally|after that|step)\b", re.IGNORECASE)
-_LIST = re.compile(r"([^,;]+),\s*([^,;]+?),?\s+(?:and|or)\s+(\w[\w'-]*(?:\s+\w[\w'-]*)?)", re.IGNORECASE)
+# A real series: "A, B and C" where every item is a few words ("Years later, the files were
+# found and burned" is a clause and a verb, not a list).
+_LIST = re.compile(
+    r"(?:^|[,;:]\s*|\b(?:of|are|were|is|was|include|including|like)\s+)"
+    r"((?:[\w'-]+\s+){0,2}[\w'-]+),\s*((?:[\w'-]+\s+){0,2}?[\w'-]+),?\s+(?:and|or)\s+"
+    r"((?:the\s+|a\s+|an\s+)?[\w'-]+)",
+    re.IGNORECASE,
+)
 _PLACE_WORDS = re.compile(
     r"\b(ocean|sea|city|country|island|coast|across|border|map|desert|mountain|river|continent|pacific|atlantic)\b",
     re.IGNORECASE,
@@ -381,6 +389,35 @@ def _first_content_word(text: str) -> str:
     return words[0] if words else ""
 
 
+def _cut_words(text: str, max_chars: int) -> str:
+    out = ""
+    for w in text.split():
+        if len(out) + len(w) + 1 > max_chars:
+            break
+        out = f"{out} {w}".strip()
+    return out or text[:max_chars]
+
+
+def _quote_card(quote: str, attribution: str) -> Dict[str, str]:
+    # motion_cards.py draws the headline inside quote marks and the highlight in the box below.
+    quote = quote.strip(" ,.;:")
+    attribution = attribution.strip(" ,.;:\"\u201c\u201d")
+    return {"template": "quote_box", "headline": _cut_words(quote, 45).upper(),
+            "highlight": (f"- {attribution}" if attribution else quote).upper(), "sfx": "whoosh.wav"}
+
+
+_INTRO_WORDS = {
+    "however", "later", "meanwhile", "then", "still", "yet", "today", "now", "instead", "soon",
+    "afterwards", "again", "ago", "next", "also", "so", "well", "yes", "no", "but", "and", "after",
+    "before", "since", "until", "when", "while", "once", "though", "although", "because", "if",
+}
+
+
+def _is_intro_phrase(text: str) -> bool:
+    words = [w.lower() for w in re.findall(r"[A-Za-z']+", text)]
+    return bool(words) and (words[0] in _INTRO_WORDS or words[-1] in _INTRO_WORDS or words[-1].endswith("ly"))
+
+
 def choose_card_for_line(line: str) -> Dict[str, str]:
     """The motion card a pasted sentence calls for, from what it says (no rotation).
 
@@ -391,10 +428,8 @@ def choose_card_for_line(line: str) -> Dict[str, str]:
     headline = " ".join(words[:3]).upper() or line[:24].upper()
 
     quote = _QUOTE.search(line)
-    if quote or (_SAID.search(line) and "," in line):
-        text = (quote.group(1) if quote else line.split(",")[0]).strip(" ,.")
-        return {"template": "quote_box", "headline": headline,
-                "highlight": " ".join(text.split()[:8]).upper(), "sfx": "whoosh.wav"}
+    if quote:
+        return _quote_card(quote.group(1), line[:quote.start()] + " " + line[quote.end():])
 
     figures = [m.group(0).strip(" ,.") for m in _FIGURE.finditer(line)]
     if figures:
@@ -407,17 +442,25 @@ def choose_card_for_line(line: str) -> Dict[str, str]:
         return {"template": "stat_counter", "headline": headline,
                 "highlight": best.upper(), "sfx": "click.wav"}
 
+    said = _SAID.search(line)
+    if said:  # reported speech without quote marks: "Officials later said the ship was lost."
+        claim = line[said.end():]
+        if len(_content_words(claim)) >= 2:
+            return _quote_card(claim, line[:said.end()])
+
     if len(_STEP_WORDS.findall(line)) >= 2:
         clauses = [c for c in re.split(r"\b(?:first|then|next|finally|after that)\b|[,;]", line, flags=re.IGNORECASE)
                    if _content_words(c)]
         steps = [_last_content_word(c).upper() for c in clauses[:4]]
         return {"template": "workflow_stepper", "headline": headline,
-                "highlight": " -> ".join(steps), "sfx": "click.wav"}
+                "highlight": " > ".join(steps), "sfx": "click.wav"}  # the renderer splits on ">"
 
     listed = _LIST.search(line)
+    if listed and _is_intro_phrase(listed.group(1)):
+        listed = None  # "However, the ship and the crew vanished": an opener, not a first item
     if listed:
         items = [_last_content_word(listed.group(1)), _last_content_word(listed.group(2)),
-                 _first_content_word(listed.group(3))]
+                 _last_content_word(listed.group(3))]
         if all(items):
             return {"template": "3_item_list", "headline": headline,
                     "highlight": " \u00b7 ".join(i.upper() for i in items), "sfx": "click.wav"}

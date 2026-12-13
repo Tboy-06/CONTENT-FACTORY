@@ -25,3 +25,20 @@ def test_bot_token_and_query_keys_are_hidden():
 
 def test_plain_messages_are_untouched():
     assert log_redact.redact("Rendered beat 3 of 8") == "Rendered beat 3 of 8"
+
+
+def test_tracebacks_are_hidden_too():
+    stream = io.StringIO()
+    handler = log_redact.install(logging.StreamHandler(stream))
+    log = logging.getLogger("test_log_redact_tb")
+    log.addHandler(handler)
+    try:
+        try:
+            raise RuntimeError("Client error for url 'https://api.telegram.org/bot123456:AAbc-DEF_ghi/getMe'")
+        except RuntimeError:
+            log.error("Polling failed", exc_info=True)
+    finally:
+        log.removeHandler(handler)
+    out = stream.getvalue()
+    assert "Polling failed" in out and "RuntimeError" in out
+    assert "AAbc-DEF_ghi" not in out

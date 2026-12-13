@@ -64,3 +64,43 @@ def test_a_percentage_or_amount_wins_over_a_bare_year():
     assert card["template"] == "stat_counter"
     assert card["highlight"] == "40%"
     assert choose_card_for_line("In 1974 the claw was finished.")["highlight"] == "1974"
+
+
+def _steps_as_drawn(highlight):
+    # How backend/engine/motion_cards.py splits a stepper's text into steps.
+    return [s.strip() for s in highlight.replace(">", ",").replace("·", ",").split(",") if s.strip()]
+
+
+def test_stepper_steps_draw_without_stray_characters():
+    from backend.tools.instant_pipeline import choose_card_for_line
+    card = choose_card_for_line("Then the bank called, then the lawyer, and finally the police.")
+    assert card["template"] == "workflow_stepper"
+    assert all(s.replace(" ", "").isalnum() for s in _steps_as_drawn(card["highlight"]))
+
+
+def test_quote_card_shows_the_quote_as_the_quote():
+    from backend.tools.instant_pipeline import choose_card_for_line
+    card = choose_card_for_line('"I knew it was over," she told reporters.')
+    assert card["template"] == "quote_box"
+    assert card["headline"] == "I KNEW IT WAS OVER"  # drawn inside the quote marks
+
+
+@pytest.mark.parametrize("line", [
+    "Years later, the files were found and burned.",
+    "However, the ship and the crew vanished.",
+])
+def test_an_intro_clause_is_not_a_list(line):
+    from backend.tools.instant_pipeline import choose_card_for_line
+    assert choose_card_for_line(line)["template"] != "3_item_list"
+
+
+def test_reported_speech_with_a_figure_is_a_stat():
+    from backend.tools.instant_pipeline import choose_card_for_line
+    card = choose_card_for_line("The report, released in 2019, said 40% of the money was gone.")
+    assert (card["template"], card["highlight"]) == ("stat_counter", "40%")
+
+
+def test_a_number_inside_a_name_is_not_a_stat():
+    from backend.tools.instant_pipeline import choose_card_for_line
+    card = choose_card_for_line("The Soviet submarine K-129 sank without warning.")
+    assert card["template"] != "stat_counter"

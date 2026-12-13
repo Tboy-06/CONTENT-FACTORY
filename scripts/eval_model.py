@@ -183,6 +183,8 @@ def compare(a: str, b: str) -> int:
         print(f"Compared on the {len(common)} test items both runs answered.")
     else:
         sa, sb = runs[a]["summary"], runs[b]["summary"]
+        print(f"No test items in common between '{a}' and '{b}' (that are still in the test set): "
+              f"these totals are over different items, so they are not a like-for-like comparison.")
     print(f"{'':36} {a:>10} {b:>10}   change")
     rows = [("score", sa["score"], sb["score"])]
     rows += [(k, sa["checks"].get(k), sb["checks"].get(k)) for k in sorted(set(sa["checks"]) | set(sb["checks"]))]

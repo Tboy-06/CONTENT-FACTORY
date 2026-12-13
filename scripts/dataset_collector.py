@@ -2789,8 +2789,12 @@ class _CappedLog:
         try:
             if self._fh.tell() > self.MAX_BYTES:
                 self._fh.close()
-                os.replace(self.path, self.path + ".1")
-                self._open()
+                try:
+                    os.replace(self.path, self.path + ".1")
+                except OSError:
+                    pass  # .1 is open elsewhere: keep writing to this file and try again later
+                finally:
+                    self._open()  # never leave the log closed
             stamp = time.strftime("%H:%M:%S ")
             lines = text.split("\n")
             out = "\n".join((stamp + ln) if ln.strip() else ln for ln in lines)

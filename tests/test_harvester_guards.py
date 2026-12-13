@@ -105,3 +105,23 @@ def test_subtitle_refusals_back_off_longer_each_time(dc, monkeypatch):
         pauses.append(dc._YT_SUB_429_COOLDOWN_UNTIL - now[0])
         now[0] = dc._YT_SUB_429_COOLDOWN_UNTIL + 1  # the pause ends, YouTube refuses again
     assert pauses == [900.0, 1800.0, 3600.0, 7200.0, 7200.0]
+
+
+def test_harvester_log_keeps_writing_when_rotation_fails(dc, tmp_path, monkeypatch):
+    log_path = str(tmp_path / "harvester.log")
+    sink = dc._CappedLog(log_path)
+    monkeypatch.setattr(dc._CappedLog, "MAX_BYTES", 50)
+    sink.write("x" * 80 + "\n")
+
+    def refuse(*_a, **_k):
+        raise PermissionError("harvester.log.1 is open in another program")
+    real_replace = dc.os.replace
+    monkeypatch.setattr(dc.os, "replace", refuse)
+    sink.write("first line after the failed rotation\n")
+    monkeypatch.setattr(dc.os, "replace", real_replace)
+    sink.write("second line\n")
+    sink.flush()
+    text = open(log_path, encoding="utf-8").read()
+    if os.path.exists(log_path + ".1"):
+        text += open(log_path + ".1", encoding="utf-8").read()
+    assert "second line" in text
