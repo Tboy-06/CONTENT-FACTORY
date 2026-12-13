@@ -345,6 +345,96 @@ def pipeline_kwargs_from_config(
     return kwargs
 
 
+_STOP_WORDS = {
+    "the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "for", "from", "with", "by",
+    "it", "its", "they", "them", "their", "he", "she", "his", "her", "we", "you", "i", "this", "that",
+    "these", "those", "was", "were", "is", "are", "be", "been", "had", "has", "have", "then", "first",
+    "next", "finally", "one", "all", "into", "out", "up", "so", "as", "not", "no",
+}
+_QUOTE = re.compile(r'["\u201c]([^"\u201d]{3,})["\u201d]')
+_SAID = re.compile(r"\b(said|says|told|wrote|asked|recalled)\b", re.IGNORECASE)
+_FIGURE = re.compile(
+    r"[$\u00a3\u20ac]?\d[\d,.]*\s*%?(?:\s+(?:percent|million|billion|thousand|hundred|"
+    r"dollars|pounds|euros|people|men|women|years|days|hours|miles|kilometres|kilometers|feet|tons|times))*",
+    re.IGNORECASE,
+)
+_STEP_WORDS = re.compile(r"\b(first|then|next|finally|after that|step)\b", re.IGNORECASE)
+_LIST = re.compile(r"([^,;]+),\s*([^,;]+?),?\s+(?:and|or)\s+(\w[\w'-]*(?:\s+\w[\w'-]*)?)", re.IGNORECASE)
+_PLACE_WORDS = re.compile(
+    r"\b(ocean|sea|city|country|island|coast|across|border|map|desert|mountain|river|continent|pacific|atlantic)\b",
+    re.IGNORECASE,
+)
+
+
+def _content_words(text: str) -> List[str]:
+    words = [re.sub(r"[^A-Za-z0-9'-]", "", w) for w in text.split()]
+    return [w for w in words if len(w) > 2 and w.lower() not in _STOP_WORDS]
+
+
+def _last_content_word(text: str) -> str:
+    words = _content_words(text)
+    return words[-1] if words else text.strip().split()[-1] if text.strip() else ""
+
+
+def _first_content_word(text: str) -> str:
+    words = _content_words(text)
+    return words[0] if words else ""
+
+
+def choose_card_for_line(line: str) -> Dict[str, str]:
+    """The motion card a pasted sentence calls for, from what it says (no rotation).
+
+    A quote gets a quote box, a figure a stat counter, a sequence a stepper, a list of
+    three a 3-item list, anything else one slammed key word.
+    """
+    words = _content_words(line)
+    headline = " ".join(words[:3]).upper() or line[:24].upper()
+
+    quote = _QUOTE.search(line)
+    if quote or (_SAID.search(line) and "," in line):
+        text = (quote.group(1) if quote else line.split(",")[0]).strip(" ,.")
+        return {"template": "quote_box", "headline": headline,
+                "highlight": " ".join(text.split()[:8]).upper(), "sfx": "whoosh.wav"}
+
+    figures = [m.group(0).strip(" ,.") for m in _FIGURE.finditer(line)]
+    if figures:
+        # A bare year ("In 2019") only sets the scene; a percentage, amount or count is the stat.
+        def weight(f: str) -> int:
+            if re.fullmatch(r"(1[5-9]|20)\d\d", f):
+                return 0
+            return 2 if re.search(r"[%$\u00a3\u20ac]|[A-Za-z]", f) else 1
+        best = max(figures, key=weight)  # max keeps the first of equal weight
+        return {"template": "stat_counter", "headline": headline,
+                "highlight": best.upper(), "sfx": "click.wav"}
+
+    if len(_STEP_WORDS.findall(line)) >= 2:
+        clauses = [c for c in re.split(r"\b(?:first|then|next|finally|after that)\b|[,;]", line, flags=re.IGNORECASE)
+                   if _content_words(c)]
+        steps = [_last_content_word(c).upper() for c in clauses[:4]]
+        return {"template": "workflow_stepper", "headline": headline,
+                "highlight": " -> ".join(steps), "sfx": "click.wav"}
+
+    listed = _LIST.search(line)
+    if listed:
+        items = [_last_content_word(listed.group(1)), _last_content_word(listed.group(2)),
+                 _first_content_word(listed.group(3))]
+        if all(items):
+            return {"template": "3_item_list", "headline": headline,
+                    "highlight": " \u00b7 ".join(i.upper() for i in items), "sfx": "click.wav"}
+
+    key = max(words, key=len) if words else (line.split() or [""])[0]
+    return {"template": "red_slam_word", "headline": headline, "highlight": key.upper(), "sfx": "thud.wav"}
+
+
+def choose_camera_for_line(line: str) -> str:
+    """Camera move for a sentence's photo shot, from what it says (no rotation)."""
+    if _QUOTE.search(line) or _SAID.search(line):
+        return "rack_focus_bokeh"  # a person speaking: pull focus onto them
+    if _PLACE_WORDS.search(line):
+        return "orbital"  # a place: circle it
+    return "push_in"
+
+
 def build_manifest_from_custom_script(
     topic: str,
     custom_script: str,
@@ -373,8 +463,6 @@ def build_manifest_from_custom_script(
     if not raw_lines:
         raw_lines = [f"Inside the documented history of {topic}."]
 
-    templates = ["stat_counter", "quote_box", "workflow_stepper", "3_item_list"]
-    cam_moves = ["slow_zoom_in", "orbital", "dolly_vertigo", "rack_focus_bokeh"]
     sentences: List[Dict[str, Any]] = []
     flat_beats: List[Dict[str, Any]] = []
     beat_counter = 1
@@ -383,9 +471,6 @@ def build_manifest_from_custom_script(
         words = line.split()
         est_dur = max(2.2, min(6.5, len(words) / 2.6))
         half_dur = round(max(1.1, est_dur / 2.0), 2)
-        key_words = [re.sub(r"[^A-Za-z0-9\-]", "", w) for w in words if len(w) > 3]
-        headline = " ".join((key_words[:3] or words[:3])).upper() or topic[:24].upper()
-        highlight = (key_words[0] if key_words else words[0]).upper()
 
         b1_id = f"beat_{beat_counter:02d}"
         beat_counter += 1
@@ -405,14 +490,15 @@ def build_manifest_from_custom_script(
                 "aspect_ratio": aspect_ratio,
             }
         else:
+            card = choose_card_for_line(line)
             b1 = {
                 "id": b1_id,
                 "type": "motion_card",
-                "template": templates[(s_idx - 2) % len(templates)],
-                "headline": headline,
-                "highlight": highlight,
+                "template": card["template"],
+                "headline": card["headline"],
+                "highlight": card["highlight"],
                 "duration": half_dur,
-                "sfx": "click.wav" if s_idx % 2 == 0 else "whoosh.wav",
+                "sfx": card["sfx"],
                 "aspect_ratio": aspect_ratio,
             }
 
@@ -422,7 +508,7 @@ def build_manifest_from_custom_script(
             "visual_prompt": f"{style_anchor}; documentary frame illustrating: {line}",
             "prompt": f"{topic}: {line}",
             "grade": default_grade,
-            "camera_movement": cam_moves[(s_idx - 1) % len(cam_moves)],
+            "camera_movement": choose_camera_for_line(line),
             "duration": half_dur,
             "sfx": "whoosh.wav",
             "aspect_ratio": aspect_ratio,
