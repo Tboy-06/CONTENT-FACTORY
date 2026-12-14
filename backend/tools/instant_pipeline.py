@@ -355,7 +355,8 @@ _QUOTE = re.compile(r'["\u201c]([^"\u201d]{3,})["\u201d]')
 _SAID = re.compile(r"\b(said|says|told|wrote|asked|recalled)\b", re.IGNORECASE)
 _FIGURE = re.compile(
     # Not a number inside a name (K-129, B-52, COVID-19).
-    r"(?<![A-Za-z0-9-])[$\u00a3\u20ac]?\d[\d,.]*\s*%?(?:\s+(?:percent|million|billion|thousand|hundred|"
+    # "(?:\s*%)?" not "\s*%?": the latter ate the space before "million" and stopped at "800 ".
+    r"(?<![A-Za-z0-9-])[$\u00a3\u20ac]?\d[\d,.]*(?:\s*%)?(?:\s+(?:percent|million|billion|thousand|hundred|"
     r"dollars|pounds|euros|people|men|women|years|days|hours|miles|kilometres|kilometers|feet|tons|times))*",
     re.IGNORECASE,
 )
@@ -387,6 +388,19 @@ def _last_content_word(text: str) -> str:
 def _first_content_word(text: str) -> str:
     words = _content_words(text)
     return words[0] if words else ""
+
+
+_CURRENCY_WORDS = {"dollars": "$", "pounds": "\u00a3", "euros": "\u20ac"}
+
+
+def _compact_figure(figure: str) -> str:
+    """'800 million dollars' -> '$800 MILLION', '40 percent' -> '40%': short enough for the
+    stat card's huge type."""
+    words = figure.split()
+    if len(words) > 1 and words[-1].lower() in _CURRENCY_WORDS and not figure[0] in "$\u00a3\u20ac":
+        figure = _CURRENCY_WORDS[words[-1].lower()] + " ".join(words[:-1])
+    figure = re.sub(r"\s*percent$", "%", figure, flags=re.IGNORECASE)
+    return figure.upper()
 
 
 def _cut_words(text: str, max_chars: int) -> str:
@@ -440,7 +454,7 @@ def choose_card_for_line(line: str) -> Dict[str, str]:
             return 2 if re.search(r"[%$\u00a3\u20ac]|[A-Za-z]", f) else 1
         best = max(figures, key=weight)  # max keeps the first of equal weight
         return {"template": "stat_counter", "headline": headline,
-                "highlight": best.upper(), "sfx": "click.wav"}
+                "highlight": _compact_figure(best), "sfx": "click.wav"}
 
     said = _SAID.search(line)
     if said:  # reported speech without quote marks: "Officials later said the ship was lost."
@@ -467,6 +481,20 @@ def choose_card_for_line(line: str) -> Dict[str, str]:
 
     key = max(words, key=len) if words else (line.split() or [""])[0]
     return {"template": "red_slam_word", "headline": headline, "highlight": key.upper(), "sfx": "thud.wav"}
+
+
+def photo_search_for_line(line: str, topic: str) -> str:
+    """Real-photo search words for a pasted line: its names and years, else the topic.
+
+    Without this the search fell back to the picture description, which for pasted scripts
+    starts with the style's wording ("editorial language adapted dynamically subject"),
+    and the shot got unrelated stock footage.
+    """
+    from backend.engine.image_search import _specific_terms, clean_search_query
+    terms = _specific_terms(line)
+    if terms:
+        return " ".join(terms)
+    return clean_search_query(topic) or str(topic or "").strip()
 
 
 def choose_camera_for_line(line: str) -> str:
@@ -528,6 +556,7 @@ def build_manifest_from_custom_script(
                 "prompt": f"{topic} — {line}",
                 "grade": default_grade,
                 "camera_movement": "dolly_vertigo",
+                "search_query": photo_search_for_line(line, topic),
                 "duration": half_dur,
                 "sfx": "thud.wav",
                 "aspect_ratio": aspect_ratio,
@@ -552,6 +581,7 @@ def build_manifest_from_custom_script(
             "prompt": f"{topic}: {line}",
             "grade": default_grade,
             "camera_movement": choose_camera_for_line(line),
+            "search_query": photo_search_for_line(line, topic),
             "duration": half_dur,
             "sfx": "whoosh.wav",
             "aspect_ratio": aspect_ratio,

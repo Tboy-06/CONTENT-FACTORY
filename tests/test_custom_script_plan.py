@@ -104,3 +104,26 @@ def test_a_number_inside_a_name_is_not_a_stat():
     from backend.tools.instant_pipeline import choose_card_for_line
     card = choose_card_for_line("The Soviet submarine K-129 sank without warning.")
     assert card["template"] != "stat_counter"
+
+
+def test_photo_shots_search_for_the_story_not_the_style_words():
+    from backend.engine.image_search import stamp_search_queries
+    m = stamp_search_queries(build_manifest_from_custom_script("Project Azorian", SCRIPT, job_id=1))
+    photo_queries = [b["search_query"] for s in m["sentences"] for b in s["beats"]
+                     if b["type"] in ("treated_image", "hero_hook")]
+    for q in photo_queries:
+        assert not any(w in q.lower() for w in ("editorial", "cinematic", "adapted", "dynamically", "lighting")), q
+    # "It cost 800 million dollars to build." names nothing, so it shows the topic.
+    assert m["sentences"][1]["beats"][1]["search_query"] == "Project Azorian"
+    assert "1974" in m["sentences"][0]["beats"][0]["search_query"]
+
+
+@pytest.mark.parametrize("line, shown", [
+    ("It cost 800 million dollars to build.", "$800 MILLION"),
+    ("Over 40 percent of the crew never spoke again.", "40%"),
+    ("The claw lifted 1,750 tons from the seabed.", "1,750 TONS"),
+])
+def test_a_stat_card_shows_the_whole_figure(line, shown):
+    from backend.tools.instant_pipeline import choose_card_for_line
+    card = choose_card_for_line(line)
+    assert (card["template"], card["highlight"]) == ("stat_counter", shown)
