@@ -611,12 +611,32 @@ async def _rebuild_job_via_pass2(
                 for s_i, s_obj in enumerate(sentences):
                     s_obj["text"] = non_empty_texts[s_i]
         manifest = await synthesize_documentary_audio_and_subs(manifest, job_dir, voice=regenerate_voice)
+        # The voice step times the beats inside each sentence. manifest.json also keeps the flat
+        # "beats" list as separate copies (the copilot edits that one), and the video is cut from
+        # it, so copy the new lengths across; otherwise the video keeps the old lengths and drifts
+        # from the narration (Dec 15: 17.2 s of video against 18.1 s of voice after one new line).
+        manifest["beats"] = beats
+        timed = {b.get("id"): b for s in manifest.get("sentences") or [] for b in s.get("beats") or []}
+        for b in beats:
+            src = timed.get(b.get("id"))
+            if src is not None and src is not b:
+                for key in ("duration", "cut_after_word"):
+                    if key in src:
+                        b[key] = src[key]
 
-    # Re-render modified beats via Pass 1 (untouched beats hit SHA-256 cache in ~0ms)
-    for idx in sorted(mod_set):
+    # Re-render modified beats via Pass 1 (untouched beats hit SHA-256 cache in ~0ms).
+    # A new voiceover changes every beat's length, so every beat is re-cut too, keeping its
+    # picture (no _force_reroll): before, re-voicing marked every beat as modified, which
+    # re-rolled them all (cards became photos, uploads were dropped, searches moved on).
+    recut = set(range(len(beats))) - mod_set if regenerate_voice else set()
+    for idx in sorted(mod_set | recut):
         if 0 <= idx < len(beats):
             b = beats[idx]
             rendered_p = await render_beat_pass1(b, job_dir)
+            if idx >= len(scenes):  # a beat the studio's scene list does not show
+                continue
+            if b.get("duration"):
+                scenes[idx]["duration"] = b["duration"]
             plate_p = os.path.join(job_dir, "beats", f"{b['id']}_plate.png")
             if os.path.exists(plate_p):
                 scenes[idx]["image_path"] = to_public_job_url(plate_p, job_id)
@@ -1041,7 +1061,7 @@ async def regenerate_audio(job_id: int, req: RegenerateAudioRequest):
         job_id=job_id,
         scenes=scenes,
         action_label="regenerate_audio_and_pacing",
-        modified_indices=list(range(len(scenes))),
+        modified_indices=[],  # nothing is re-rolled; every beat is re-cut to the new narration
         regenerate_voice=voice,
     )
 
