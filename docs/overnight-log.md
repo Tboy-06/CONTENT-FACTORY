@@ -295,6 +295,30 @@ A bug review of the 12-13 Dec changes found 8 problems; all are fixed, each with
 - The harvester was restarted on 13 Dec and runs the new code: it writes
   `C:\cf_training\harvester.log` and used the longer YouTube pause at 21:01.
 
+## 21. Assistants can make videos with the studio (13-15 Dec)
+- **What:** `backend/mcp_server.py` is an MCP server, so Antigravity, Claude Code or the Claude
+  app can start a video (topic and optional script), follow it, change a shot's photo search,
+  put a picture from the web or the computer into a shot, rewrite a line, change the narrator,
+  render the full video from a reviewed sample, and export it. It calls the same web API as the
+  studio's pages. It cannot post or delete. Setup: [mcp-server.md](mcp-server.md).
+- **Package:** `mcp` 1.x. Version 2 needs starlette 1.x, which the studio's FastAPI 0.115 cannot
+  use (installing it broke that pin; it was put back).
+- **Found while testing it on real videos:**
+  - pasted-script photo shots searched for the style's wording ("editorial language adapted
+    dynamically subject") when a line named nothing, so they got unrelated stock footage. They now
+    search the line's names and years, else the video's topic, a different result per shot;
+  - a new voiceover (the studio's button, and the new "rewrite a line" tool) re-rolled every shot:
+    text cards became photos, every photo moved to the next search result and uploaded pictures were
+    dropped. Re-voicing now only re-cuts each shot to its new length;
+  - after a new voiceover the video kept the old shot lengths, because the plan keeps two copies
+    of each shot and the new timings reached only one (17.2 s of video against 18.1 s of voice).
+    Both copies now get the new lengths (checked: 18.90 s of video, 18.89 s of voice);
+  - stat cards for pasted scripts showed "800" for "800 million dollars"; they now show
+    "$800 MILLION".
+- **Checked live** on a new sample: changed a shot's search, put a Wikimedia photo of the Glomar
+  Explorer into shot 6 and rewrote two lines through the MCP server. The cards stayed cards, the
+  photo stayed, and the picture matched the voice.
+
 ## Verified end to end
 Rendered four real shots with the new code (hero, archive photo, stock clip, 16:9 b-roll):
 all at the right size and length, and the frames show the right subjects (the actual Glomar
