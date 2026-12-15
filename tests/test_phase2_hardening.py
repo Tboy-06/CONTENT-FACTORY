@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import json
 import os
+from backend.config import get_settings
 import shutil
 import subprocess
 import zipfile
@@ -14,10 +15,12 @@ import backend.vault as vault_pkg
 from backend.vault import repository
 from backend.engine import assembler, brain
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 def test_phase1_leftovers_and_hidden_crashes():
     # 1. Confirm frontend/backend is completely deleted
-    assert not os.path.exists(r"D:\CONTENT-FACTORY\frontend\backend")
+    assert not os.path.exists(os.path.join(REPO_ROOT, "frontend", "backend"))
 
     # 2. Confirm duplicate jobs_router mount at /api is removed (only /api/jobs/... exists for job routes)
     duplicate_publish_routes = [
@@ -58,7 +61,7 @@ def test_google_genai_v3_migration():
         src = inspect.getsource(mod)
         assert "google.generativeai" not in src, f"Deprecated google.generativeai still in {mod.__name__}"
 
-    req_txt = open(r"D:\CONTENT-FACTORY\requirements.txt", encoding="utf-8").read()
+    req_txt = open(os.path.join(REPO_ROOT, "requirements.txt"), encoding="utf-8").read()
     assert "google-generativeai" not in req_txt
     assert "google-genai" in req_txt
 
@@ -69,7 +72,7 @@ async def test_beat_sha256_cache_and_ffmpeg_semaphore_and_e2e_video():
     assert isinstance(assembler._FFMPEG_SEMAPHORE, asyncio.Semaphore)
     assert hasattr(assembler, "compute_beat_render_hash")
 
-    test_job_dir = r"C:\cf_training\temp\test_e2e_phase2_job"
+    test_job_dir = os.path.join(get_settings().temp_root_dir, "test_e2e_phase2_job")
     shutil.rmtree(test_job_dir, ignore_errors=True)
     os.makedirs(test_job_dir, exist_ok=True)
 
@@ -167,7 +170,7 @@ async def test_beat_sha256_cache_and_ffmpeg_semaphore_and_e2e_video():
 async def test_export_pack_zip_bundle(monkeypatch):
     from backend.api.jobs import build_job_export_zip
 
-    test_job_dir = r"C:\cf_training\temp\test_e2e_phase2_job"
+    test_job_dir = os.path.join(get_settings().temp_root_dir, "test_e2e_phase2_job")
     final_mp4 = os.path.join(test_job_dir, "final_9x16.mp4")
     ass_path = os.path.join(test_job_dir, "captions.ass")
 
@@ -199,7 +202,7 @@ async def test_export_pack_zip_bundle(monkeypatch):
 
     zip_path = await build_job_export_zip(99902, job_dir_override=test_job_dir)
     assert os.path.exists(zip_path)
-    assert zip_path.startswith(r"C:\cf_training\exports")
+    assert zip_path.startswith(get_settings().exports_dir)
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())

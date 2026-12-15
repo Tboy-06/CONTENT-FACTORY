@@ -22,13 +22,14 @@ from backend.api.copilot import router as copilot_router
 from backend.api.jobs import router as jobs_router, get_cache_status, clear_cache
 from backend.api.workflow import router as workflow_router
 from backend.api.settings import router as settings_router
+from backend import log_redact
 
 settings = get_settings()
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)],
+    handlers=[log_redact.install(logging.StreamHandler(sys.stdout))],
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,17 @@ logger = logging.getLogger(__name__)
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Starting CONTENT-FACTORY backend...")
+
+    # AC Power-Outage Fail-Safe Boot Check & Interrupted Job Auto-Resume
+    try:
+        from backend.engine.failsafe import run_startup_failsafe_recovery
+        fs_report = await run_startup_failsafe_recovery()
+        logger.info(
+            f"[FailSafe] AC-Direct protection active (resumed_jobs={fs_report.get('resumed_jobs')}, "
+            f"repaired_files={len(fs_report.get('repaired_files', []))})"
+        )
+    except Exception as fs_err:
+        logger.warning(f"[FailSafe] Startup recovery warning: {fs_err}")
 
     # Initialize scheduler
     await init_scheduler()
@@ -88,6 +100,18 @@ app.include_router(settings_router, prefix="/api/settings", tags=["settings"])
 
 app.add_api_route("/api/system/cache", get_cache_status, methods=["GET"], tags=["system"])
 app.add_api_route("/api/system/cache/clear", clear_cache, methods=["POST"], tags=["system"])
+
+
+@app.get("/api/system/failsafe", tags=["system"])
+async def get_system_failsafe_status() -> JSONResponse:
+    from backend.engine.failsafe import get_failsafe_status
+    return JSONResponse(get_failsafe_status())
+
+
+@app.get("/api/system/local-engines", tags=["system"])
+async def get_local_engines_status() -> JSONResponse:
+    from backend.api.settings import probe_local_engines
+    return JSONResponse({"status": "ok", "engines": probe_local_engines()})
 
 import shutil
 

@@ -132,13 +132,9 @@ def try_kokoro_local_tts(
             except OSError:
                 pass
         dur = get_exact_audio_duration(output_path)
-        clean_words = text.split()
-        words: List[Dict[str, Any]] = []
-        cur_t = 0.0
-        step = dur / max(1, len(clean_words))
-        for w in clean_words:
-            words.append({"text": w, "start": round(cur_t, 3), "duration": round(step * 0.92, 3)})
-            cur_t += step
+        # Kokoro reports no word times: find them from the audio's pauses and syllable counts.
+        from backend.engine.word_timing import estimate_word_timings
+        words: List[Dict[str, Any]] = estimate_word_timings(text, samples, sample_rate)
         logger.info(f"[audio_subs] Generated Kokoro-82M local CPU voiceover ({kokoro_voice}) -> {output_path}")
         return dur, words
     except Exception as e:
@@ -509,7 +505,7 @@ def group_words_semantically(
             if ext_cues:
                 return ext_cues
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     limit = max_chars or (32 if aspect_ratio == "9:16" else 48)
     cues: List[Dict[str, Any]] = []
@@ -751,7 +747,7 @@ async def process_manifest_audio(
                 try:
                     os.remove(raw_path)
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
             s["voice"] = active_voice
             s["voice_filter"] = "archival_bandpass"
         else:
@@ -772,8 +768,25 @@ async def process_manifest_audio(
                 "duration": round(w["duration"], 3)
             })
 
-        # Proportionally distribute sentence duration across its visual beats while respecting 3-act weights
-        if len(beats) == 2:
+        # Cut on word boundaries (pauses, punctuation, turn words), using the planned
+        # durations as targets. Falls back to the proportional split below when the
+        # sentence has no word timings or is too short for its shots.
+        placed = None
+        if len(beats) > 1:
+            from backend.engine.cut_placement import place_cuts
+            placed = place_cuts(
+                words,
+                s_text,
+                dur,
+                weights=[float(b.get("duration") or 1.0) for b in beats],
+            )
+        if placed:
+            shot_durations, cut_after = placed
+            for i, b in enumerate(beats):
+                b["duration"] = shot_durations[i]
+                if i < len(cut_after):
+                    b["cut_after_word"] = cut_after[i]
+        elif len(beats) == 2:
             b0_w = float(beats[0].get("duration", 1.4))
             b1_w = float(beats[1].get("duration", 1.6))
             w_sum = max(0.2, b0_w + b1_w)

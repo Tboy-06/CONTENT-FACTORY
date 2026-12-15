@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from backend.agents.base import AgentResult, Job as AgentJob, BaseAgent
 from backend.agents.llm_client import get_gemini_client
@@ -11,10 +10,15 @@ from backend.vault.repository import (
     get_job,
     get_jobs,
     get_job_analytics,
-    get_analytics_by_niche,
     upsert_style_guide,
     upsert_hook_formula,
 )
+import datetime as _dt_mod
+
+
+def _utcnow():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return _dt_mod.datetime.now(_dt_mod.timezone.utc).replace(tzinfo=None)
 
 
 @dataclass
@@ -227,21 +231,21 @@ Return as JSON array of strings.
         return result.get("data", []) if result.get("success") else []
 
     async def _update_style_guides(self, niche: str, insights: List[str], recommendations: List[str]):
-        from backend.vault.repository import get_style_guide, upsert_style_guide
+        from backend.vault.repository import get_style_guide
         from backend.vault.models import StyleGuide
 
         guide = await get_style_guide(niche)
         if not guide:
             guide = StyleGuide(name=niche)
 
-        guide.insights_log = (guide.insights_log or "") + f"\n[{datetime.utcnow().isoformat()}] " + "; ".join(insights)
-        guide.recommendations_log = (guide.recommendations_log or "") + f"\n[{datetime.utcnow().isoformat()}] " + "; ".join(recommendations)
-        guide.updated_at = datetime.utcnow()
+        guide.insights_log = (guide.insights_log or "") + f"\n[{_utcnow().isoformat()}] " + "; ".join(insights)
+        guide.recommendations_log = (guide.recommendations_log or "") + f"\n[{_utcnow().isoformat()}] " + "; ".join(recommendations)
+        guide.updated_at = _utcnow()
 
         await upsert_style_guide(guide)
 
     async def _update_hook_formulas(self, niche: str, reports: List[PerformanceReport]):
-        from backend.vault.repository import find_hook_formula, upsert_hook_formula
+        from backend.vault.repository import find_hook_formula
         from backend.vault.models import HookFormula
 
         top_hooks = []
@@ -271,5 +275,5 @@ Return as JSON array of strings.
                 (avg_retention_3s * usage_count + h["retention_3s"])
                 / formula.usage_count
             )
-            formula.last_used = datetime.utcnow()
+            formula.last_used = _utcnow()
             await upsert_hook_formula(formula)

@@ -3,10 +3,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import httpx
 
 from backend.agents.base import AgentResult, Job as AgentJob, BaseAgent
 from backend.agents.llm_client import get_gemini_client
@@ -20,6 +18,14 @@ from backend.vault.repository import (
     get_job_assets,
 )
 from backend.vault.models import JobStatus
+
+import datetime as _dt_mod
+
+
+def _utcnow():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return _dt_mod.datetime.now(_dt_mod.timezone.utc).replace(tzinfo=None)
+
 
 settings = get_settings()
 
@@ -104,7 +110,7 @@ class PosterAgent(BaseAgent):
                             "platform": platform,
                             "post_id": post_result.post_id,
                             "url": post_result.url,
-                            "posted_at": datetime.utcnow().isoformat(),
+                            "posted_at": _utcnow().isoformat(),
                         }
                     )
 

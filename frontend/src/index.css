@@ -3,7 +3,30 @@
 
 @custom-variant dark (&:where([data-studio-mode="dark-glass"], [data-studio-mode="dark-glass"] *, [data-studio-mode="classic-dark"], [data-studio-mode="classic-dark"] *, :root:has(> head > meta[name="color-scheme"][content="dark"]), :root:has(> head > meta[name="color-scheme"][content="dark"]) *));
 
+/*
+ * One neutral ramp, one accent, three status colors.
+ * The Tailwind palette is remapped here so legacy utility classes in the
+ * pages resolve to the studio palette instead of a rainbow of hues.
+ */
 @theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+
+  /* Weight ceiling: hierarchy comes from size and color */
+  --font-weight-semibold: 560;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 600;
+
+  /* Radii: panel 12, control 8, chip 6, keycap 4 (nested: inner = outer - padding) */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 12px;
+  --radius-3xl: 12px;
+
   --color-bg: var(--bg);
   --color-tx: var(--tx);
   --color-mu: var(--mu);
@@ -15,15 +38,87 @@
   --color-gl: var(--gl);
   --color-gl2: var(--gl2);
   --color-ln: var(--ln);
+
+  /* Neutral grey (no tint), matching styles/tokens.css */
+  --color-slate-50: #f6f6f5;
+  --color-slate-100: #ececea;
+  --color-slate-200: #dcdcd9;
+  --color-slate-300: #c2c2bf;
+  --color-slate-400: #a3a3a0;
+  --color-slate-500: #777775;
+  --color-slate-600: #595957;
+  --color-slate-700: #3c3c3b;
+  --color-slate-800: #29292a;
+  --color-slate-900: #1d1d1e;
+  --color-slate-950: #141414;
+
+  /* Teal accent ramp (500 = --ac), so legacy blue classes follow the accent */
+  --color-blue-50: #eaf6f6;
+  --color-blue-100: #cdeceb;
+  --color-blue-200: #a3dbda;
+  --color-blue-300: #74c9c9;
+  --color-blue-400: #4cc3c3;
+  --color-blue-500: #0f7f80;
+  --color-blue-600: #0c6e6f;
+  --color-blue-700: #0a5d5e;
+  --color-blue-800: #094c4d;
+  --color-blue-900: #083d3e;
+  --color-blue-950: #052526;
+
+  /* Decorative hues collapse into the neutral ramp */
+  --color-sky-50: #f6f6f5;  --color-sky-100: #ececea;  --color-sky-200: #dcdcd9;  --color-sky-300: #c2c2bf;  --color-sky-400: #a3a3a0;  --color-sky-500: #777775;  --color-sky-600: #595957;  --color-sky-700: #3c3c3b;  --color-sky-800: #29292a;  --color-sky-900: #1d1d1e;  --color-sky-950: #141414;
+  --color-cyan-50: #f6f6f5; --color-cyan-100: #ececea; --color-cyan-200: #dcdcd9; --color-cyan-300: #c2c2bf; --color-cyan-400: #a3a3a0; --color-cyan-500: #777775; --color-cyan-600: #595957; --color-cyan-700: #3c3c3b; --color-cyan-800: #29292a; --color-cyan-900: #1d1d1e; --color-cyan-950: #141414;
+  --color-teal-50: #f6f6f5; --color-teal-100: #ececea; --color-teal-200: #dcdcd9; --color-teal-300: #c2c2bf; --color-teal-400: #a3a3a0; --color-teal-500: #777775; --color-teal-600: #595957; --color-teal-700: #3c3c3b; --color-teal-800: #29292a; --color-teal-900: #1d1d1e; --color-teal-950: #141414;
+  --color-indigo-50: #f6f6f5; --color-indigo-100: #ececea; --color-indigo-200: #dcdcd9; --color-indigo-300: #c2c2bf; --color-indigo-400: #a3a3a0; --color-indigo-500: #777775; --color-indigo-600: #595957; --color-indigo-700: #3c3c3b; --color-indigo-800: #29292a; --color-indigo-900: #1d1d1e; --color-indigo-950: #141414;
+
+  /* Status: muted so they read as information, not decoration */
+  --color-emerald-50: #eef8f2;
+  --color-emerald-100: #d6efe1;
+  --color-emerald-200: #afdfc4;
+  --color-emerald-300: #8fd3ae;
+  --color-emerald-400: #5fbd8c;
+  --color-emerald-500: #3fa776;
+  --color-emerald-600: #2f8a5f;
+  --color-emerald-700: #276f4d;
+  --color-emerald-800: #21573e;
+  --color-emerald-900: #1c4733;
+  --color-emerald-950: #0f281c;
+
+  --color-amber-50: #fbf6ec;
+  --color-amber-100: #f5e9cf;
+  --color-amber-200: #efd8a6;
+  --color-amber-300: #e8c47c;
+  --color-amber-400: #e0ad52;
+  --color-amber-500: #d39b3a;
+  --color-amber-600: #b07d26;
+  --color-amber-700: #8b621f;
+  --color-amber-800: #6e4e1c;
+  --color-amber-900: #5a4019;
+  --color-amber-950: #33230c;
+  --color-orange-300: #e8c47c;
+  --color-orange-400: #e0ad52;
+  --color-orange-500: #d39b3a;
+  --color-orange-600: #b07d26;
+
+  --color-red-50: #fdf1ef;
+  --color-red-100: #fadcd7;
+  --color-red-200: #f5bdb3;
+  --color-red-300: #f09d8f;
+  --color-red-400: #ea7662;
+  --color-red-500: #e0533d;
+  --color-red-600: #c8412d;
+  --color-red-700: #a33424;
+  --color-red-800: #832b1f;
+  --color-red-900: #6b251c;
+  --color-red-950: #3a110b;
 }
 
 html, body, #root {
   min-height: 100%;
 }
 
-/* Custom Scrollbar - Modern scrollbar-color with @supports not fallback per modern-web-guidance */
 :root {
-  --scrollbar-thumb: rgba(100, 116, 139, 0.42);
+  --scrollbar-thumb: rgba(128, 128, 128, 0.35);
   --scrollbar-track: transparent;
 }
 

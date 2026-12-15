@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
-from typing import Optional
 from PIL import Image, ImageEnhance, ImageOps
 
 logger = logging.getLogger("engine.ev1_treat")

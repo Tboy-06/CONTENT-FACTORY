@@ -63,7 +63,7 @@ def get_genre_rules(genre: str) -> str:
 - Visual Mechanics: Sudden 1.35x snap-zooms ("camera_movement": "snap_zoom") on punchline beats.
 - Comedic Timing: "pause_before": 0.3 comedic dead-air pause before punchline/twist lines.
 - Color Treatment: "skit_warm" (bright, punchy, high-saturation comedy lighting).
-- SFX: "pop.wav", "hit.wav", "click.wav", "whoosh.wav"."""
+- SFX: "click.wav", "thud.wav", "whoosh.wav"."""
     elif g == "action_hype":
         return """[GENRE EDITING PHYSICS: ACTION / HYPE]:
 - Pacing: Ultra-rapid 40-55 CPM (1.0s-1.8s beat cuts). Maximum velocity.
@@ -94,58 +94,8 @@ def get_genre_rules(genre: str) -> str:
 - SFX: Heavy bass "thud.wav", typewriter "click.wav"."""
 
 
-PLANNER_SYSTEM_PROMPT = """You are an elite YouTube documentary director specializing in high-retention vertical shorts (Vox/Johnny Harris/Editor-V1 style).
-For any given topic, structure an 8-sentence documentary script.
-Each sentence must be split into exactly 2 rapid visual beats (each beat lasting between 1.0s and 1.8s, total 16 beats).
+from backend.engine.plan_schema import PLANNER_SYSTEM_PROMPT, plan_schema, validate_plan
 
-Strict Visual Choreography Rules:
-1. Beat #1 MUST be "hero_hook": A high-tension 3-second moving cinematic video hook or 3D camera move.
-2. Beat types to balance across the 16 beats:
-   - "hero_hook": Beat 1 moving video opening.
-   - "declassified_scan": Aged government memo / CIA dossier with redacted black bars and translucent yellow highlighter sweep.
-   - "evidence_board": Dark forensic pinboard with entity suspect nodes and connecting red yarn lines.
-   - "map_flyover": Tactical geopolitical vector grid with targeting reticle, coordinates, and radar beacon.
-   - "motion_card" (templates: "red_slam_word", "stat_counter", "3_item_list", "quote_box", "workflow_stepper", "star_badge") with "headline", "highlight", and sfx ("thud.wav" or "whoosh.wav").
-   - "treated_image": With explicit "visual_prompt", "grade" ("hard_bw"|"teal_split"|"amber"|"skit_warm"|"action_crush"|"cinema_scope"), and "camera_movement" ("orbital"|"dolly_vertigo"|"rack_focus_bokeh"|"snap_zoom"|"camera_shake").
-   - "broll_video": Free moving B-roll with "broll_query" and "visual_prompt".
-
-Ensure high visual variety: every 2-3 beats must alternate between motion cards/highlighters and 3D treated imagery.
-
-Return ONLY a valid JSON object matching this schema:
-{
-  "topic": string,
-  "style": "editor-v1",
-  "genre": "crime_doc",
-  "duration_target": 45.0,
-  "sentences": [
-    {
-      "id": 1,
-      "text": "Spoken sentence text...",
-      "beats": [
-        {
-          "id": "beat_01",
-          "type": "motion_card",
-          "template": "red_slam_word",
-          "headline": "SHORT UPPERCASE HEADLINE",
-          "highlight": "KEYWORD FOCUS",
-          "duration": 1.4,
-          "sfx": "thud.wav"
-        },
-        {
-          "id": "beat_02",
-          "type": "treated_image",
-          "visual_prompt": "Cinematic 35mm anamorphic archival film shot, volumetric chiaroscuro shadows, 35mm Kodak grain, slow dramatic push-in zoom, 8k UHD",
-          "prompt": "Detailed archival documentary prompt",
-          "grade": "hard_bw",
-          "camera_movement": "slow_zoom_in",
-          "duration": 1.6,
-          "sfx": "click.wav"
-        }
-      ]
-    }
-  ]
-}
-"""
 
 
 def generate_fallback_manifest(
@@ -169,7 +119,7 @@ def generate_fallback_manifest(
     if genre_clean == "comedy_skit":
         default_grade = "skit_warm"
         hero_cam = "snap_zoom"
-        impact_sfx = "hit.wav"
+        impact_sfx = "thud.wav"
         whoosh_sfx = "whoosh.wav"
     elif genre_clean == "action_hype":
         default_grade = "action_crush"
@@ -388,8 +338,8 @@ def generate_fallback_manifest(
                 {
                     "id": "beat_14",
                     "type": "treated_image",
-                    "visual_prompt": f"cinematic silhouette overlooking modern city skyline, twilight volumetric fog, 35mm grain",
-                    "prompt": f"cinematic silhouette overlooking modern city skyline, twilight atmosphere",
+                    "visual_prompt": "cinematic silhouette overlooking modern city skyline, twilight volumetric fog, 35mm grain",
+                    "prompt": "cinematic silhouette overlooking modern city skyline, twilight atmosphere",
                     "grade": "hard_bw",
                     "camera_movement": "orbital",
                     "duration": 1.5,
@@ -428,21 +378,21 @@ def generate_fallback_manifest(
     if duration_target > 60:
         extra_acts = [
             (9, f"Phase two examined the core framework of {topic_clean} from primary records.", "stat_counter", "STRUCTURAL REVIEW", metric_1[:22], "blueprints and archival drafts", "amber"),
-            (10, f"Analysts cross-checked each sequence to verify the timeline.", "treated_image", None, None, f"analysts reviewing {topic_clean} archival records", "hard_bw"),
-            (11, f"A closer inspection revealed an overlooked detail in the conventional account.", "motion_card", "KEY FINDING", "ARCHIVE COMPARISON", None, "teal_split"),
-            (12, f"Subsequent evaluations documented the findings for further scrutiny.", "stat_counter", "EVALUATION STATUS", metric_2[:22], None, "amber"),
+            (10, "Analysts cross-checked each sequence to verify the timeline.", "treated_image", None, None, f"analysts reviewing {topic_clean} archival records", "hard_bw"),
+            (11, "A closer inspection revealed an overlooked detail in the conventional account.", "motion_card", "KEY FINDING", "ARCHIVE COMPARISON", None, "teal_split"),
+            (12, "Subsequent evaluations documented the findings for further scrutiny.", "stat_counter", "EVALUATION STATUS", metric_2[:22], None, "amber"),
             (13, f"Observers worked to trace how {topic_clean} progressed across each stage.", "3_item_list", "CORE FACTORS", "ORIGIN · TIMELINE · IMPACT", None, "teal_split"),
-            (14, f"By the time the full record surfaced, the implications were clear.", "treated_image", None, None, f"archival vault symbolizing history of {topic_clean}", "hard_bw"),
+            (14, "By the time the full record surfaced, the implications were clear.", "treated_image", None, None, f"archival vault symbolizing history of {topic_clean}", "hard_bw"),
             (15, f"Then came the pivotal turning point that tested {topic_clean}.", "red_slam_word", "THE TURNING POINT", "CRITICAL INFLECTION", None, "amber"),
-            (16, f"Under heightened scrutiny, earlier assumptions had to be revised.", "treated_image", None, None, f"dramatic industrial landscape representing {topic_clean}", "teal_split"),
+            (16, "Under heightened scrutiny, earlier assumptions had to be revised.", "treated_image", None, None, f"dramatic industrial landscape representing {topic_clean}", "teal_split"),
             (17, f"The documented record of {topic_clean} remained central to the investigation.", "stat_counter", "RECORD STATUS", "UNVERIFIED DRAFT", None, "amber"),
-            (18, f"This sequence demonstrated how the broader narrative evolved.", "quote_box", "FIELD REPORT", "TIMELINE UPDATED", None, "hard_bw"),
-            (19, f"Institutions and researchers continued to catalog the aftermath.", "treated_image", None, None, f"global archival map documenting {topic_clean}", "teal_split"),
+            (18, "This sequence demonstrated how the broader narrative evolved.", "quote_box", "FIELD REPORT", "TIMELINE UPDATED", None, "hard_bw"),
+            (19, "Institutions and researchers continued to catalog the aftermath.", "treated_image", None, None, f"global archival map documenting {topic_clean}", "teal_split"),
             (20, f"The primary takeaway surrounding {topic_clean} continues to inform current analysis.", "motion_card", "FINAL VERDICT", "CASE REVIEWED", None, "amber"),
             (21, f"Looking forward, the questions raised by {topic_clean} remain active.", "3_item_list", "CORE LESSONS", "VERIFY · DOCUMENT · ANALYZE", None, "hard_bw"),
-            (22, f"Careful examination of primary sources is essential before drawing conclusions.", "stat_counter", "SOURCE STATUS", "PRIMARY VERIFICATION", None, "teal_split"),
+            (22, "Careful examination of primary sources is essential before drawing conclusions.", "stat_counter", "SOURCE STATUS", "PRIMARY VERIFICATION", None, "teal_split"),
             (23, f"New evidence around {topic_clean} continues to be indexed and reviewed.", "treated_image", None, None, f"cinematic horizon illumination representing {topic_clean}", "amber"),
-            (24, f"Review and edit this draft manifest before final documentary publication.", "red_slam_word", "DRAFT REVIEW", "VERIFICATION REQUIRED", None, "amber"),
+            (24, "Review and edit this draft manifest before final documentary publication.", "red_slam_word", "DRAFT REVIEW", "VERIFICATION REQUIRED", None, "amber"),
         ]
 
         beat_counter = 17
@@ -481,6 +431,73 @@ def generate_fallback_manifest(
         "verification_status": "UNVERIFIED_DRAFT",
         "sentences": sentences_data
     }
+
+
+def fact_sentences(extract: str, max_words: int = 35) -> List[str]:
+    """Narratable sentences from an encyclopedia extract: no parentheses (pronunciations,
+    alternative names), no fragments, none too long to say in one breath."""
+    text = re.sub(r"\s*\([^)]*\)", "", str(extract or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    pieces: List[str] = []
+    for piece in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"“])", text):
+        # "U.S. Central Intelligence Agency", "Dr. Smith": an abbreviation, not a sentence end.
+        if pieces and re.search(r"(?:\b[A-Z]\.)+$|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Inc|Ltd|Co|vs|No|Gen|Col|Lt|Capt)\.$", pieces[-1]):
+            pieces[-1] = f"{pieces[-1]} {piece}"
+        else:
+            pieces.append(piece)
+    out: List[str] = []
+    for sent in pieces:
+        for part in _split_long_sentence(sent.strip(), max_words):
+            words = part.split()
+            if not (5 <= len(words) <= max_words) or part[-1:] not in ".!?" or part.endswith(("...", "…")):
+                continue  # too short, too long, or cut off by the source's length limit
+            if words[0] in ("They", "He", "She", "These", "Those", "His", "Her", "Their"):
+                continue  # who "they" are is lost out of context
+            out.append(part)
+    return out
+
+
+def _split_long_sentence(sent: str, max_words: int) -> List[str]:
+    """Split a sentence too long to narrate at "; " or ", and/but/while" into two sentences."""
+    if len(sent.split()) <= max_words:
+        return [sent]
+    best = None
+    for m in re.finditer(r"; |, (?:and|but|while|so) ", sent):
+        left, right = sent[: m.start()], sent[m.end():]
+        if len(left.split()) >= 6 and len(right.split()) >= 6:
+            balance = abs(len(left.split()) - len(right.split()))
+            if best is None or balance < best[0]:
+                best = (balance, left, right)
+    if not best:
+        return [sent]
+    _, left, right = best
+    right = right[0].upper() + right[1:]
+    return _split_long_sentence(left.rstrip(",;") + ".", max_words) + _split_long_sentence(right, max_words)
+
+
+def weave_facts_into_fallback(manifest: Dict[str, Any], fact_dossier: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Replace the backup script's filler narration with real facts from the research step.
+
+    The hook (first sentence) and the closing sentence stay; the sentences between them are
+    replaced in order by sentences from the verified Wikipedia extract. Visual beats are kept,
+    and because the narration now names real people, places and years, the shots' photo
+    searches find real pictures (see image_search.derive_search_query).
+    """
+    dossier = fact_dossier or {}
+    if str(dossier.get("verification_status") or "").upper() != "VERIFIED":
+        return manifest
+    extract = dossier.get("extract") or ""
+    if not extract:
+        summary = str(dossier.get("summary") or "")
+        extract = "" if summary.upper().startswith("UNVERIFIED") else summary
+    facts = fact_sentences(extract)
+    sentences = manifest.get("sentences") or []
+    if not facts or len(sentences) < 3:
+        return manifest
+    for slot, fact in zip(range(1, len(sentences) - 1), facts):
+        sentences[slot]["text"] = fact
+    manifest["narration_source"] = "wikipedia"
+    return manifest
 
 
 async def plan_documentary(
@@ -581,6 +598,7 @@ async def plan_documentary(
                     format_json=True,
                     num_predict=1500,
                     engine_mode=engine_mode,
+                    json_schema=plan_schema(count),
                 )
                 m = re.search(r'\{.*\}', raw_act_json, re.DOTALL)
                 if m:
@@ -640,11 +658,15 @@ async def plan_documentary(
             system_prompt=effective_system_prompt,
             format_json=True,
             engine_mode=engine_mode,
+            json_schema=plan_schema(4),
         )
 
         match = re.search(r'\{.*\}', raw_json_str, re.DOTALL)
         if match:
             parsed = json.loads(match.group(0))
+            plan_ok, plan_problems = validate_plan(parsed, min_sentences=4)
+            if plan_problems:
+                logger.info(f"[Planner] Plan problems (healed below where possible): {plan_problems[:5]}")
             if "sentences" in parsed and len(parsed["sentences"]) >= 4:
                 parsed["job_id"] = job_id
                 parsed["topic"] = topic
@@ -689,6 +711,7 @@ async def plan_documentary(
         fact_dossier=fact_dossier,
         genre=resolved_genre
     )
+    weave_facts_into_fallback(manifest, fact_dossier)
     manifest["aspect_ratio"] = aspect_ratio
     manifest["duration_target"] = duration_target
     manifest["fact_dossier"] = fact_dossier
@@ -834,11 +857,11 @@ def spot_three_layer_sound(manifest: Dict[str, Any]) -> Dict[str, Any]:
         elif b_type in ("declassified_scan", "map_flyover") or any(w in headline_low for w in ("file", "memo", "code", "map", "radar", "data")):
             foley = "click.wav"
         elif b_type == "explainer_2d":
-            foley = "pop.wav" if idx % 2 == 1 else "click.wav"
+            foley = "click.wav"
         elif b_type in ("evidence_board", "hero_hook") or idx == 0 or idx == len(beats) - 1:
             foley = "thud.wav"
         elif style_key == "u8_studio_presenter" and b.get("camera_movement") == "snap_zoom":
-            foley = "hit.wav"
+            foley = "thud.wav"
         else:
             foley = str(b.get("sfx") or "whoosh.wav")
 
@@ -871,10 +894,10 @@ generate_documentary_plan = plan_documentary
 
 
 def save_manifest(manifest: Dict[str, Any], job_dir: str) -> str:
-    """Saves the manifest.json inside the job directory."""
+    """Atomically saves manifest.json (with .bak power-cut protection) inside the job directory."""
+    from backend.engine.failsafe import atomic_write_json
     os.makedirs(job_dir, exist_ok=True)
     manifest_path = os.path.join(job_dir, "manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-    logger.info(f"[Planner] Manifest saved successfully: {manifest_path}")
+    atomic_write_json(manifest_path, manifest)
+    logger.info(f"[Planner] Manifest saved atomically: {manifest_path}")
     return manifest_path

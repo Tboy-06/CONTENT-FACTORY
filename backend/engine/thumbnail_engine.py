@@ -28,15 +28,12 @@ Zero-Cost ($0 API Spend) Rule & 16GB RAM Laptop Guardrails:
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import math
 import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
-from backend.engine.brain import ask_brain
 
 logger = logging.getLogger("engine.thumbnail_engine")
 
@@ -122,7 +119,7 @@ def _isolate_subject_and_rim_glow(
         import rembg
         rgba_cutout = rembg.remove(img)
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     # High-speed Pillow edge & saliency fallback
     if rgba_cutout is None:

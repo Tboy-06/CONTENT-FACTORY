@@ -5,6 +5,14 @@ import time
 from backend.state import ACTIVE_JOBS
 from backend.vault import repository
 
+import datetime as _dt_mod
+
+
+def _utcnow():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return _dt_mod.datetime.now(_dt_mod.timezone.utc).replace(tzinfo=None)
+
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -65,8 +73,7 @@ async def get_executions():
                 if st.started_at and st.completed_at:
                     dur_ms = int(max(0.0, (st.completed_at - st.started_at).total_seconds() * 1000))
                 elif st.started_at:
-                    from datetime import datetime
-                    dur_ms = int(max(0.0, (datetime.utcnow() - st.started_at).total_seconds() * 1000))
+                    dur_ms = int(max(0.0, (_utcnow() - st.started_at).total_seconds() * 1000))
 
                 steps.append({
                     "nodeId": f"stage-{st.id}",

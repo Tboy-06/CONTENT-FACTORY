@@ -9,7 +9,6 @@ CONTENT-FACTORY Engine: Zero-Cost Visual Cortex Adapter (visual_cortex.py)
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
@@ -50,10 +49,13 @@ def fetch_wikimedia_commons_image(
     width: int = 1080,
     height: int = 1920,
     timeout: float = 8.0,
+    pick: int = 0,
 ) -> bool:
     """
     Tier 0 Real Historical / Archival Photo Retrieval via Wikimedia Commons MediaWiki API ($0, 0 API keys).
     Searches public-domain / CC archival bitmap photographs before falling back to AI plates.
+    `pick` selects which usable result to take (cycling), so shots sharing a subject and
+    re-rolls get different photos.
     """
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     # Extract concrete nouns/subject terms and strip synthetic camera jargon
@@ -71,23 +73,38 @@ def fetch_wikimedia_commons_image(
     clean_q = " ".join(tokens[:6]).strip()
     if len(clean_q) < 4:
         return False
+    # Commons needs every word to match, so long phrases often find nothing: retry with
+    # the first three, then the first two words.
+    attempts = [clean_q]
+    for k in (3, 2):
+        shorter = " ".join(tokens[:k]).strip()
+        if len(tokens) > k and len(shorter) >= 4 and shorter not in attempts:
+            attempts.append(shorter)
+    from backend.config import get_settings
+    for attempt_q in attempts:
+        if _fetch_wikimedia_once(attempt_q, output_path, width, timeout, pick, get_settings().public_app_url):
+            return True
+    return False
 
+
+def _fetch_wikimedia_once(clean_q: str, output_path: str, width: int, timeout: float, pick: int, app_url: str) -> bool:
     encoded_q = urllib.parse.quote(f"filetype:bitmap {clean_q}")
     api_url = (
         f"https://commons.wikimedia.org/w/api.php?action=query&generator=search"
-        f"&gsrsearch={encoded_q}&gsrnamespace=6&gsrlimit=5&prop=imageinfo"
+        f"&gsrsearch={encoded_q}&gsrnamespace=6&gsrlimit=12&prop=imageinfo"
         f"&iiprop=url|dimensions&iiurlwidth={max(width, 1080)}&format=json"
     )
-    from backend.config import get_settings
     req = urllib.request.Request(
         api_url,
-        headers={"User-Agent": f"ContentFactoryDocumentaryStudio/2.0 ({get_settings().public_app_url})"}
+        headers={"User-Agent": f"ContentFactoryDocumentaryStudio/2.0 ({app_url})"}
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
             pages = (payload.get("query") or {}).get("pages") or {}
-            for _, page in pages.items():
+            usable = []
+            # "index" is the search rank; the dict order is not.
+            for page in sorted(pages.values(), key=lambda pg: pg.get("index", 0)):
                 infos = page.get("imageinfo") or []
                 if not infos:
                     continue
@@ -99,6 +116,12 @@ def fetch_wikimedia_commons_image(
                     continue
                 if img_url.lower().endswith((".svg", ".gif", ".tif", ".tiff", ".pdf")):
                     continue
+                usable.append(img_url)
+            from backend.engine.image_search import pick_index
+            if usable:
+                start = pick_index(pick, len(usable))
+                usable = usable[start:] + usable[:start]
+            for img_url in usable:
                 img_req = urllib.request.Request(
                     img_url,
                     headers={"User-Agent": "ContentFactoryDocumentaryStudio/2.0"}
@@ -166,13 +189,46 @@ def fetch_pollinations_flux(
     return False
 
 
+def choose_pexels_file(videos: List[Dict[str, Any]], pick: int, aspect_ratio: str, duration: float) -> Optional[str]:
+    """The download link to use from a Pexels search result.
+
+    Clips at least as long as the shot come first (a short clip would end early); `pick`
+    rotates through them. Within the clip: a file in the frame's orientation, the smallest one
+    that still fills the frame (full HD, not a 4K download), else the largest available.
+    """
+    from backend.engine.image_search import pick_index
+    if not videos:
+        return None
+    long_enough = [v for v in videos if float(v.get("duration") or 0) >= float(duration or 0)]
+    pool = long_enough or videos
+    video = pool[pick_index(pick, len(pool))]
+    files = [f for f in (video.get("video_files") or []) if f.get("link")]
+    if not files:
+        return None
+    portrait = aspect_ratio == "9:16"
+
+    def oriented(f: Dict[str, Any]) -> bool:
+        w, h = int(f.get("width") or 0), int(f.get("height") or 0)
+        return w < h if portrait else w >= h
+
+    def short_side(f: Dict[str, Any]) -> int:
+        return min(int(f.get("width") or 0), int(f.get("height") or 0))
+
+    candidates = [f for f in files if oriented(f)] or files
+    full = sorted((f for f in candidates if short_side(f) >= 1080), key=short_side)
+    if full:
+        return full[0]["link"]
+    return max(candidates, key=short_side)["link"]
+
+
 def fetch_pexels_broll(
     query: str,
     output_path: str,
     aspect_ratio: str = "9:16",
     duration: float = 4.0,
     api_key: Optional[str] = None,
-    timeout: float = 20.0
+    timeout: float = 20.0,
+    pick: int = 0,
 ) -> bool:
     """
     Tier 2: Slices a free HD moving B-roll clip from Pexels API (20,000 free requests/month).
@@ -220,19 +276,7 @@ def fetch_pexels_broll(
             if not videos:
                 return False
 
-            # Select best matching video file
-            video_files = videos[0].get("video_files", [])
-            target_file_url = None
-            for vf in video_files:
-                if aspect_ratio == "9:16" and (vf.get("width", 0) or 0) < (vf.get("height", 0) or 0):
-                    target_file_url = vf.get("link")
-                    break
-                elif aspect_ratio == "16:9" and (vf.get("width", 0) or 0) >= (vf.get("height", 0) or 0):
-                    target_file_url = vf.get("link")
-                    break
-
-            if not target_file_url and video_files:
-                target_file_url = video_files[0].get("link")
+            target_file_url = choose_pexels_file(videos, pick, aspect_ratio, duration)
 
             if not target_file_url:
                 return False

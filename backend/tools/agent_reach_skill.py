@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import asyncio
 import subprocess
 import tempfile
 import os
@@ -22,7 +23,7 @@ class AgentReachSkill:
 
     async def install_skill(self, skill_name: str) -> Dict[str, Any]:
         try:
-            result = subprocess.run(
+            result = await asyncio.to_thread(subprocess.run, 
                 [self._get_claude_path(), "skills", "install", skill_name],
                 capture_output=True,
                 text=True,
@@ -45,7 +46,7 @@ class AgentReachSkill:
                 json.dump(params, f)
                 param_file = f.name
 
-            result = subprocess.run(
+            result = await asyncio.to_thread(subprocess.run, 
                 [self._get_claude_path(), "skills", "run", skill_name, "--input", param_file],
                 capture_output=True,
                 text=True,
@@ -70,7 +71,7 @@ class AgentReachSkill:
 
     async def list_skills(self) -> List[str]:
         try:
-            result = subprocess.run(
+            result = await asyncio.to_thread(subprocess.run, 
                 [self._get_claude_path(), "skills", "list"],
                 capture_output=True,
                 text=True,

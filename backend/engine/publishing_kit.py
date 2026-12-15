@@ -90,7 +90,7 @@ def generate_publishing_kit(
         {
             "id": 3,
             "angle": "Mechanism / Scale Reveal",
-            "poster_copy": _poster_words(f"HOW IT WORKED", 4),
+            "poster_copy": _poster_words("HOW IT WORKED", 4),
             "visual_concept": f"Clean silhouette object focus isolating the key turning point behind {clean_topic}.",
             **_thumb_urls(2),
         },

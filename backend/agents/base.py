@@ -4,7 +4,7 @@ import abc
 import asyncio
 import time
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from backend.config import get_settings
 from backend.vault import log_event

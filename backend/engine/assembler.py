@@ -17,22 +17,23 @@ import shutil
 import subprocess
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from backend.engine.ev1_treat import (
     apply_color_grade,
-    build_cosine_zoompan_filter,
     build_snap_zoom_filter,
     build_camera_shake_filter,
     build_cinema_anamorphic_bars
 )
 from backend.engine.motion_cards import render_motion_card
+from backend.engine.plan_schema import sfx_file
 import backend.engine.visual_cortex as visual_cortex
 import backend.engine.free_visuals as free_visuals
 import backend.engine.forensic_canvas as forensic_canvas
 import backend.engine.depth_cortex as depth_cortex
 import backend.engine.zero_gpu_hook as zero_gpu_hook
 from backend.engine.reflexion import audit_and_heal_beats, log_system_fallback
+from backend.engine.image_search import derive_search_query, generation_prompt, is_specific_subject
 
 from backend.config import get_settings
 
@@ -124,37 +125,29 @@ def resolve_local_media_path(url_or_path: Optional[str]) -> Optional[str]:
 
 
 def set_active_render_lock(job_id: int | str, stage: str = "FFMPEG") -> None:
-    """Signals the background dataset harvester to auto-pause while a video render job is active."""
-    try:
-        os.makedirs(os.path.dirname(ACTIVE_RENDER_LOCK_FILE), exist_ok=True)
-        with open(ACTIVE_RENDER_LOCK_FILE, "w", encoding="utf-8") as f:
-            json.dump({"job_id": str(job_id), "stage": stage, "timestamp": os.path.getmtime(os.path.dirname(ACTIVE_RENDER_LOCK_FILE))}, f)
-    except Exception:
-        pass
+    """Signals the background dataset harvester to auto-pause while a video render job is active (PID-stamped)."""
+    from backend.engine.failsafe import write_render_lock
+    write_render_lock(ACTIVE_RENDER_LOCK_FILE, job_id=job_id, stage=stage)
 
 
 def clear_active_render_lock() -> None:
-    """Clears the active render lock so the background dataset harvester can resume."""
-    try:
-        if os.path.exists(ACTIVE_RENDER_LOCK_FILE):
-            os.remove(ACTIVE_RENDER_LOCK_FILE)
-    except Exception:
-        pass
+    """Clears the active render lock (and its .bak) so the background dataset harvester can resume."""
+    for p in (ACTIVE_RENDER_LOCK_FILE, f"{ACTIVE_RENDER_LOCK_FILE}.bak"):
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except Exception:
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
 
 def is_render_job_active(max_stale_seconds: float = 900.0) -> bool:
-    """Returns True if a video render is currently active (lock file present and younger than 15 minutes)."""
+    """Returns True if a video render is currently active; auto-clears dead-PID locks after power loss."""
+    from backend.engine.failsafe import cleanup_stale_render_lock
     if not os.path.exists(ACTIVE_RENDER_LOCK_FILE):
         return False
-    try:
-        import time
-        age = time.time() - os.path.getmtime(ACTIVE_RENDER_LOCK_FILE)
-        if age > max_stale_seconds:
-            os.remove(ACTIVE_RENDER_LOCK_FILE)
-            return False
-        return True
-    except Exception:
+    if cleanup_stale_render_lock(ACTIVE_RENDER_LOCK_FILE, max_stale_seconds=max_stale_seconds):
         return False
+    return os.path.exists(ACTIVE_RENDER_LOCK_FILE)
 
 
 def get_optimal_h264_encoder_args() -> List[str]:
@@ -238,6 +231,37 @@ def enforce_lru_cache_cap(max_mb: float = MAX_TEMP_CACHE_MB) -> Dict[str, Any]:
     }
 
 
+BEAT_CACHE_MAX_MB = float(os.environ.get("CF_BEAT_CACHE_MAX_MB", "1024"))
+
+
+def prune_beat_cache(cache_dir: str = None, max_mb: float = None) -> int:
+    """Delete the least recently used cached shots until the cache fits in `max_mb`.
+    The cache lives on the nearly full C: drive and otherwise only grows. Returns files removed."""
+    cache_dir = cache_dir or BEAT_CACHE_DIR
+    limit = (BEAT_CACHE_MAX_MB if max_mb is None else max_mb) * 1024 * 1024
+    try:
+        entries = []
+        for name in os.listdir(cache_dir):
+            if name.endswith(".mp4"):
+                path = os.path.join(cache_dir, name)
+                st = os.stat(path)
+                entries.append((st.st_mtime, st.st_size, path))
+    except OSError:
+        return 0
+    total = sum(e[1] for e in entries)
+    removed = 0
+    for _, size, path in sorted(entries):
+        if total <= limit:
+            break
+        try:
+            os.remove(path)
+            total -= size
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def compute_beat_render_hash(beat: Dict[str, Any], fps: int = 30) -> str:
     """
     Computes a deterministic SHA-256 hash over a beat's visual and audio render parameters.
@@ -267,6 +291,10 @@ def compute_beat_render_hash(beat: Dict[str, Any], fps: int = 30) -> str:
         "custom_media": beat.get("custom_media", ""),
         "fps": int(fps),
     }
+    # Only when set, so beats from older plans keep their cached renders.
+    if beat.get("search_query"):
+        payload["search_query"] = beat["search_query"]
+        payload["search_variant"] = int(beat.get("search_variant") or 0)
     serialized = json.dumps(payload, sort_keys=True, ensure_ascii=True)
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
@@ -293,8 +321,49 @@ def _fetch_archival_image(prompt: str, target_path: str, width: int = 720, heigh
                 error_message=str(e)
             )
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
     return False
+
+
+async def _archive_photo_clip(
+    query: str,
+    variant: int,
+    raw_img_path: str,
+    plate_path: str,
+    parallax_mp4: str,
+    grade: str,
+    duration: float,
+    fps: int,
+    out_w: int,
+    out_h: int,
+    fetch_w: int,
+    fetch_h: int,
+) -> Tuple[bool, Optional[str]]:
+    """A real Wikimedia Commons photo, graded, turned into a depth-parallax clip when possible.
+    Returns (found a photo, parallax clip path or None)."""
+    if not query:
+        return False, None
+    wiki_ok = await asyncio.to_thread(
+        visual_cortex.fetch_wikimedia_commons_image,
+        query=query,
+        output_path=raw_img_path,
+        width=fetch_w,
+        height=fetch_h,
+        pick=variant,
+    )
+    if not (wiki_ok and os.path.exists(raw_img_path)):
+        return False, None
+    apply_color_grade(raw_img_path, plate_path, grade=grade, target_width=out_w, target_height=out_h)
+    parallax_ok = await asyncio.to_thread(
+        depth_cortex.render_2layer_depth_parallax,
+        input_image_path=plate_path,
+        output_video_path=parallax_mp4,
+        duration=duration,
+        fps=fps,
+        width=out_w,
+        height=out_h,
+    )
+    return True, (parallax_mp4 if parallax_ok and os.path.exists(parallax_mp4) else None)
 
 
 async def render_beat_pass1(
@@ -338,6 +407,11 @@ async def render_beat_pass1(
                     try:
                         shutil.copy2(cached_candidate, local_hash_mp4)
                     except Exception:
+                        logger.debug("Ignored non-fatal error", exc_info=True)
+                if cached_candidate == global_cache_mp4:
+                    try:
+                        os.utime(global_cache_mp4, None)  # mark recently used for pruning
+                    except OSError:
                         pass
                 beat["rendered_path"] = out_mp4
                 beat["_cache_hit"] = True
@@ -368,17 +442,34 @@ async def render_beat_pass1(
     elif beat.get("type") in ("hero_hook", "ai_video") or (beat_id in ("b01", "beat_01") and duration <= 4.0):
         # Beat 1 Intro Priority:
         # 1. Try real HD moving Pexels B-Roll video first (100% real camera footage, zero AI look)
+        # Named subjects (people, places, events) try a real archive photo before stock footage.
         broll_dest = os.path.join(beats_dir, f"{beat_id}_broll.mp4")
-        prompt = beat.get("visual_prompt") or beat.get("prompt", "cinematic documentary")
-        broll_query = beat.get("broll_query") or " ".join(prompt.split()[:5])
-        fetched_broll = await asyncio.to_thread(
-            visual_cortex.fetch_pexels_broll,
-            query=broll_query,
-            output_path=broll_dest,
-            aspect_ratio=aspect_ratio,
-            duration=duration
-        )
-        if fetched_broll and os.path.exists(broll_dest):
+        prompt = generation_prompt(beat) or "cinematic documentary"
+        search_q = beat.get("search_query") or derive_search_query(beat)
+        variant = int(beat.get("search_variant") or 0)
+        intro_grade = beat.get("grade") or ("cinema_scope" if beat.get("genre") == "movie_cinema" else "teal_split")
+        archive_found, archive_clip = False, None
+        if search_q and is_specific_subject(search_q):
+            archive_found, archive_clip = await _archive_photo_clip(
+                search_q, variant, raw_img_path, plate_path,
+                os.path.join(beats_dir, f"{beat_id}_parallax.mp4"), intro_grade,
+                duration, fps, out_w, out_h, fetch_w, fetch_h,
+            )
+        fetched_broll = False
+        if not archive_found:
+            fetched_broll = await asyncio.to_thread(
+                visual_cortex.fetch_pexels_broll,
+                query=search_q or prompt,
+                output_path=broll_dest,
+                aspect_ratio=aspect_ratio,
+                duration=duration,
+                pick=variant,
+            )
+        if archive_found:
+            if archive_clip:
+                is_video_input = True
+                video_source_path = archive_clip
+        elif fetched_broll and os.path.exists(broll_dest):
             is_video_input = True
             video_source_path = broll_dest
         else:
@@ -400,13 +491,14 @@ async def render_beat_pass1(
                 video_source_path = hero_dest
             else:
                 # 3. Fallback to natural color-graded documentary photojournalism plate via 6-stage free_visuals router
-                intro_grade = beat.get("grade") or ("cinema_scope" if beat.get("genre") == "movie_cinema" else "teal_split")
+                # (archive photos were already tried with the search query above when relevant)
                 fetched = await asyncio.to_thread(
                     free_visuals.resolve_image_plate,
                     prompt=prompt,
                     output_path=raw_img_path,
                     width=fetch_w,
-                    height=fetch_h
+                    height=fetch_h,
+                    prefer_archival=False,
                 )
                 if fetched and os.path.exists(raw_img_path):
                     apply_color_grade(raw_img_path, plate_path, grade=intro_grade, target_width=out_w, target_height=out_h)
@@ -474,21 +566,22 @@ async def render_beat_pass1(
 
     elif beat.get("type") == "broll_video":
         # Tier 2: Free Moving B-Roll (Pexels / local slicer)
-        broll_query = beat.get("broll_query") or beat.get("prompt", "cinematic documentary")
+        broll_query = beat.get("search_query") or derive_search_query(beat) or "cinematic documentary"
         broll_dest = os.path.join(beats_dir, f"{beat_id}_broll.mp4")
         fetched_broll = await asyncio.to_thread(
             visual_cortex.fetch_pexels_broll,
             query=broll_query,
             output_path=broll_dest,
             aspect_ratio=aspect_ratio,
-            duration=duration
+            duration=duration,
+            pick=int(beat.get("search_variant") or 0),
         )
         if fetched_broll and os.path.exists(broll_dest):
             is_video_input = True
             video_source_path = broll_dest
         else:
             # Fallback to Tier 1 Pollinations Flux
-            prompt = beat.get("visual_prompt") or beat.get("prompt", "cinematic archival photo")
+            prompt = generation_prompt(beat) or "cinematic archival photo"
             fetched = await asyncio.to_thread(
                 visual_cortex.fetch_pollinations_flux,
                 prompt=prompt,
@@ -510,81 +603,87 @@ async def render_beat_pass1(
                 apply_color_grade(plate_path, plate_path, grade=beat.get("grade", "hard_bw"))
 
     else:
-        # "Real Camera Footage First" Hybrid Visual Priority:
-        # 1. Try real 1080p moving Pexels camera B-Roll first (uses active PEXELS_API_KEY, 0% AI look)
-        # 2. Try real Wikimedia Commons archival photograph -> 2-Layer Depth Parallax clip
-        # 3. Fallback to Pollinations Flux / OpenRouter :free image plate
+        # Real images first, generation last. The search uses the beat's short search_query,
+        # never the long generation prompt:
+        # - named subjects (people, places, years): Wikimedia Commons archive photo first,
+        #   then Pexels stock footage;
+        # - generic subjects ("ocean at night"): Pexels stock footage first, then Wikimedia.
+        # The archive photo becomes a 2-layer depth-parallax clip. If nothing real is found,
+        # an image is generated from the visual prompt (Pollinations / OpenRouter :free).
         grade = beat.get("grade", "hard_bw")
-        prompt = beat.get("visual_prompt") or beat.get("prompt", "declassified intelligence document archival photo")
-        broll_query = beat.get("broll_query") or prompt
+        prompt = generation_prompt(beat) or "declassified intelligence document archival photo"
+        search_q = beat.get("search_query") or derive_search_query(beat)
+        variant = int(beat.get("search_variant") or 0)
         broll_dest = os.path.join(beats_dir, f"{beat_id}_broll.mp4")
+        parallax_mp4 = os.path.join(beats_dir, f"{beat_id}_parallax.mp4")
+        archive_first = bool(search_q) and is_specific_subject(search_q)
 
-        fetched_real_broll = False
-        if beat.get("prefer_broll", True):
-            fetched_real_broll = await asyncio.to_thread(
+        async def _try_stock() -> bool:
+            if not (search_q and beat.get("prefer_broll", True)):
+                return False
+            ok = await asyncio.to_thread(
                 visual_cortex.fetch_pexels_broll,
-                query=broll_query,
+                query=search_q,
                 output_path=broll_dest,
                 aspect_ratio=aspect_ratio,
                 duration=duration,
+                pick=variant,
+            )
+            return bool(ok and os.path.exists(broll_dest))
+
+        async def _try_archive() -> Tuple[bool, Optional[str]]:
+            return await _archive_photo_clip(
+                search_q, variant, raw_img_path, plate_path, parallax_mp4, grade,
+                duration, fps, out_w, out_h, fetch_w, fetch_h,
             )
 
-        if fetched_real_broll and os.path.exists(broll_dest):
+        archive_found, archive_clip, got_stock = False, None, False
+        if archive_first:
+            archive_found, archive_clip = await _try_archive()
+            if not archive_found:
+                got_stock = await _try_stock()
+        else:
+            got_stock = await _try_stock()
+            if not got_stock:
+                archive_found, archive_clip = await _try_archive()
+
+        if got_stock:
             is_video_input = True
             video_source_path = broll_dest
             # Save a preview frame for QC1 storyboard thumbnails if missing
             if not os.path.exists(plate_path):
-                subprocess.run(
+                await asyncio.to_thread(subprocess.run, 
                     ["ffmpeg", "-y", "-i", broll_dest, "-frames:v", "1", "-q:v", "3", plate_path],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     timeout=10,
                     creationflags=_NO_WIN,
                 )
+        elif archive_found:
+            if archive_clip:
+                is_video_input = True
+                video_source_path = archive_clip
         else:
-            wiki_ok = await asyncio.to_thread(
-                visual_cortex.fetch_wikimedia_commons_image,
-                query=prompt,
+            fetched = await asyncio.to_thread(
+                free_visuals.resolve_image_plate,
+                prompt=prompt,
                 output_path=raw_img_path,
                 width=fetch_w,
                 height=fetch_h,
+                prefer_archival=False,
             )
-            if wiki_ok and os.path.exists(raw_img_path):
+            if fetched and os.path.exists(raw_img_path):
                 apply_color_grade(raw_img_path, plate_path, grade=grade, target_width=out_w, target_height=out_h)
-                parallax_mp4 = os.path.join(beats_dir, f"{beat_id}_parallax.mp4")
-                parallax_ok = await asyncio.to_thread(
-                    depth_cortex.render_2layer_depth_parallax,
-                    input_image_path=plate_path,
-                    output_video_path=parallax_mp4,
-                    duration=duration,
-                    fps=fps,
+            else:
+                render_motion_card(
+                    template="quote_box",
+                    headline="ARCHIVAL EVIDENCE",
+                    highlight=(search_q or prompt)[:45],
+                    output_path=plate_path,
                     width=out_w,
                     height=out_h,
                 )
-                if parallax_ok and os.path.exists(parallax_mp4):
-                    is_video_input = True
-                    video_source_path = parallax_mp4
-            else:
-                fetched = await asyncio.to_thread(
-                    free_visuals.resolve_image_plate,
-                    prompt=prompt,
-                    output_path=raw_img_path,
-                    width=fetch_w,
-                    height=fetch_h,
-                    prefer_archival=False,
-                )
-                if fetched and os.path.exists(raw_img_path):
-                    apply_color_grade(raw_img_path, plate_path, grade=grade, target_width=out_w, target_height=out_h)
-                else:
-                    render_motion_card(
-                        template="quote_box",
-                        headline="ARCHIVAL EVIDENCE",
-                        highlight=prompt[:45],
-                        output_path=plate_path,
-                        width=out_w,
-                        height=out_h,
-                    )
-                    apply_color_grade(plate_path, plate_path, grade=grade)
+                apply_color_grade(plate_path, plate_path, grade=grade)
 
     # 2. Build Video / Image Filter & Transition SFX
     total_frames = max(30, int(duration * fps))
@@ -609,9 +708,9 @@ async def render_beat_pass1(
         cinema_bars = build_cinema_anamorphic_bars(width=out_w, height=out_h, target_aspect=2.35)
         zoom_filter = f"{zoom_filter},{cinema_bars}"
 
-    sfx_name = beat.get("sfx", "whoosh.wav")
-    sfx_path = os.path.abspath(os.path.join("assets", "sfx", sfx_name))
-    has_sfx = os.path.exists(sfx_path)
+    sfx_name = sfx_file(beat.get("sfx", "whoosh.wav"))
+    sfx_path = os.path.join(SFX_DIR, sfx_name)  # not relative to wherever the server was started
+    has_sfx = bool(sfx_name) and os.path.isfile(sfx_path)
 
     enc_args = get_optimal_h264_encoder_args()
     if is_video_input:
@@ -699,7 +798,12 @@ async def render_beat_pass1(
             try:
                 shutil.copy2(out_mp4, cache_dest)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
+        try:
+            os.utime(global_cache_mp4, None)  # copy2 keeps the old time; this one is new
+        except OSError:
+            pass
+        prune_beat_cache()
 
     beat["rendered_path"] = out_mp4
     logger.info(f"[assembler] Pass 1 rendered {beat_id} ({beat_hash[:12]}) -> {out_mp4}")
@@ -749,7 +853,7 @@ def cleanup_job_temp_files(job_dir: str) -> int:
                     os.remove(afp)
                     freed_bytes += s
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
 
     # 4. Enforce hard 500 MB LRU cap across beat_cache, ai_clips, exports, and temp
     try:
@@ -851,9 +955,9 @@ def build_pass2_audio_filter_complex(
             climax_t = cur_t
             climax_cut_dur = max(0.35, float(b.get("audio_cut_before_sec") or 0.40))
 
-        sfx_name = str(b.get("sfx") or "").strip()
-        if sfx_name and sfx_name.lower() != "none":
-            cand = os.path.join(SFX_DIR, os.path.basename(sfx_name))
+        sfx_name = sfx_file(b.get("sfx"))
+        if sfx_name:
+            cand = os.path.join(SFX_DIR, sfx_name)
             if os.path.exists(cand) and len(sfx_inputs) < 18:
                 in_idx = base_input_count + len(sfx_inputs)
                 sfx_inputs.append(cand)
@@ -1056,7 +1160,7 @@ async def assemble_final_pass2(
         from backend.engine.brain import unload_local_brain
         unload_local_brain()
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     set_active_render_lock(manifest.get("job_id", os.path.basename(job_dir)), stage="FFMPEG_PASS2")
     try:
@@ -1170,6 +1274,20 @@ async def _assemble_final_pass2_inner(
     for sfx_p in sfx_input_paths:
         cmd_master.extend(["-i", sfx_p])
 
+    # What the master mix is supposed to contain, for the delivery check after encoding.
+    planned_sfx = [sfx_file(b.get("sfx")) for b in all_beats if sfx_file(b.get("sfx"))]
+    render_report: Dict[str, Any] = {
+        "renderer": "pass2",
+        "captions_burned": bool(ass_path and os.path.exists(ass_path)),
+        "music_path": bgm_path if has_bgm else None,
+        "sfx_planned": len(planned_sfx),
+        "sfx_mixed": len(sfx_input_paths),
+        "sfx_missing_files": sorted({
+            os.path.basename(n) for n in planned_sfx
+            if not os.path.exists(os.path.join(SFX_DIR, os.path.basename(n)))
+        }),
+    }
+
     filter_complex = [audio_fc]
 
     # Unified lighting polish + active-word .ASS subtitle burn with bundled studio fontsdir
@@ -1230,8 +1348,16 @@ async def _assemble_final_pass2_inner(
             if res_fb.returncode == 0 and os.path.exists(output_mp4) and os.path.getsize(output_mp4) > 0:
                 logger.info(f"[assembler] Pass 2 fallback merge complete: {output_mp4}")
                 success = True
+                # The fallback keeps only picture + narration: no captions, music or SFX.
+                render_report.update({
+                    "renderer": "fallback_merge",
+                    "captions_burned": False,
+                    "music_path": None,
+                    "sfx_mixed": 0,
+                })
 
     if success:
+        manifest["render_report"] = render_report
         # Upgrade #2: Post-Render Principal-Picture Freeze & Loudness QA + Single-Pass Beat Self-Repair
         try:
             qa_report = await asyncio.to_thread(audit_encoded_mp4, output_mp4, 2.5)

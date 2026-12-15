@@ -51,14 +51,15 @@ export const Card = ({ children, className = '', ...props }: any) => (
 
 export const Button = ({ children, variant = 'primary', className = '', ...props }: any) => {
   const base =
-    'rounded-xl font-semibold px-3.5 py-2 text-xs transition-all duration-150 border disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer inline-flex items-center justify-center gap-1.5';
+    'rounded-md font-medium px-3.5 h-8 text-[13px] transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] border disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
   const variants: Record<string, string> = {
-    primary: 'bg-blue-600 hover:bg-blue-500 text-white border-blue-500 shadow-sm shadow-blue-600/20',
+    // A faint top highlight gives the fill depth without a glow.
+    primary:
+      'bg-[var(--ac)] hover:bg-[var(--ac2)] text-white border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]',
     secondary:
-      'bg-[var(--gl2)] hover:brightness-105 text-[var(--tx)] border-[var(--input-border)] shadow-2xs',
-    danger: 'bg-red-600 hover:bg-red-500 text-white border-red-500 shadow-sm shadow-red-600/20',
-    ghost:
-      'bg-transparent text-[var(--mu)] border-transparent hover:bg-[var(--gl2)] hover:text-[var(--tx)] hover:border-[var(--ln-subtle)]'
+      'bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border-[var(--input-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]',
+    danger: 'bg-transparent hover:bg-red-500/10 text-[var(--er)] border-red-500/40',
+    ghost: 'bg-transparent text-[var(--mu)] border-transparent hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
   };
   const chosen = variants[variant] || variants.primary;
   return (
@@ -70,16 +71,16 @@ export const Button = ({ children, variant = 'primary', className = '', ...props
 
 export const Badge = ({ children, variant = 'info', className = '' }: any) => {
   const variants: Record<string, string> = {
-    info: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30',
-    success: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
-    warning: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30',
-    danger: 'bg-red-500/15 text-red-700 dark:text-red-400 border border-red-500/30',
-    neutral: 'bg-[var(--gl2)] text-[var(--mu)] border border-[var(--ln-subtle)]'
+    info: 'text-[var(--mu)] border border-[var(--ln)]',
+    success: 'text-[var(--ok)] border border-[var(--ln)]',
+    warning: 'text-[var(--wa)] border border-[var(--ln)]',
+    danger: 'text-[var(--er)] border border-[var(--ln)]',
+    neutral: 'text-[var(--mu)] border border-[var(--ln)]'
   };
   const chosen = variants[variant] || variants.info;
   return (
     <span
-      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg inline-flex items-center gap-1 ${chosen} ${className}`}
+      className={`text-[12px] font-normal px-2 h-5 rounded-[6px] bg-[var(--gl)] inline-flex items-center gap-1.5 whitespace-nowrap ${chosen} ${className}`}
     >
       {children}
     </span>
@@ -117,7 +118,7 @@ export const Tabs = ({
       role="tablist"
       aria-label={ariaLabel}
       {...({ focusgroup: 'tablist nomemory' } as any)}
-      className="studio-tablist mb-4 p-1 rounded-2xl bg-[var(--gl)] border border-[var(--ln)] w-fit max-w-full"
+      className="studio-tablist mb-5 border-b border-[var(--ln)] max-w-full"
     >
       {tabs.map((t: string, idx: number) => {
         const isActive = activeTab === t;
@@ -152,20 +153,14 @@ export const Tabs = ({
                 activateAt(tabs.length - 1);
               }
             }}
-            className={`studio-tab relative px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 ${
-              isActive
-                ? 'bg-blue-600 text-white shadow-sm after:content-[""] after:absolute after:inset-x-2.5 after:bottom-0 after:border-b-2 after:border-white'
-                : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)]'
+            className={`studio-tab relative px-2.5 h-9 text-[13px] transition-colors cursor-pointer inline-flex items-center gap-2 ${
+              isActive ? 'text-[var(--tx)]' : 'text-[var(--mu)] hover:text-[var(--tx)]'
             }`}
           >
             <span>{t}</span>
             {count !== undefined && (
               <span
-                className={`font-mono text-[10px] px-1.5 py-0.2 rounded-md ${
-                  isActive
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[var(--input-bg)] text-[var(--mu)] border border-[var(--ln-subtle)]'
-                }`}
+                className="font-mono text-[11px] text-[var(--faint)]"
               >
                 {count}
               </span>
@@ -206,7 +201,7 @@ export const ProgressRing = ({
   value,
   max = 100,
   size = 54,
-  thickness = 5.5,
+  thickness = 4,
   color = 'var(--ac)',
   label,
   centerText
@@ -239,7 +234,7 @@ export const ProgressRing = ({
         className="progress-ring"
       />
       <div
-        className="progress-ring-content text-[11px] font-extrabold font-mono text-[var(--tx)]"
+        className="progress-ring-content text-[11px] font-mono text-[var(--tx)]"
         aria-hidden="true"
       >
         {display}
@@ -250,8 +245,8 @@ export const ProgressRing = ({
 
 export const EmptyState = ({ title, description }: any) => (
   <div className="p-8 text-center glass-panel">
-    <h3 className="text-[var(--tx)] font-bold text-sm mb-1.5">{title}</h3>
-    <p className="text-[var(--mu)] text-xs">{description}</p>
+    <h3 className="text-[var(--tx)] font-medium text-sm mb-1">{title}</h3>
+    <p className="text-[var(--mu)] text-[13px]">{description}</p>
   </div>
 );
 
@@ -280,16 +275,16 @@ export const Modal = ({ isOpen, onClose, title, children }: any) => {
       onClose={onClose}
       className="m-auto p-0 bg-transparent border-0 w-full max-w-lg overflow-visible"
     >
-      <div className="glass-panel w-full shadow-2xl overflow-hidden">
-        <div className="flex justify-between items-center p-4 border-b border-[var(--ln-subtle)]">
-          <h1 id={titleId} className="font-bold text-base text-[var(--tx)]">
+      <div className="glass-panel w-full overflow-hidden">
+        <div className="flex justify-between items-center px-4 h-12 border-b border-[var(--ln)]">
+          <h1 id={titleId} className="font-medium text-[15px] text-[var(--tx)]">
             {title}
           </h1>
           <button
             type="button"
             onClick={() => dialogRef.current?.close()}
             aria-label="Close dialog"
-            className="text-[var(--mu)] hover:text-[var(--tx)] text-xl leading-none cursor-pointer"
+            className="grid place-items-center w-8 h-8 -mr-2 rounded-md text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl2)] text-xl leading-none cursor-pointer"
           >
             &times;
           </button>
@@ -352,29 +347,27 @@ export const ConfirmDialog = ({
       }}
       className="m-auto p-0 bg-transparent border-0 w-full max-w-md overflow-visible"
     >
-      <div className="glass-panel p-5 space-y-4 shadow-2xl">
+      <div className="glass-panel p-5 space-y-4">
         <div className="space-y-1.5">
-          <h1 id={titleId} className="text-base font-bold text-[var(--tx)]">
+          <h1 id={titleId} className="text-[15px] font-medium text-[var(--tx)]">
             {title}
           </h1>
-          <p className="text-xs text-[var(--mu)] leading-relaxed">{description}</p>
+          <p className="text-[13px] text-[var(--mu)] leading-relaxed">{description}</p>
         </div>
         <form method="dialog" className="flex items-center justify-end gap-2.5 pt-2">
           <button
             type="submit"
             value="cancel"
             autoFocus
-            className="rounded-xl font-semibold px-3.5 py-2 text-xs transition-all duration-150 border bg-[var(--gl2)] hover:brightness-105 text-[var(--tx)] border-[var(--input-border)] shadow-2xs cursor-pointer"
+            className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors border bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border-[var(--input-border)] cursor-pointer"
           >
             {cancelLabel}
           </button>
           <button
             type="submit"
             value="confirm"
-            className={`rounded-xl font-semibold px-3.5 py-2 text-xs transition-all duration-150 border text-white shadow-sm cursor-pointer ${
-              variant === 'danger'
-                ? 'bg-red-600 hover:bg-red-500 border-red-500 shadow-red-600/20'
-                : 'bg-blue-600 hover:bg-blue-500 border-blue-500 shadow-blue-600/20'
+            className={`rounded-md font-medium px-3 h-8 text-[13px] transition-colors border text-white border-transparent cursor-pointer ${
+              variant === 'danger' ? 'bg-red-600 hover:bg-red-700' : 'bg-[var(--ac)] hover:bg-[var(--ac2)]'
             }`}
           >
             {confirmLabel}
@@ -384,3 +377,186 @@ export const ConfirmDialog = ({
     </dialog>
   );
 };
+
+/**
+ * Inline metadata row. Separates facts with space instead of joining them
+ * with middle dots. Falsy items are skipped.
+ */
+export const Meta = ({
+  items,
+  className = ''
+}: {
+  items: React.ReactNode[];
+  className?: string;
+}) => (
+  <span className={`inline-flex flex-wrap items-baseline gap-x-3 gap-y-0.5 ${className}`}>
+    {items
+      .filter((it) => it !== null && it !== undefined && it !== false && it !== '')
+      .map((it, i) => (
+        <span key={i}>{it}</span>
+      ))}
+  </span>
+);
+
+/** Section heading used inside panels: sentence case, medium weight. */
+export const SectionTitle = ({ children, className = '', ...props }: any) => (
+  <h2 className={`text-[14px] font-medium text-[var(--tx)] ${className}`} {...props}>
+    {children}
+  </h2>
+);
+
+export type ActionMenuItem = {
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  onSelect: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+  keepOpen?: boolean;
+};
+
+/**
+ * Overflow menu on the native popover: light dismiss, Escape and focus return come from the
+ * browser. Script only positions it next to its trigger (anchor positioning is not yet
+ * Baseline widely available) and adds arrow-key movement between items.
+ */
+export function ActionMenu({
+  label,
+  items,
+  align = 'end',
+  trigger,
+  triggerClassName = ''
+}: {
+  label: string;
+  items: ActionMenuItem[];
+  align?: 'start' | 'end';
+  trigger: React.ReactNode;
+  triggerClassName?: string;
+}) {
+  const id = useId();
+  const menuId = `menu-${id.replace(/:/g, '')}`;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const openedByKeyboard = useRef(false);
+
+  const enabledItems = () =>
+    Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
+
+  useEffect(() => {
+    const menu = menuRef.current;
+    const trig = triggerRef.current;
+    if (!menu || !trig) return;
+    const place = () => {
+      const r = trig.getBoundingClientRect();
+      const w = menu.offsetWidth;
+      const h = menu.offsetHeight;
+      let left = align === 'end' ? r.right - w : r.left;
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      // Flip above the trigger when there is no room below.
+      const top = r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    };
+    const onToggle = (e: Event) => {
+      const open = (e as ToggleEvent).newState === 'open';
+      trig.setAttribute('aria-expanded', String(open));
+      if (open) {
+        place();
+        if (openedByKeyboard.current) enabledItems()[0]?.focus();
+        window.addEventListener('scroll', close, true);
+        window.addEventListener('resize', close);
+      } else {
+        window.removeEventListener('scroll', close, true);
+        window.removeEventListener('resize', close);
+      }
+      openedByKeyboard.current = false;
+    };
+    // A menu that no longer sits next to its trigger is worse than a closed one.
+    const close = () => menu.matches(':popover-open') && menu.hidePopover();
+    menu.addEventListener('toggle', onToggle);
+    return () => {
+      menu.removeEventListener('toggle', onToggle);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [align]);
+
+  const onTriggerKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') openedByKeyboard.current = true;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (menuRef.current?.matches(':popover-open')) enabledItems()[0]?.focus();
+      else {
+        openedByKeyboard.current = true;
+        menuRef.current?.showPopover();
+      }
+    }
+  };
+
+  const onMenuKeyDown = (e: React.KeyboardEvent) => {
+    const list = enabledItems();
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (n: number) => {
+      e.preventDefault();
+      list[(n + list.length) % list.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(list.length - 1);
+    else if (e.key === 'Tab') menuRef.current?.hidePopover();
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded="false"
+        popoverTarget={menuId}
+        onKeyDown={onTriggerKeyDown}
+        onClick={(e) => e.stopPropagation()}
+        className={
+          triggerClassName ||
+          'grid place-items-center w-8 h-8 rounded-md border border-[var(--input-border)] bg-[var(--gl2)] text-[var(--mu)] hover:text-[var(--tx)] aria-expanded:text-[var(--tx)] aria-expanded:bg-[var(--row-hover)] cursor-pointer transition-colors'
+        }
+      >
+        {trigger}
+      </button>
+      <div
+        ref={menuRef}
+        id={menuId}
+        popover="auto"
+        role="menu"
+        aria-label={label}
+        className="studio-menu"
+        onKeyDown={onMenuKeyDown}
+        onClick={(e) => e.stopPropagation()}
+        onPointerMove={(e) => {
+          const item = (e.target as HTMLElement).closest<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+          if (item && document.activeElement !== item) item.focus({ preventScroll: true });
+        }}
+      >
+        {items.map((it, idx) => (
+          <button
+            key={idx}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={it.disabled}
+            data-danger={it.danger ? 'true' : undefined}
+            onClick={() => {
+              if (!it.keepOpen) menuRef.current?.hidePopover();
+              it.onSelect();
+            }}
+          >
+            {it.icon}
+            <span className="truncate">{it.label}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}

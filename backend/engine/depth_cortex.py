@@ -13,10 +13,8 @@ perspective transforms and optional serverless HF Space depth estimation.
 from __future__ import annotations
 
 import logging
-import math
 import os
 import subprocess
-from typing import Any, Dict, Optional
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 logger = logging.getLogger("engine.depth_cortex")

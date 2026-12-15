@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional
 
@@ -115,9 +114,16 @@ class QualityControlAgent(BaseAgent):
 
         # Get reference assets for originality check
         if stage == "QC1":
-            research_assets = await get_latest_asset(job.id, "research_brief")
-            # Would get all research briefs - simplified
-            references = []
+            from backend.vault.repository import get_job_assets
+            research_assets = await get_job_assets(job.id, asset_type="research_brief")
+            for brief in research_assets or []:
+                meta = brief.metadata_json or {}
+                references.append({
+                    "title": str(meta.get("title") or meta.get("topic") or ""),
+                    "description": " ".join(
+                        str(meta.get(k) or "") for k in ("angle", "score_rationale", "description")
+                    ).strip(),
+                })
 
         # Run checks
         results = {}
@@ -262,13 +268,35 @@ class QualityControlAgent(BaseAgent):
             "details": f"Checked {len(platforms)} platforms. Violations: {len(violations)}, Warnings: {len(warnings)}",
         }
 
-    async def _check_av_sync(self, video_path: str, captions: List[Dict]) -> Dict[str, Any]:
-        # Placeholder - would use ffprobe to check audio/video sync
-        return {
-            "verdict": "PASS",
-            "details": "AV sync check not fully implemented - placeholder",
-            "checks": ["duration_match", "caption_timing", "audio_presence"],
-        }
+    async def _check_av_sync(self, video_path: str, captions: Optional[List[Dict]] = None) -> Dict[str, Any]:
+        """Checks the real file: audio present, picture and sound the same length, captions inside the video."""
+        import asyncio
+        import os
+        from backend.engine.delivery_check import check_sound_sync, probe_media
+
+        if not video_path or not os.path.isfile(video_path):
+            return {"verdict": "FAIL", "details": f"Video file not found: {video_path}", "checks": {}}
+        probe = await asyncio.to_thread(probe_media, video_path)
+        if not probe:
+            return {"verdict": "UNCERTAIN", "details": "ffprobe could not read the file", "checks": {}}
+
+        checks: Dict[str, Any] = {"sound_sync": check_sound_sync(probe, None)}
+        duration = float(probe.get("video_duration") or 0.0)
+        timed = [c for c in (captions or []) if isinstance(c, dict) and c.get("end") is not None]
+        if timed:
+            last_end = max(float(c["end"]) for c in timed)
+            checks["caption_timing"] = (
+                {"status": "fail", "detail": f"Captions run to {last_end:.1f}s, past the {duration:.1f}s video"}
+                if last_end > duration + 0.5
+                else {"status": "pass", "detail": f"{len(timed)} captions inside the video"}
+            )
+        else:
+            checks["caption_timing"] = {"status": "not_checked", "detail": "No timed captions given"}
+
+        failed = [k for k, v in checks.items() if v["status"] == "fail"]
+        verdict = "FAIL" if failed else ("PASS" if all(v["status"] == "pass" for v in checks.values()) else "UNCERTAIN")
+        details = "; ".join(f"{k}: {v['detail']}" for k, v in checks.items())
+        return {"verdict": verdict, "details": details, "checks": checks}
 
     async def _check_brand_consistency(self, assets: Dict, brand_guide: Dict) -> Dict[str, Any]:
         # Placeholder for brand consistency checks

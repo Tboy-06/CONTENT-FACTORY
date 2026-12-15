@@ -6,7 +6,10 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const PORT = Number(process.env.PORT || process.env.FRONTEND_PORT || 3000);
-const HOST = process.env.FRONTEND_BIND_HOST || "0.0.0.0";
+// Local-only by default: the studio has no login, so binding to 0.0.0.0 would let
+// anyone on the same Wi-Fi change settings and API keys. Set FRONTEND_BIND_HOST=0.0.0.0
+// only if you deliberately want LAN access.
+const HOST = process.env.FRONTEND_BIND_HOST || "127.0.0.1";
 const BACKEND_PORT = process.env.BACKEND_PORT || "8000";
 
 async function startServer() {

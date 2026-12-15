@@ -2,7 +2,7 @@
 CONTENT-FACTORY: Multi-Task Balanced Dataset Harvester & Director Knowledge Vault Sync
 ----------------------------------------------------------------------------------------
 Designed to construct a 6,000-example instruction-tuning dataset (C:\\cf_training\\dataset.jsonl)
-and populate D:\\CONTENT-FACTORY\\director_vault\\ across 4 specialized production tasks:
+and populate <repo>/director_vault/ across 4 specialized production tasks:
 
 1. editing (Target: 2,500 | 42%):
    Reverse-engineers cut pacing, motion card templates (red_slam_word, stat_counter, 3_item_list, quote_box),
@@ -43,11 +43,13 @@ from typing import List, Dict, Any, Optional, Set, Tuple
 
 import yt_dlp
 
-WORKSPACE_DIR = os.path.abspath(r"C:\cf_training")
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Training data lives outside the repo (D: has little free space); override with CF_TRAINING_DIR.
+WORKSPACE_DIR = os.path.abspath(os.environ.get("CF_TRAINING_DIR", r"C:\cf_training"))
 TEMP_DIR = os.path.join(WORKSPACE_DIR, "temp")
 DATASET_PATH = os.path.join(WORKSPACE_DIR, "dataset.jsonl")
 STATE_PATH = os.path.join(WORKSPACE_DIR, "harvest_state.json")
-VAULT_DIR = os.path.abspath(r"D:\CONTENT-FACTORY\director_vault")
+VAULT_DIR = os.path.join(REPO_ROOT, "director_vault")
 
 os.makedirs(TEMP_DIR, exist_ok=True)
 try:
@@ -57,6 +59,67 @@ except OSError:
     VAULT_DIR = os.path.join(WORKSPACE_DIR, "director_vault_cache")
     for _sub in ("techniques", "hooks", "styles", "sfx"):
         os.makedirs(os.path.join(VAULT_DIR, _sub), exist_ok=True)
+
+# Written by the Studio (backend.engine.assembler.set_active_render_lock) while a video renders:
+# {"pid": ..., "timestamp": ...}. The harvester pauses so the render gets the CPU and RAM.
+ACTIVE_RENDER_LOCK_FILE = os.path.join(TEMP_DIR, "active_render.lock")
+# Stops raw harvesting once dataset.jsonl reaches this size, so it cannot fill C:.
+MAX_DATASET_SIZE_MB = float(os.environ.get("CF_MAX_DATASET_MB", "180"))
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether process `pid` is running (never signals it: os.kill on Windows would end it)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, int(pid))  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def is_active_video_render_running(max_stale_seconds: float = 900.0) -> bool:
+    """True while the Studio is rendering. A lock whose process has exited, or that is older than
+    `max_stale_seconds` (the Studio's own limit), is ignored; the Studio cleans it up itself."""
+    if not os.path.exists(ACTIVE_RENDER_LOCK_FILE):
+        return False
+    try:
+        with open(ACTIVE_RENDER_LOCK_FILE, encoding="utf-8") as f:
+            lock = json.load(f)
+        if not isinstance(lock, dict):
+            lock = {}
+    except (OSError, ValueError):
+        lock = {}
+    try:
+        age = time.time() - float(lock.get("timestamp") or os.path.getmtime(ACTIVE_RENDER_LOCK_FILE))
+    except (OSError, TypeError, ValueError):
+        return False
+    if age > max_stale_seconds:
+        return False
+    try:
+        pid = int(lock.get("pid") or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    return _pid_alive(pid) if pid else True
+
+
+def is_dataset_disk_cap_reached(max_mb: Optional[float] = None) -> bool:
+    """True once dataset.jsonl has reached the size cap."""
+    try:
+        return os.path.getsize(DATASET_PATH) / (1024 * 1024) >= (MAX_DATASET_SIZE_MB if max_mb is None else max_mb)
+    except OSError:
+        return False
 
 # ==============================================================================
 # STRICT ENGINE ENUMS (FFMPEG & TIMELINE ARCHITECTURE)
@@ -618,40 +681,43 @@ def load_harvest_state() -> Dict[str, Any]:
             }
         }
 
-    if os.path.exists(STATE_PATH):
-        try:
-            with open(STATE_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if "houses" in data:
-                    default_state["houses"] = data["houses"]
-                if "total_records" in data:
-                    default_state["total_records"] = data["total_records"]
-                    default_state["counts"]["total"] = data["total_records"]
-                if "target_total" in data:
-                    default_state["target_total"] = max(int(data["target_total"]), TOTAL_CAP)
-                if "milestone_step" in data:
-                    default_state["milestone_step"] = int(data["milestone_step"])
-                if "current_milestone_cap" in data:
-                    default_state["current_milestone_cap"] = int(data["current_milestone_cap"])
-                if "milestone_status" in data:
-                    default_state["milestone_status"] = data["milestone_status"]
-                if "last_harvested_item" in data:
-                    default_state["last_harvested_item"] = data["last_harvested_item"]
-                if "synced_reflexion_keys" in data:
-                    default_state["synced_reflexion_keys"] = data["synced_reflexion_keys"]
-                if "processed_ids" in data:
-                    for task in ("editing", "hooks", "storytelling", "visual_audio"):
-                        task_ids = data.get("processed_ids", {}).get(task, [])
-                        default_state["processed_ids"][task] = set(task_ids)
-                if "counts" in data:
-                    default_state["counts"].update(data["counts"])
-                if "query_indices" in data:
-                    default_state["query_indices"].update(data["query_indices"])
-                if "hf_offsets" in data:
-                    default_state["hf_offsets"].update(data["hf_offsets"])
-                return default_state
-        except Exception as e:
-            print(f"[WARN] Error loading state file ({e}).")
+    for candidate_state in (STATE_PATH, f"{STATE_PATH}.bak"):
+        if os.path.exists(candidate_state):
+            try:
+                with open(candidate_state, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if "houses" in data:
+                        default_state["houses"] = data["houses"]
+                    if "total_records" in data:
+                        default_state["total_records"] = data["total_records"]
+                        default_state["counts"]["total"] = data["total_records"]
+                    if "target_total" in data:
+                        default_state["target_total"] = max(int(data["target_total"]), TOTAL_CAP)
+                    if "milestone_step" in data:
+                        default_state["milestone_step"] = int(data["milestone_step"])
+                    if "current_milestone_cap" in data:
+                        default_state["current_milestone_cap"] = int(data["current_milestone_cap"])
+                    if "milestone_status" in data:
+                        default_state["milestone_status"] = data["milestone_status"]
+                    if "last_harvested_item" in data:
+                        default_state["last_harvested_item"] = data["last_harvested_item"]
+                    if "synced_reflexion_keys" in data:
+                        default_state["synced_reflexion_keys"] = data["synced_reflexion_keys"]
+                    if "processed_ids" in data:
+                        for task in ("editing", "hooks", "storytelling", "visual_audio"):
+                            task_ids = data.get("processed_ids", {}).get(task, [])
+                            default_state["processed_ids"][task] = set(task_ids)
+                    if "counts" in data:
+                        default_state["counts"].update(data["counts"])
+                    if "query_indices" in data:
+                        default_state["query_indices"].update(data["query_indices"])
+                    if "hf_offsets" in data:
+                        default_state["hf_offsets"].update(data["hf_offsets"])
+                    if candidate_state.endswith(".bak"):
+                        print(f"[FAILSAFE] Self-healed {STATE_PATH} from {candidate_state} after power interruption!")
+                    return default_state
+            except Exception as e:
+                print(f"[WARN] Error loading {candidate_state} ({e}); trying fallback...")
 
     return default_state
 
@@ -686,11 +752,41 @@ def save_harvest_state(state: Dict[str, Any]):
         "synced_reflexion_keys": state.get("synced_reflexion_keys", []),
         "last_updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }
+    tmp_path = f"{STATE_PATH}.tmp.{os.getpid()}.{random.getrandbits(32):08x}"
     try:
-        with open(STATE_PATH, "w", encoding="utf-8") as f:
+        import shutil
+        os.makedirs(os.path.dirname(os.path.abspath(STATE_PATH)), exist_ok=True)
+        bak_path = f"{STATE_PATH}.bak"
+        if os.path.exists(STATE_PATH) and os.path.getsize(STATE_PATH) > 10:
+            try:
+                shutil.copy2(STATE_PATH, bak_path)
+            except Exception:
+                pass
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(save_data, f, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        for attempt in range(6):  # Windows refuses the rename while the studio is reading the file
+            try:
+                os.replace(tmp_path, STATE_PATH)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+        if not os.path.exists(bak_path):
+            shutil.copy2(STATE_PATH, bak_path)
     except Exception as e:
         print(f"[WARN] Failed writing harvest state: {e}")
+    finally:
+        if os.path.exists(tmp_path):  # never leave a half-written copy behind
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def record_to_house_quota(
@@ -734,9 +830,14 @@ def record_to_house_quota(
     record["sub_room"] = sub_room
     record["genre"] = genre
 
-    # Append to dataset.jsonl (0 MB temp bloat)
+    # Append to dataset.jsonl with hardware fsync (power-cut safe, 0 MB temp bloat)
     with open(DATASET_PATH, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
 
     # Update counts
     s_data["count"] = s_data.get("count", 0) + 1
@@ -1026,8 +1127,8 @@ def stream_huggingface_batch(state: Dict[str, Any], count_per_cycle: int = 3) ->
     save_harvest_state(state)
     try:
         import sys
-        if r"D:\CONTENT-FACTORY" not in sys.path:
-            sys.path.insert(0, r"D:\CONTENT-FACTORY")
+        if REPO_ROOT not in sys.path:
+            sys.path.insert(0, REPO_ROOT)
         from backend.engine.vault_graph import sync_obsidian_house_dashboards
         sync_obsidian_house_dashboards()
     except Exception as dash_err:
@@ -1151,6 +1252,15 @@ def assemble_spoken_sentences(raw_segments: List[Dict[str, Any]]) -> List[Dict[s
 
 _YT_SUB_429_CONSECUTIVE = 0
 _YT_SUB_429_COOLDOWN_UNTIL = 0.0
+# How many cooldowns in a row ended in another refusal. Each one doubles the next pause
+# (15, 30, 60, then 120 minutes): retrying every 15 minutes only kept YouTube's limit going
+# (Dec 12: no new example for 2+ hours, refused again within 3 requests each time).
+_YT_SUB_COOLDOWN_STREAK = 0
+_YT_SUB_COOLDOWN_STEPS_SECONDS = (900.0, 1800.0, 3600.0, 7200.0)
+
+
+def _subtitle_cooldown_seconds(streak: int) -> float:
+    return _YT_SUB_COOLDOWN_STEPS_SECONDS[min(max(streak, 0), len(_YT_SUB_COOLDOWN_STEPS_SECONDS) - 1)]
 
 
 def is_yt_subtitles_on_cooldown() -> bool:
@@ -1159,7 +1269,7 @@ def is_yt_subtitles_on_cooldown() -> bool:
 
 def extract_subtitles_stream(info: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Extracts genuine spoken dialogue lines from subtitles/captions without downloading video."""
-    global _YT_SUB_429_CONSECUTIVE, _YT_SUB_429_COOLDOWN_UNTIL
+    global _YT_SUB_429_CONSECUTIVE, _YT_SUB_429_COOLDOWN_UNTIL, _YT_SUB_COOLDOWN_STREAK
     if is_yt_subtitles_on_cooldown():
         return []
     all_subs = {**info.get("automatic_captions", {}), **info.get("subtitles", {})}
@@ -1223,6 +1333,7 @@ def extract_subtitles_stream(info: Dict[str, Any]) -> List[Dict[str, Any]]:
                     raw_chunks.append({"start": 0.0, "duration": 3.0, "end": 3.0, "text": clean})
 
         _YT_SUB_429_CONSECUTIVE = 0
+        _YT_SUB_COOLDOWN_STREAK = 0
         return assemble_spoken_sentences(raw_chunks)
     except Exception as e:
         err_s = str(e)
@@ -1230,8 +1341,15 @@ def extract_subtitles_stream(info: Dict[str, Any]) -> List[Dict[str, Any]]:
         if "429" in err_s or "too many requests" in err_s.lower():
             _YT_SUB_429_CONSECUTIVE += 1
             if _YT_SUB_429_CONSECUTIVE >= 3:
-                _YT_SUB_429_COOLDOWN_UNTIL = time.time() + 900.0
-                print("     [YT 429 CIRCUIT BREAKER] 3 consecutive HTTP 429 errors on YouTube subtitles. Auto-skipping YouTube for 15m and continuing via Hugging Face REST Streaming!")
+                pause = _subtitle_cooldown_seconds(_YT_SUB_COOLDOWN_STREAK)
+                _YT_SUB_COOLDOWN_STREAK += 1
+                _YT_SUB_429_CONSECUTIVE = 0
+                _YT_SUB_429_COOLDOWN_UNTIL = time.time() + pause
+                print(
+                    f"     [YT 429 CIRCUIT BREAKER] YouTube refused 3 subtitle downloads in a row "
+                    f"(HTTP 429). Pausing YouTube for {int(pause // 60)} min "
+                    f"(pause #{_YT_SUB_COOLDOWN_STREAK} in a row; each one doubles, up to 2 h)."
+                )
         return []
 
 
@@ -1299,10 +1417,11 @@ def extract_visual_cuts_lowres(url: str, job_id: str) -> List[float]:
                 break
 
         if actual_video and os.path.exists(actual_video):
+            cuts_txt_ffmpeg = cuts_txt.replace("\\", "/")
             cmd = [
                 "ffmpeg", "-y", "-nostdin",
                 "-i", actual_video,
-                "-vf", f"select='gt(scene,0.28)',metadata=print:file={cuts_txt.replace('\\', '/')}",
+                "-vf", f"select='gt(scene,0.28)',metadata=print:file={cuts_txt_ffmpeg}",
                 "-an", "-f", "null", "-"
             ]
             import subprocess
@@ -1353,9 +1472,8 @@ def ask_brain_sync(
     Retries with exponential backoff on Gemini 429 quota errors (sleep 15s, 30s).
     If unresolvable after max_retries, skips cleanly and returns None (zero fake fallbacks).
     """
-    import sys
-    if r"D:\CONTENT-FACTORY" not in sys.path:
-        sys.path.insert(0, r"D:\CONTENT-FACTORY")
+    if REPO_ROOT not in sys.path:
+        sys.path.insert(0, REPO_ROOT)
     from backend.engine.brain import ask_brain
     import asyncio
 
@@ -1896,7 +2014,7 @@ def synthesize_visual_audio_task(
     scene_beats = []
     grade_cycle = ["hard_bw", "teal_split", "amber"]
     sfx_cycle = ["thud.wav", "whoosh.wav", "click.wav", "none"]
-    visual_types = ["forensic_doc", "motion_card", "treated_image", "evidence_board", "map_flyover"]
+    visual_types = ["declassified_scan", "motion_card", "treated_image", "evidence_board", "map_flyover"]
     card_templates = ["red_slam_word", "stat_counter", "3_item_list", "workflow_stepper", "star_badge", "quote_box"]
 
     sample_sentences = sentences[:8] if sentences else [{"text": f"The visual progression of {title} begins here."}]
@@ -1965,7 +2083,7 @@ def synthesize_visual_audio_task(
 
 ## Production Parameters
 - Duration: {duration:.1f}s
-- Visual Schema: treated_image, forensic_doc, map_flyover, evidence_board + motion_card paired beats
+- Visual Schema: treated_image, declassified_scan, map_flyover, evidence_board + motion_card paired beats
 - Color Grades: hard_bw, teal_split, amber
 - Sound Effects: thud.wav, whoosh.wav, click.wav, riser.wav
 
@@ -1999,8 +2117,8 @@ def synthesize_visual_audio_task(
 # ==============================================================================
 
 def get_youtube_api_key() -> Optional[str]:
-    """Reads YouTube Data API key from D:\\CONTENT-FACTORY\\.env or environment."""
-    env_file = r"D:\CONTENT-FACTORY\.env"
+    """Reads YouTube Data API key from the repo's .env or the environment."""
+    env_file = os.path.join(REPO_ROOT, ".env")
     if os.path.exists(env_file):
         with open(env_file, "r", encoding="utf-8") as f:
             for line in f:
@@ -2413,6 +2531,24 @@ def run_continuous_harvest(
     query_pointers = state.get("query_indices", {t: 0 for t in ["editing", "hooks", "storytelling", "visual_audio"]})
 
     while True:
+        # Pause while the Studio renders a video, so the render gets the CPU and RAM.
+        if is_active_video_render_running():
+            if state.get("milestone_status") != "PAUSED_FOR_ACTIVE_RENDER":
+                state["milestone_status"] = "PAUSED_FOR_ACTIVE_RENDER"
+                save_harvest_state(state)
+                print("\n[RENDER PAUSE] A video is rendering in the Studio; waiting for it to finish...")
+            time.sleep(12)
+            continue
+
+        # Stop growing dataset.jsonl past the size cap, so the harvester cannot fill C:.
+        if is_dataset_disk_cap_reached():
+            if state.get("milestone_status") != "PAUSED_AT_SSD_SAFETY_CAP":
+                state["milestone_status"] = "PAUSED_AT_SSD_SAFETY_CAP"
+                save_harvest_state(state)
+                print(f"\n[SIZE CAP] {DATASET_PATH} reached {MAX_DATASET_SIZE_MB:.0f} MB; pausing.")
+            time.sleep(300)
+            continue
+
         total_now = state.get("total_records", state["counts"].get("total", 0))
         master_target = int(state.get("target_total") or TOTAL_CAP)
         milestone_cap = int(state.get("current_milestone_cap") or MILESTONE_STEP)
@@ -2442,20 +2578,25 @@ def run_continuous_harvest(
         state["milestone_status"] = "HARVESTING"
         save_harvest_state(state)
 
-        print(f"\n==================================================================")
+        print("\n==================================================================")
         print(
             f">>> DAEMON CYCLE #{cycle} STARTING "
             f"(Live Progress: {total_now:,} / Milestone {milestone_cap:,} | Master Goal: {master_target:,}) <<<"
         )
-        print(f"==================================================================")
+        print("==================================================================")
 
         # 1. Sync any new Reflexion mistake fixes into HOUSE_5_COPILOT_AND_REFLEXION
         ref_added = sync_reflexion_mistakes(state)
         if ref_added > 0:
             print(f"     [REFLEXION SYNC] Synced +{ref_added} mistake-to-fix records into HOUSE_5")
 
-        # 2. Stream real scene analyses & dialogues via Hugging Face REST API (0 MB disk bloat)
-        hf_added = stream_huggingface_batch(state, count_per_cycle=count_per_task)
+        # 2. Hugging Face text streams (writing prompts, children's stories, Alpaca). Off by
+        # default: none of them is about editing, and prepare_training_set.py drops every row
+        # they produce (~7,300 of 11,000 rows in the Dec 2026 review). Set
+        # CF_HARVEST_HF_STREAMS=1 to turn them back on.
+        hf_added = 0
+        if os.environ.get("CF_HARVEST_HF_STREAMS") == "1":
+            hf_added = stream_huggingface_batch(state, count_per_cycle=count_per_task)
         if hf_added > 0:
             print(f"     [HF REST STREAM] Streamed +{hf_added} real records into Houses 1, 2, 5")
 
@@ -2473,7 +2614,7 @@ def run_continuous_harvest(
             )
 
         total_after = state.get("total_records", state["counts"].get("total", 0))
-        print(f"\n==================================================================")
+        print("\n==================================================================")
         print(f">>> DAEMON CYCLE #{cycle} FINISHED (+{cycle_added + hf_added + ref_added} new examples added) <<<")
         print(f"5-House 2,000,000-Quota Status (Total: {total_after:,} / Milestone: {milestone_cap:,} / Master: {master_target:,}):")
         for h_k, h_v in state.get("houses", {}).items():
@@ -2481,7 +2622,7 @@ def run_continuous_harvest(
             h_tgt = h_v.get("target", 400000)
             h_st = h_v.get("status", "OPEN")
             print(f"  - {h_k:<28}: {h_cnt:>7,} / {h_tgt:>7,} [{h_st}]")
-        print(f"==================================================================")
+        print("==================================================================")
 
         if total_after >= master_target:
             state["milestone_status"] = "COMPLETED_2M"
@@ -2567,7 +2708,7 @@ def main():
 
         temp_files = os.listdir(TEMP_DIR)
         print("\n==================================================================")
-        print(f"VERIFICATION COMPLETE:")
+        print("VERIFICATION COMPLETE:")
         print(f"- Temp directory files remaining: {len(temp_files)} (Must be 0 MB: {len(temp_files) == 0})")
         print(f"- Total records in dataset.jsonl: {state['counts']['total']}")
         print(f"- Techniques notes: {len(os.listdir(os.path.join(VAULT_DIR, 'techniques')))}")
@@ -2624,5 +2765,61 @@ def main():
                 harvest_video_entry(item["url"], task=t, sample_visual_cuts=args.visual_cuts, state=state)
 
 
+class _CappedLog:
+    """Where print() goes when the harvester runs without a console (pythonw at startup).
+
+    There, sys.stdout is None and every message was thrown away, so a harvester that ran
+    for hours without adding anything gave no clue why. Keeps the newest ~2 MB in
+    harvester.log and the previous ~2 MB in harvester.log.1 (never more than ~4 MB).
+    """
+
+    MAX_BYTES = 2 * 1024 * 1024
+
+    def __init__(self, path: str):
+        self.path = path
+        self._fh = None
+        self._open()
+
+    def _open(self):
+        if self._fh:
+            self._fh.close()
+        self._fh = open(self.path, "a", encoding="utf-8", errors="replace", buffering=1)
+
+    def write(self, text: str) -> int:
+        try:
+            if self._fh.tell() > self.MAX_BYTES:
+                self._fh.close()
+                try:
+                    os.replace(self.path, self.path + ".1")
+                except OSError:
+                    pass  # .1 is open elsewhere: keep writing to this file and try again later
+                finally:
+                    self._open()  # never leave the log closed
+            stamp = time.strftime("%H:%M:%S ")
+            lines = text.split("\n")
+            out = "\n".join((stamp + ln) if ln.strip() else ln for ln in lines)
+            return self._fh.write(out)
+        except Exception:
+            return 0
+
+    def flush(self):
+        try:
+            self._fh.flush()
+        except Exception:
+            pass
+
+
+def _log_to_file_without_console() -> None:
+    if sys.stdout is None or sys.stderr is None:
+        os.makedirs(WORKSPACE_DIR, exist_ok=True)
+        sink = _CappedLog(os.path.join(WORKSPACE_DIR, "harvester.log"))
+        if sys.stdout is None:
+            sys.stdout = sink
+        if sys.stderr is None:
+            sys.stderr = sink
+        print(f"\n===== harvester started (pid {os.getpid()}) =====")
+
+
 if __name__ == "__main__":
+    _log_to_file_without_console()
     main()

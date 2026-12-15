@@ -13,6 +13,9 @@ ENV/
 *.env
 vault.db
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 *.sqlite3
 
 # Generated Media & Temp
@@ -42,3 +45,15 @@ director_vault/styles/
 director_vault/sfx/
 director_vault/scripts/
 director_vault/mistakes/
+
+# Personal studio preferences learned while using the app (local only)
+director_vault/user_preferences.json
+director_vault/user_preferences.json.bak
+
+# Antigravity editor state
+.antigravity/
+frontend/.antigravity/
+
+# Crash-safe write temp files
+*.tmp.*
+*.part

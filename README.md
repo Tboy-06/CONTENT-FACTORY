@@ -248,6 +248,13 @@ All Studio pages and external automations communicate via FastAPI REST endpoints
 | `/api/copilot/harvester/continue-milestone` | `POST` | Unlock the next `100,000`-record harvester checkpoint toward the `2,000,000` master goal |
 | `/api/copilot/openrouter-capabilities` | `GET` | Live OpenRouter zero-cost (`$0.00` `:free`) model scanner across text, vision, and speech |
 
+### Driving the studio from Antigravity or Claude
+
+`backend/mcp_server.py` is an MCP server: an assistant such as Antigravity, Claude Code or
+the Claude desktop app can start videos, swap pictures and lines, and render the full video
+through the endpoints above. Setup and the list of tools are in
+[docs/mcp-server.md](docs/mcp-server.md).
+
 ---
 
 ## 🛡️ Hardware & Zero-Cost Guardrails

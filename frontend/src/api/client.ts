@@ -1,6 +1,21 @@
-import { QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryClient } from '@tanstack/react-query';
+import { toast } from '../components/Toaster';
+
+/** What an action says when it finishes or fails (shown as a toast). */
+type ToastMeta = { success?: string; error?: string };
 
 export const queryClient = new QueryClient({
+  // Actions that declare `meta` report their outcome; Review used to swallow failures.
+  mutationCache: new MutationCache({
+    onSuccess: (_data, _vars, _ctx, mutation) => {
+      const meta = mutation.options.meta as ToastMeta | undefined;
+      if (meta?.success) toast(meta.success);
+    },
+    onError: (err, _vars, _ctx, mutation) => {
+      const meta = mutation.options.meta as ToastMeta | undefined;
+      if (meta?.error) toast(meta.error, { tone: 'error', detail: err instanceof Error ? err.message : String(err) });
+    },
+  }),
   defaultOptions: {
     queries: {
       retry: 1,
@@ -9,10 +24,35 @@ export const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Throws an Error carrying the backend's own message (FastAPI `detail`) so the UI
+ * can show *why* a request failed instead of a generic "POST ... failed".
+ */
+async function ensureOk(res: Response, method: string, url: string): Promise<Response> {
+  if (res.ok) return res;
+  let detail = '';
+  try {
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text);
+      const d = parsed?.detail ?? parsed?.message ?? parsed?.error;
+      detail = typeof d === 'string' ? d : d ? JSON.stringify(d) : text;
+    } catch {
+      detail = text;
+    }
+  } catch {
+    // body unreadable; fall back to the status text below
+  }
+  const reason = (detail || res.statusText || 'Request failed').slice(0, 300);
+  const err = new Error(`${reason} (${method} ${url} → ${res.status})`) as Error & { status?: number; detail?: string };
+  err.status = res.status;
+  err.detail = detail;
+  throw err;
+}
+
 export const api = {
   get: async (url: string) => {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`GET ${url} failed`);
+    const res = await ensureOk(await fetch(url), 'GET', url);
     return res.json();
   },
   post: async (url: string, body?: any) => {
@@ -21,7 +61,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) throw new Error(`POST ${url} failed`);
+    await ensureOk(res, 'POST', url);
     return res.json();
   },
   put: async (url: string, body?: any) => {
@@ -30,14 +70,14 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) throw new Error(`PUT ${url} failed`);
+    await ensureOk(res, 'PUT', url);
     return res.json();
   },
   delete: async (url: string) => {
     const res = await fetch(url, {
       method: 'DELETE',
     });
-    if (!res.ok) throw new Error(`DELETE ${url} failed`);
+    await ensureOk(res, 'DELETE', url);
     return res.json();
   },
   upload: async (url: string, formData: FormData) => {
@@ -45,7 +85,7 @@ export const api = {
       method: 'POST',
       body: formData,
     });
-    if (!res.ok) throw new Error(`UPLOAD ${url} failed`);
+    await ensureOk(res, 'UPLOAD', url);
     return res.json();
   }
 };
@@ -104,6 +144,14 @@ export interface DirectorChatResponse {
   executed_actions: any[];
   video_url?: string;
   job_id?: number;
+  learned_memory?: {
+    learned: boolean;
+    source?: string;
+    rule_file?: string;
+    lesson?: string;
+    occurrences?: number;
+    active_preferences?: Record<string, any>;
+  } | null;
 }
 
 export function useAnalyzeVideo() {
@@ -146,6 +194,9 @@ export function useDirectorChat() {
       if (data.executed_actions && data.executed_actions.length > 0) {
         queryClient.invalidateQueries({ queryKey: ['jobs'] });
       }
+      if (data.learned_memory?.learned) {
+        queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+      }
     }
   });
 }
@@ -179,6 +230,7 @@ export function useCreateJob() {
 
 export function useCreateInstantJob() {
   return useMutation({
+    meta: { success: 'Video started', error: 'The video could not be started' },
     mutationFn: async ({
       topic,
       voice,
@@ -187,7 +239,8 @@ export function useCreateInstantJob() {
       duration,
       genre,
       preview_sample = false,
-      engine_mode = 'auto'
+      engine_mode = 'auto',
+      custom_script
     }: {
       topic: string;
       voice?: string;
@@ -197,6 +250,7 @@ export function useCreateInstantJob() {
       genre?: string;
       preview_sample?: boolean;
       engine_mode?: string;
+      custom_script?: string;
     }) => {
       const data = await api.post('/api/jobs/instant', {
         topic,
@@ -206,7 +260,8 @@ export function useCreateInstantJob() {
         duration,
         genre,
         preview_sample,
-        engine_mode
+        engine_mode,
+        custom_script
       });
       return data;
     }
@@ -245,10 +300,12 @@ export function useClearCache() {
 
 export function useRerollVisual() {
   return useMutation({
-    mutationFn: async ({ jobId, sceneIndex, customPrompt, stylePreset }: { jobId: string | number, sceneIndex: number, customPrompt?: string, stylePreset?: string }) => {
+    meta: { success: 'Shot changed and the video re-rendered', error: 'The shot could not be changed' },
+    mutationFn: async ({ jobId, sceneIndex, customPrompt, searchQuery, stylePreset }: { jobId: string | number, sceneIndex: number, customPrompt?: string, searchQuery?: string, stylePreset?: string }) => {
       return await api.post(`/api/jobs/${jobId}/reroll-visual`, {
         scene_index: sceneIndex,
         custom_prompt: customPrompt,
+        search_query: searchQuery,
         style_preset: stylePreset,
       });
     },
@@ -260,6 +317,7 @@ export function useRerollVisual() {
 
 export function useRegenerateAudio() {
   return useMutation({
+    meta: { success: 'Voiceover re-recorded', error: 'The voiceover could not be re-recorded' },
     mutationFn: async ({ jobId, voice, scenes }: { jobId: string | number, voice?: string, scenes?: any[] }) => {
       return await api.post(`/api/jobs/${jobId}/regenerate-audio`, {
         voice,
@@ -287,6 +345,7 @@ export function useUploadAnchor() {
 
 export function useUploadCustomSceneMedia() {
   return useMutation({
+    meta: { success: 'Picture placed in the shot', error: 'The picture could not be used' },
     mutationFn: async ({ jobId, sceneIndex, file }: { jobId: string | number, sceneIndex: number, file: File }) => {
       const formData = new FormData();
       formData.append('file', file);
@@ -300,6 +359,7 @@ export function useUploadCustomSceneMedia() {
 
 export function usePublishJob() {
   return useMutation({
+    meta: { success: 'Publishing pack ready', error: 'The publishing pack could not be made' },
     mutationFn: async ({ jobId, platforms }: { jobId: string | number, platforms: string[] }) => {
       return await api.post(`/api/jobs/${jobId}/publish`, { platforms });
     },
@@ -322,6 +382,7 @@ export function useDeleteJobTemp() {
 
 export function useDeleteJob() {
   return useMutation({
+    meta: { success: 'Video deleted', error: 'The video could not be deleted' },
     mutationFn: async (jobId: string | number) => {
       return await api.delete(`/api/jobs/${jobId}`);
     },
@@ -427,6 +488,7 @@ export function useJobThumbnails(jobId?: string | number) {
 
 export function useRegenerateThumbnails() {
   return useMutation({
+    meta: { success: 'Thumbnails remade', error: 'The thumbnails could not be remade' },
     mutationFn: async (jobId: string | number) => {
       return (await api.post(`/api/jobs/${jobId}/thumbnails/generate`)) as ThumbnailPackage;
     },
@@ -476,6 +538,15 @@ export interface LearnedRulesResponse {
   status: string;
   total_rules: number;
   rules: LearnedRule[];
+  preferences?: {
+    max_headline_words?: number | null;
+    max_beat_duration?: number | null;
+    preferred_grade?: string | null;
+    preferred_voice?: string | null;
+    banned_templates?: string[];
+    custom_directives?: string[];
+    updated_at?: string | null;
+  };
 }
 
 export function useLearnedRules(topic?: string) {
@@ -523,6 +594,14 @@ export interface HouseQuotasResponse {
     counts?: Record<string, number>;
     houses: Record<string, HouseQuota>;
     last_updated?: string;
+    /** Rows training can use after repeats and off-topic rows are left out. */
+    /** The count over time, recorded by the studio (oldest first; t in epoch seconds). */
+    history?: { t: number; rows: number; usable: number }[];
+    usable?: {
+      usable_total: number;
+      usable_by_house: Record<string, number>;
+      left_out: Record<string, number>;
+    };
   };
 }
 
@@ -654,6 +733,7 @@ export function useManifestHistory(jobId?: string | number) {
 
 export function useRollbackManifest() {
   return useMutation({
+    meta: { success: 'Undone: the earlier version is back', error: 'The undo did not work' },
     mutationFn: async ({
       jobId,
       version,
@@ -757,10 +837,185 @@ export function useJobPublishingKit(jobId?: string | number) {
   });
 }
 
+// Fingerprint of a finished 20s sample (null while rendering or when files are missing).
+// Keyed under 'jobs' so any job refresh also refreshes it.
+export function usePreviewFingerprint(jobId?: string | number, enabled = true) {
+  return useQuery({
+    queryKey: ['jobs', String(jobId ?? ''), 'preview-fingerprint'],
+    queryFn: async (): Promise<string | null> => {
+      if (!jobId) return null;
+      const detail: { preview_fingerprint?: string | null } = await api.get(`/api/jobs/${jobId}`);
+      return detail?.preview_fingerprint ?? null;
+    },
+    enabled: Boolean(jobId) && enabled,
+  });
+}
+
 export function useRenderFullDocumentary() {
   return useMutation({
+    meta: { success: 'Full video render started', error: 'The full render could not start' },
+    // previewFingerprint identifies the exact sample the user reviewed; the backend
+    // refuses the full render if the sample changed since.
+    mutationFn: async ({ jobId, previewFingerprint }: { jobId: string | number; previewFingerprint: string }) => {
+      return await api.post(`/api/jobs/${jobId}/render-full`, { preview_fingerprint: previewFingerprint });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+}
+
+export interface FailsafeStatus {
+  status: string;
+  ac_direct_mode: boolean;
+  sqlite_wal_full_sync: boolean;
+  atomic_json_backups: boolean;
+  stage_checkpoint_resume?: boolean;
+  harvest_state_backup_ready?: boolean;
+  render_lock_active?: boolean;
+  last_boot_check?: string | null;
+  repaired_files?: string[];
+  resumed_jobs?: number[];
+}
+
+export function useFailsafeStatus() {
+  return useQuery({
+    queryKey: ['failsafe-status'],
+    queryFn: async (): Promise<FailsafeStatus> => {
+      return await api.get('/api/system/failsafe');
+    },
+    refetchInterval: 20000,
+  });
+}
+
+export function useTeachDirectorRule() {
+  return useMutation({
+    mutationFn: async ({
+      lesson_rule,
+      context_topic = 'Global Studio Preference',
+      category = 'user_preference',
+    }: {
+      lesson_rule: string;
+      context_topic?: string;
+      category?: string;
+    }) => {
+      return await api.post('/api/copilot/log-mistake', {
+        lesson_rule,
+        context_topic,
+        category,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export function useDeleteLearnedRule() {
+  return useMutation({
+    mutationFn: async (ruleFile: string) => {
+      return await api.delete(`/api/copilot/learned-rules/${encodeURIComponent(ruleFile)}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export function useRejectAndRedoJob() {
+  return useMutation({
+    mutationFn: async ({
+      jobId,
+      reason,
+      auto_redo = true,
+    }: {
+      jobId: string | number;
+      reason: string;
+      auto_redo?: boolean;
+    }) => {
+      return await api.post(`/api/jobs/${jobId}/reject`, { reason, auto_redo });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export interface LocalEngineStatus {
+  id: string;
+  name: string;
+  state: 'ready' | 'sleeping' | 'missing';
+  detail: string;
+}
+
+export function useLocalEngines() {
+  return useQuery({
+    queryKey: ['local-engines'],
+    queryFn: async (): Promise<{ status: string; engines: LocalEngineStatus[] }> => {
+      return await api.get('/api/system/local-engines');
+    },
+    refetchInterval: 30000,
+  });
+}
+
+export function useTestConnection() {
+  return useMutation({
+    mutationFn: async ({
+      provider,
+      api_key,
+    }: {
+      provider: 'ollama' | 'gemini' | 'openrouter' | 'huggingface' | 'pexels' | 'moonshot';
+      api_key?: string;
+    }): Promise<{ status: 'ok' | 'missing' | 'error'; provider: string; detail: string; latency_ms: number }> => {
+      return await api.post('/api/settings/test-connection', { provider, api_key });
+    },
+  });
+}
+
+export function useUpdateLearnedPreferences() {
+  return useMutation({
+    mutationFn: async (updates: {
+      max_headline_words?: number | null;
+      max_beat_duration?: number | null;
+      preferred_grade?: string | null;
+      preferred_voice?: string | null;
+      banned_templates?: string[] | null;
+      custom_directives?: string[] | null;
+    }) => {
+      return await api.put('/api/copilot/preferences', updates);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['learned-rules'] });
+    },
+  });
+}
+
+export function useVoicePreview() {
+  return useMutation({
+    mutationFn: async (voice: string): Promise<{ status: string; voice: string; audio_url: string }> => {
+      return await api.get(`/api/jobs/voice-preview?voice=${encodeURIComponent(voice)}`);
+    },
+  });
+}
+
+export function useCancelJob() {
+  return useMutation({
+    meta: { success: 'Video stopped', error: 'The video could not be stopped' },
     mutationFn: async (jobId: string | number) => {
-      return await api.post(`/api/jobs/${jobId}/render-full`);
+      return await api.post(`/api/jobs/${jobId}/cancel`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    },
+  });
+}
+
+export function useRetryJob() {
+  return useMutation({
+    meta: { success: 'Resuming from the last saved step', error: 'The video could not be resumed' },
+    mutationFn: async (jobId: string | number) => {
+      return await api.post(`/api/jobs/${jobId}/retry`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] });

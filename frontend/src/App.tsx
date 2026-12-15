@@ -1,39 +1,67 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Routes, Route, useNavigate, useLocation, Link } from 'react-router-dom';
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
+import { Button } from './components/ui';
+import { Toaster } from './components/Toaster';
+import { CommandPalette } from './components/CommandPalette';
 import {
   LayoutDashboard,
   PlusCircle,
   AlignEndHorizontal,
   Vault as VaultIcon,
-  Bot,
+  Database,
   Settings as SettingsIcon,
-  Menu,
-  HardDrive,
-  Trash2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Sun,
   Moon,
-  RotateCcw,
-  SlidersHorizontal,
   Target,
+  Plus,
   X
 } from 'lucide-react';
 import { useConnectivity } from './lib/connectivity';
-import { useCacheStatus, useClearCache, useJobs } from './api/client';
-import Create from './pages/Create';
-import Copilot from './pages/Copilot';
-import Pipeline from './pages/Pipeline';
-import QC1 from './pages/QC1';
-import Vault from './pages/Vault';
-import Settings from './pages/Settings';
-import Dashboard from './pages/Dashboard';
-import Agents from './pages/Agents';
-import Privacy from './pages/Privacy';
-import Terms from './pages/Terms';
+import { useJobs } from './api/client';
+// Each page is loaded on first visit instead of all in one 560 KB bundle.
+const Create = lazy(() => import('./pages/Create'));
+const Copilot = lazy(() => import('./pages/Copilot'));
+const Pipeline = lazy(() => import('./pages/Pipeline'));
+const QC1 = lazy(() => import('./pages/QC1'));
+const Vault = lazy(() => import('./pages/Vault'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Training = lazy(() => import('./pages/Training'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const Terms = lazy(() => import('./pages/Terms'));
 
-export type StudioTheme = 'light-glass' | 'dark-glass' | 'classic-dark';
+export type StudioTheme = 'light-glass' | 'dark-glass';
 
-const NavItem = ({ to, icon: Icon, label, badgeCount, isCollapsed, isLightGlass, onNavigate }: any) => {
+const STAGE_STEP_NUMBER: Record<string, string> = {
+  IDEA: '1/4',
+  RESEARCH: '1/4',
+  SCRIPT: '1/4',
+  AUDIO: '2/4',
+  PLATES: '3/4',
+  VIDEO: '4/4',
+  FFMPEG: '4/4'
+};
+
+/** An address the studio has no page for used to render an empty main area. */
+const PageNotFound = ({ onHome }: { onHome: () => void }) => {
+  const location = useLocation();
+  return (
+    <div className="glass-panel p-8 flex flex-col items-start gap-3 max-w-[560px]">
+      <h1 className="page-title">Page not found</h1>
+      <p className="text-[13px] text-[var(--mu)]">
+        The studio has no page at <span className="timecode text-[var(--tx)]">{location.pathname}</span>
+      </p>
+      <Button type="button" variant="secondary" onClick={onHome}>
+        Go to Overview
+      </Button>
+    </div>
+  );
+};
+
+const NavItem = ({ to, icon: Icon, label, badgeCount, isCollapsed, onNavigate }: any) => {
   const location = useLocation();
   const isActive =
     to === '/'
@@ -45,32 +73,18 @@ const NavItem = ({ to, icon: Icon, label, badgeCount, isCollapsed, isLightGlass,
       aria-current={isActive ? 'page' : undefined}
       onClick={() => onNavigate(to)}
       title={isCollapsed ? label : undefined}
-      className={`w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-xl cursor-pointer transition-all border ${
+      className={`w-full text-left flex items-center justify-between gap-2 px-2.5 h-8 rounded-md cursor-pointer transition-colors ${
         isActive
-          ? isLightGlass
-            ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-            : 'bg-slate-800/90 text-white border-slate-700 shadow-sm'
-          : isLightGlass
-          ? 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent'
-          : 'text-slate-400 hover:text-white hover:bg-slate-900/60 border-transparent'
+          ? 'nav-active text-[var(--tx)] font-medium'
+          : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl)]'
       }`}
     >
-      <span className="flex items-center gap-3 min-w-0">
-        <Icon size={17} className="shrink-0" />
-        {!isCollapsed && <span className="whitespace-nowrap font-medium text-xs truncate">{label}</span>}
+      <span className="flex items-center gap-2.5 min-w-0">
+        <Icon size={16} strokeWidth={1.5} className={`shrink-0 ${isActive ? 'text-[var(--tx)]' : ''}`} />
+        {!isCollapsed && <span className="whitespace-nowrap text-[13px] truncate">{label}</span>}
       </span>
       {!isCollapsed && badgeCount !== undefined && badgeCount > 0 && (
-        <span
-          className={`font-mono text-[10px] font-bold px-1.5 py-0.2 rounded-md shrink-0 ${
-            isActive
-              ? 'bg-white/20 text-white'
-              : isLightGlass
-              ? 'bg-slate-200/90 text-slate-700'
-              : 'bg-slate-800 text-slate-300 border border-slate-700'
-          }`}
-        >
-          {badgeCount}
-        </span>
+        <span className="font-mono text-[11px] text-[var(--mu)] shrink-0">{badgeCount}</span>
       )}
     </button>
   );
@@ -96,50 +110,58 @@ export default function App() {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [theme, setTheme] = useState<StudioTheme>(() => {
     try {
-      const saved = localStorage.getItem('cf_studio_theme') as StudioTheme | null;
-      return saved || 'light-glass';
+      const saved = localStorage.getItem('cf_studio_theme');
+      return saved === 'light-glass' ? 'light-glass' : 'dark-glass';
     } catch {
-      return 'light-glass';
+      return 'dark-glass';
     }
   });
   const [globalSearch, setGlobalSearch] = useState('');
   const mainWorkspaceRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const isOnline = useConnectivity();
-  const { data: cache } = useCacheStatus();
   const { data: navJobs = [] } = useJobs();
-  const clearCacheMutation = useClearCache();
+
+  const activeRenderJobs = navJobs.filter(
+    (j: any) =>
+      (j.status === 'RUNNING' || j.status === 'PENDING' || j.status === 'QUEUED') &&
+      j.current_stage !== 'QC1' &&
+      j.current_stage !== 'READY_TO_PUBLISH' &&
+      j.current_stage !== 'PUBLISHED' &&
+      j.current_stage !== 'COMPLETED'
+  );
+  const activeRenderJob = activeRenderJobs[0] || null;
 
   const pipelineAlertCount = navJobs.filter(
     (j: any) =>
       j.current_stage === 'QC1' ||
       j.status === 'AWAITING_APPROVAL' ||
-      j.status === 'RUNNING'
-  ).length;
-  const vaultReadyCount = navJobs.filter(
-    (j: any) =>
-      j.status === 'COMPLETED' ||
-      j.status === 'PUBLISHED' ||
-      j.current_stage === 'QC1' ||
-      j.current_stage === 'READY_TO_PUBLISH'
+      (j.status === 'RUNNING' && j.current_stage !== 'PUBLISHED')
   ).length;
 
   const activeRoomName = location.pathname.startsWith('/create')
-    ? 'Production Deck'
-    : location.pathname.startsWith('/copilot')
-    ? 'Niche Scorer'
+    ? 'Create'
+    : location.pathname.startsWith('/niche-scorer')
+    ? 'Niche scorer'
     : location.pathname.startsWith('/pipeline')
-    ? 'Render Pipeline'
-    : location.pathname.startsWith('/qc1')
-    ? 'QC1 Studio'
+    ? 'Pipeline'
+    : location.pathname.startsWith('/review')
+    ? 'Review'
     : location.pathname.startsWith('/vault')
-    ? 'Director Vault'
-    : location.pathname.startsWith('/agents')
-    ? 'Signal Topology'
+    ? 'Vault'
+    : location.pathname.startsWith('/training')
+    ? 'Training'
     : location.pathname.startsWith('/settings')
-    ? 'Control Center'
-    : 'Command Center';
+    ? 'Settings'
+    : location.pathname.startsWith('/privacy')
+    ? 'Privacy'
+    : location.pathname.startsWith('/terms')
+    ? 'Terms'
+    : location.pathname === '/'
+    ? 'Overview'
+    : 'Page not found';
 
   useEffect(() => {
     syncColorSchemeMeta(theme);
@@ -148,13 +170,28 @@ export default function App() {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'cf_studio_theme' && e.newValue) {
-        const next = e.newValue as StudioTheme;
+        const next: StudioTheme = e.newValue === 'light-glass' ? 'light-glass' : 'dark-glass';
         setTheme(next);
         syncColorSchemeMeta(next);
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // "/" searches the page (Ctrl+K opens the palette, see CommandPalette)
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+      if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const transitionNavigate = useCallback(
@@ -193,124 +230,68 @@ export default function App() {
   }, []);
 
   const isLightGlass = theme === 'light-glass';
-  const isClassic = theme === 'classic-dark';
+
+  useEffect(() => {
+    document.title = `${activeRoomName} | Content Factory`;
+  }, [activeRoomName]);
 
   return (
     <div
-      className={`grid h-screen w-full overflow-hidden transition-all duration-200 ${
-        isCollapsed ? 'grid-cols-[68px_1fr]' : 'grid-cols-[216px_1fr]'
-      }`}
+      className="grid h-screen w-full overflow-hidden"
+      style={{ gridTemplateColumns: isCollapsed ? '56px 1fr' : '232px 1fr' }}
     >
-      {/* Sidebar */}
-      <aside
-        className={`p-3 flex flex-col gap-1.5 overflow-y-auto h-full z-20 transition-colors ${
-          isLightGlass
-            ? 'border-r border-white/80 bg-white/55 backdrop-blur-2xl text-slate-800'
-            : 'border-r border-slate-800/80 bg-[#090d16]/90 backdrop-blur-2xl text-slate-200'
-        }`}
-      >
-        <div
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          className={`flex items-center gap-2.5 p-2 rounded-xl cursor-pointer mb-2 transition-colors ${
-            isLightGlass ? 'hover:bg-white/70' : 'hover:bg-slate-900'
-          }`}
-          title="Toggle sidebar"
-        >
-          <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center shrink-0 shadow-sm">
-            <Menu size={15} color="white" />
-          </div>
+      <aside className="flex flex-col h-full overflow-y-auto z-20 border-r border-[var(--ln)] bg-[var(--bg)]">
+        {/* Brand row shares the header's height so the two hairlines meet in one line */}
+        <div className="flex items-center gap-2.5 px-4 h-13 shrink-0 border-b border-[var(--ln)]">
+          <span className="brand-mark" aria-hidden="true">
+            <span className="tally" data-state="live" />
+          </span>
           {!isCollapsed && (
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`font-bold text-xs tracking-wider uppercase whitespace-nowrap ${
-                  isLightGlass ? 'text-slate-900' : 'text-white'
-                }`}
-              >
-                Content Factory
-              </span>
-            </div>
+            <span className="text-[14px] font-medium tracking-[-0.005em] text-[var(--tx)] whitespace-nowrap">
+              Content Factory
+            </span>
           )}
         </div>
 
-        <NavItem to="/" icon={LayoutDashboard} label="Dashboard" isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
-        <NavItem to="/create" icon={PlusCircle} label="Create Video" isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
-        <NavItem to="/copilot" icon={Target} label="Niche Scorer" isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
-        <NavItem to="/pipeline" icon={AlignEndHorizontal} label="Pipeline" badgeCount={pipelineAlertCount} isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
-        <NavItem to="/vault" icon={VaultIcon} label="Director Vault" badgeCount={vaultReadyCount} isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
-        <NavItem to="/agents" icon={Bot} label="Agents" isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
-        <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} isLightGlass={isLightGlass} onNavigate={transitionNavigate} />
+        <nav aria-label="Studio" className="flex flex-col gap-0.5 px-2 pt-3">
 
-        <div
-          className={`mt-auto flex flex-col gap-2 pt-3 border-t text-[11px] ${
-            isLightGlass ? 'border-slate-200/80 text-slate-500' : 'border-slate-800 text-slate-500'
-          }`}
-        >
-          {!isCollapsed && (
-            <div className="flex items-center justify-between px-1">
-              <Link to="/privacy" className="hover:underline">Privacy</Link>
-              <span>·</span>
-              <Link to="/terms" className="hover:underline">Terms & Conditions</Link>
-            </div>
-          )}
-          <div className="flex gap-2 items-center p-1 whitespace-nowrap">
-            <div
-              className={`w-6 h-6 rounded-lg border flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                isLightGlass
-                  ? 'bg-white border-slate-200 text-slate-800 shadow-2xs'
-                  : 'bg-slate-800 border-slate-700 text-slate-200'
-              }`}
-            >
-              CF
-            </div>
-            {!isCollapsed && (
-              <div className={`truncate text-[11px] font-medium ${isLightGlass ? 'text-slate-700' : 'text-slate-400'}`}>
-                Production Studio
-              </div>
-            )}
-          </div>
+        <NavItem to="/" icon={LayoutDashboard} label="Overview" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/create" icon={PlusCircle} label="Create" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/niche-scorer" icon={Target} label="Niche scorer" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/pipeline" icon={AlignEndHorizontal} label="Pipeline" badgeCount={pipelineAlertCount} isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/vault" icon={VaultIcon} label="Vault" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        <NavItem to="/training" icon={Database} label="Training" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+        </nav>
+
+        <div className="mt-auto flex flex-col gap-0.5 px-2 pb-3">
+          <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
+          <button
+            type="button"
+            onClick={() => setIsCollapsed(!isCollapsed)}
+            className="w-full flex items-center gap-2.5 px-2.5 h-8 rounded-md cursor-pointer text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl)] transition-colors"
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!isCollapsed}
+            title={isCollapsed ? 'Expand sidebar' : undefined}
+          >
+            {isCollapsed ? <PanelLeftOpen size={16} strokeWidth={1.5} /> : <PanelLeftClose size={16} strokeWidth={1.5} />}
+            {!isCollapsed && <span className="text-[13px]">Collapse</span>}
+          </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex flex-col min-w-0 h-full overflow-hidden relative">
-        {/* 01 | TOP COMMAND HEADER */}
-        <header
-          className={`flex items-center justify-between gap-4 px-6 py-3 z-20 shrink-0 transition-colors ${
-            isLightGlass
-              ? 'border-b border-white/80 bg-white/60 backdrop-blur-xl'
-              : 'border-b border-slate-800/80 bg-[#090d16]/85 backdrop-blur-xl'
-          }`}
-        >
-          {/* Left: Brand Title & Micro Badge */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-red-600 flex items-center justify-center text-white font-bold text-xs shadow-xs">
-              CF
-            </div>
-            <span className={`font-bold text-sm tracking-tight ${isLightGlass ? 'text-slate-900' : 'text-white'}`}>
-              CONTENT-FACTORY
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider border ${
-                isLightGlass
-                  ? 'bg-slate-200/80 text-slate-700 border-white'
-                  : 'bg-slate-800 text-slate-300 border-slate-700'
-              }`}
-            >
-              {activeRoomName}
-            </span>
+        <header className="flex items-center justify-between gap-4 px-8 h-13 z-20 shrink-0 border-b border-[var(--ln)] bg-[var(--page)]">
+          <div className="flex items-center gap-2 text-[13px] text-[var(--mu)] whitespace-nowrap">
+            <span>Studio</span>
+            <span className="text-[var(--faint)]" aria-hidden="true">/</span>
+            <span className="text-[var(--tx)] font-medium">{activeRoomName}</span>
           </div>
 
-          {/* Center: Global Frosted Search Input */}
-          <search aria-label="Global studio search" className="flex-1 max-w-md mx-2">
-            <div
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl border transition-all ${
-                isLightGlass
-                  ? 'bg-white/75 border-white shadow-inner text-slate-800 focus-within:bg-white focus-within:border-blue-400'
-                  : 'bg-slate-900/80 border-slate-700/80 text-slate-200 focus-within:border-blue-500'
-              }`}
-            >
-              <Search size={14} className={isLightGlass ? 'text-slate-400' : 'text-slate-500'} />
+          <search aria-label="Search the studio" className="flex-1 max-w-md mx-2">
+            <div className="flex items-center gap-2 px-3 h-8 rounded-md border border-[var(--input-border)] bg-[var(--input-bg)] text-[var(--tx)] focus-within:border-[var(--ac)] transition-colors">
+              <Search size={14} className="text-[var(--faint)] shrink-0" />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={globalSearch}
                 onChange={(e) => {
@@ -318,170 +299,144 @@ export default function App() {
                   window.dispatchEvent(new CustomEvent('cf-global-search', { detail: e.target.value }));
                   if (location.pathname !== '/') navigate('/');
                 }}
-                placeholder="Search jobs, assets or reflexion rules..."
-                className="w-full bg-transparent text-xs outline-none placeholder:text-slate-400"
+                placeholder="Search jobs, assets, and rules"
+                aria-label="Search jobs, assets, and rules"
+                className="w-full bg-transparent text-[13px] outline-none placeholder:text-[var(--faint)]"
               />
-              {globalSearch && (
+              {globalSearch ? (
                 <button
                   type="button"
                   onClick={() => {
                     setGlobalSearch('');
                     window.dispatchEvent(new CustomEvent('cf-global-search', { detail: '' }));
                   }}
-                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                  title="Clear search"
+                  className="grid place-items-center w-6 h-6 -mr-1.5 rounded text-[var(--faint)] hover:text-[var(--tx)] cursor-pointer"
+                  aria-label="Clear search"
                 >
                   <X size={13} />
                 </button>
+              ) : (
+                <kbd
+                  title="Press / to search this page, Ctrl+K to go anywhere"
+                  className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[var(--gl2)] border border-[var(--ln)] font-mono text-[11px] text-[var(--faint)] leading-none shrink-0"
+                >
+                  /
+                </kbd>
               )}
             </div>
           </search>
 
-          {/* Right: Theme Switcher (Light Glass / Dark Glass / Classic Revert) + Telemetry + Avatar */}
-          <div className="flex items-center gap-2.5 text-xs">
-            {/* 3-Way Theme Toggle Pill */}
-            <div
-              className={`flex items-center p-0.5 rounded-xl border ${
-                isLightGlass ? 'bg-slate-200/75 border-white' : 'bg-slate-900 border-slate-800'
-              }`}
-              title="Switch between Light Frosted Glass, Dark Obsidian Glass, or revert to Classic Dark UI"
-            >
+          <div className="flex items-center gap-3 text-[12px] text-[var(--mu)]">
+            {activeRenderJob && (
               <button
                 type="button"
-                onClick={() => handleThemeSwitch('light-glass')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
-                  theme === 'light-glass'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-300'
-                }`}
+                onClick={() => transitionNavigate('/pipeline')}
+                title={`Encoding "${activeRenderJob.niche}". Open pipeline`}
+                className="inline-flex items-center gap-2 px-2.5 h-7 rounded-md bg-[var(--gl)] border border-[var(--ln)] hover:border-[var(--ac)] text-[var(--tx)] cursor-pointer transition-colors"
               >
-                <Sun size={12} />
-                <span>Light Glass</span>
+                <span className="tally" data-state="live" aria-hidden="true" />
+                <span className="timecode text-[12px]">
+                  Rendering #{activeRenderJob.id}
+                </span>
+                <span className="timecode text-[11px] text-[var(--mu)]">
+                  Stage {STAGE_STEP_NUMBER[String(activeRenderJob.current_stage || '').toUpperCase()] || '1/4'}
+                </span>
               </button>
+            )}
+
+            <span className="flex items-center gap-2" title={isOnline ? 'Cloud services reachable' : 'Offline: jobs run on local engines'}>
+              <span className="tally" data-state={isOnline ? 'ok' : 'warn'} aria-hidden="true" />
+              {isOnline ? 'Online' : 'Offline'}
+            </span>
+
+            <div role="group" aria-label="Theme" className="flex items-center rounded-md border border-[var(--ln)] p-0.5">
               <button
                 type="button"
                 onClick={() => handleThemeSwitch('dark-glass')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
-                  theme === 'dark-glass'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : isLightGlass
-                    ? 'text-slate-600 hover:text-slate-900'
-                    : 'text-slate-400 hover:text-white'
+                aria-pressed={!isLightGlass}
+                aria-label="Dark theme"
+                className={`grid place-items-center w-7 h-6 rounded cursor-pointer transition-colors ${
+                  !isLightGlass ? 'bg-[var(--gl2)] text-[var(--tx)]' : 'hover:text-[var(--tx)]'
                 }`}
               >
-                <Moon size={12} />
-                <span>Dark Glass</span>
+                <Moon size={13} />
               </button>
               <button
                 type="button"
-                onClick={() => handleThemeSwitch('classic-dark')}
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
-                  theme === 'classic-dark'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : isLightGlass
-                    ? 'text-slate-600 hover:text-slate-900'
-                    : 'text-slate-400 hover:text-white'
+                onClick={() => handleThemeSwitch('light-glass')}
+                aria-pressed={isLightGlass}
+                aria-label="Light theme"
+                className={`grid place-items-center w-7 h-6 rounded cursor-pointer transition-colors ${
+                  isLightGlass ? 'bg-[var(--gl2)] text-[var(--tx)]' : 'hover:text-[var(--tx)]'
                 }`}
-                title="Instant 1-Click Revert to Previous Classic UI"
               >
-                <RotateCcw size={11} />
-                <span>Classic</span>
+                <Sun size={13} />
               </button>
             </div>
 
-            {/* Online/Offline Status */}
-            <div
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-medium ${
-                isLightGlass
-                  ? 'bg-white/80 border-white text-slate-700 shadow-2xs'
-                  : 'bg-slate-900 border-slate-800 text-slate-300'
-              }`}
-            >
-              <div className={`w-2 h-2 rounded-xs ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span>{isOnline ? 'Online' : 'Offline'}</span>
-            </div>
-
-            {/* Cache Counter */}
-            <div
-              className={`hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-xl border text-xs ${
-                isLightGlass
-                  ? 'bg-white/80 border-white text-slate-600 shadow-2xs'
-                  : 'bg-slate-900 border-slate-800 text-slate-400'
-              }`}
-            >
-              <HardDrive size={13} className="text-blue-500 shrink-0" />
-              <span>
-                Cache: <b className={`font-mono ${isLightGlass ? 'text-slate-900' : 'text-slate-200'}`}>{cache?.temp_mb ?? '0.0'} MB</b>
-              </span>
+            {!location.pathname.startsWith('/create') && (
               <button
-                onClick={() => clearCacheMutation.mutate()}
-                disabled={clearCacheMutation.isPending || !(cache?.temp_mb > 0)}
-                title="Clear temporary frames and cache"
-                className="ml-1 text-[11px] hover:text-red-500 flex items-center gap-1 transition-colors disabled:opacity-40 cursor-pointer"
+                type="button"
+                onClick={() => transitionNavigate('/create')}
+                className="inline-flex items-center gap-1.5 px-2.5 h-7 shrink-0 whitespace-nowrap rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border border-[var(--input-border)] font-medium text-[12px] cursor-pointer transition-colors"
               >
-                <Trash2 size={12} />
+                <Plus size={13} />
+                <span>New video</span>
               </button>
-            </div>
-
-            {/* Studio Director Avatar & Utility Button */}
-            <div className="flex items-center gap-1.5 pl-1">
-              <div
-                onClick={() => navigate('/settings')}
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center font-bold text-xs cursor-pointer shadow-xs transition-transform hover:scale-105 ${
-                  isLightGlass
-                    ? 'bg-gradient-to-br from-slate-800 to-slate-950 text-white border-white'
-                    : 'bg-gradient-to-br from-blue-600 to-cyan-600 text-white border-slate-700'
-                }`}
-                title="Director Profile & Studio Settings"
-              >
-                DR
-              </div>
-              <button
-                onClick={() => navigate('/settings')}
-                className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
-                  isLightGlass
-                    ? 'bg-white/70 border-white text-slate-600 hover:text-slate-900'
-                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                }`}
-                title="System Preferences"
-              >
-                <SlidersHorizontal size={14} />
-              </button>
-            </div>
+            )}
           </div>
         </header>
 
-        {/* Offline Notice */}
         {!isOnline && (
-          <div className="px-6 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-600 dark:text-amber-300 text-xs shrink-0">
-            System is offline. Cloud requests are suspended. Jobs will execute using local engines.
+          <div className="px-6 py-2 border-b border-[var(--ln)] text-[var(--wa)] text-[13px] shrink-0">
+            You're offline. Cloud requests are paused and jobs run on local engines.
           </div>
         )}
 
-        {/* Main Workspace Container */}
         <main
           id="main-workspace-container"
           ref={mainWorkspaceRef}
           tabIndex={-1}
-          className={`flex-1 overflow-y-auto outline-none ${isClassic ? 'p-5' : 'p-4 md:p-6'} relative`}
+          className="flex-1 overflow-y-auto outline-none px-8 pt-8 pb-12 relative bg-[var(--page)]"
         >
-          <div className={isClassic ? 'min-h-full' : 'acrylic-shell min-h-full p-5 md:p-7'}>
+          <div className="acrylic-shell min-h-full max-w-[1480px] mx-auto">
+            <Suspense
+              fallback={
+                <div role="status" aria-live="polite" className="p-6 text-[13px] text-[var(--mu)]">
+                  Loading…
+                </div>
+              }
+            >
             <Routes>
-              <Route path="/" element={<Dashboard theme={theme} globalSearch={globalSearch} />} />
+              <Route path="/" element={<Dashboard globalSearch={globalSearch} />} />
               <Route path="/create" element={<Create />} />
-              <Route path="/copilot" element={<Copilot />} />
-              <Route path="/copilot/:mode" element={<Copilot />} />
+              <Route path="/niche-scorer" element={<Copilot />} />
+              <Route path="/niche-scorer/:mode" element={<Copilot />} />
               <Route path="/pipeline" element={<Pipeline />} />
-              <Route path="/qc1/:id" element={<QC1 />} />
+              <Route path="/review/:id" element={<QC1 />} />
               <Route path="/vault" element={<Vault />} />
-              <Route path="/agents" element={<Agents />} />
+              <Route path="/training" element={<Training />} />
+              {/* Old addresses, kept so bookmarks and saved links still work */}
+              <Route path="/copilot" element={<Navigate to="/niche-scorer" replace />} />
+              <Route path="/copilot/:mode" element={<LegacyRedirect to="/niche-scorer" param="mode" />} />
+              <Route path="/qc1/:id" element={<LegacyRedirect to="/review" param="id" />} />
+              <Route path="/agents" element={<Navigate to="/settings?tab=system" replace />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/terms" element={<Terms />} />
+              <Route path="*" element={<PageNotFound onHome={() => transitionNavigate('/')} />} />
             </Routes>
+            </Suspense>
           </div>
         </main>
       </div>
+      <Toaster />
+      <CommandPalette onNavigate={transitionNavigate} />
     </div>
   );
+}
+
+function LegacyRedirect({ to, param }: { to: string; param: string }) {
+  const params = useParams();
+  return <Navigate to={`${to}/${params[param] ?? ''}`} replace />;
 }

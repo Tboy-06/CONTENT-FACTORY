@@ -28,6 +28,9 @@ _CFG = get_settings()
 VAULT_MISTAKES_DIR = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "director_vault", "mistakes")
 )
+USER_PREFERENCES_FILE = os.path.abspath(
+    os.path.join(os.path.dirname(VAULT_MISTAKES_DIR), "user_preferences.json")
+)
 DATASET_FILE = _CFG.dataset_file
 REFLEXION_LOG_FILE = _CFG.reflexion_log_file
 
@@ -59,7 +62,7 @@ def log_editorial_mistake(
     rule_filename = f"rule_{slug}.md"
     rule_filepath = os.path.join(VAULT_MISTAKES_DIR, rule_filename)
 
-    now_iso = datetime.datetime.utcnow().isoformat() + "Z"
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     total_occurrences = occurrences
 
     # If rule already exists, increment occurrences and retain initial creation date
@@ -110,8 +113,16 @@ context_topic: {context_topic}
 """
 
     try:
-        with open(rule_filepath, "w", encoding="utf-8") as f:
+        from backend.engine.failsafe import atomic_append_jsonl
+        tmp_md = f"{rule_filepath}.tmp.{os.getpid()}"
+        with open(tmp_md, "w", encoding="utf-8") as f:
             f.write(rule_md.strip() + "\n")
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_md, rule_filepath)
         logger.info(f"[Reflexion] Saved mistake rule to {rule_filepath} (occurrences={total_occurrences})")
     except Exception as e:
         logger.error(f"[Reflexion] Failed writing markdown rule: {e}")
@@ -131,18 +142,16 @@ context_topic: {context_topic}
         "response": json.dumps({"corrected": fixed_state, "rule": lesson_rule, "category": category})
     }
 
-    # Append to reflexion_log.jsonl
     try:
-        with open(REFLEXION_LOG_FILE, "a", encoding="utf-8") as rlf:
-            rlf.write(json.dumps(tuning_record) + "\n")
+        from backend.engine.failsafe import atomic_append_jsonl
+        atomic_append_jsonl(REFLEXION_LOG_FILE, tuning_record)
     except Exception as e:
         logger.warning(f"[Reflexion] Could not append to reflexion_log.jsonl: {e}")
 
-    # Append to main dataset.jsonl
     try:
+        from backend.engine.failsafe import atomic_append_jsonl
         if os.path.exists(os.path.dirname(DATASET_FILE)):
-            with open(DATASET_FILE, "a", encoding="utf-8") as dsf:
-                dsf.write(json.dumps(tuning_record) + "\n")
+            atomic_append_jsonl(DATASET_FILE, tuning_record)
     except Exception as e:
         logger.warning(f"[Reflexion] Could not append to dataset.jsonl: {e}")
 
@@ -342,7 +351,281 @@ def audit_and_heal_beats(
             logged = log_editorial_mistake("sluggish_retention", topic, bad_state, fixed_state, lesson)
             logged_mistakes.append(logged)
 
+    # Apply user-taught structured preferences on top of deterministic healing
+    healed_beats = apply_learned_preferences_to_beats(healed_beats, topic=topic)
     return healed_beats, logged_mistakes
+
+
+def load_user_preferences() -> Dict[str, Any]:
+    """Loads structured user editing preferences learned from past human corrections."""
+    from backend.engine.failsafe import safe_load_json
+    default_prefs: Dict[str, Any] = {
+        "max_headline_words": None,
+        "max_beat_duration": None,
+        "preferred_grade": None,
+        "preferred_voice": None,
+        "banned_templates": [],
+        "custom_directives": [],
+        "updated_at": None,
+    }
+    loaded = safe_load_json(USER_PREFERENCES_FILE, default=None)
+    if isinstance(loaded, dict):
+        default_prefs.update(loaded)
+    return default_prefs
+
+
+def delete_learned_mistake(rule_file: str) -> bool:
+    """Deletes a learned mistake rule markdown file safely from VAULT_MISTAKES_DIR."""
+    safe_name = os.path.basename(str(rule_file or "").strip())
+    if not safe_name.endswith(".md"):
+        safe_name = f"{safe_name}.md"
+    target = os.path.join(VAULT_MISTAKES_DIR, safe_name)
+    if os.path.exists(target) and os.path.isfile(target):
+        try:
+            os.remove(target)
+            return True
+        except OSError:
+            return False
+    return False
+
+
+# Phrases that mark a lasting preference ("from now on...", "never use...").
+# Ordinary edit requests ("make it dark", "change the voice") are NOT lessons and
+# must not be stored as permanent rules or training data.
+_CORRECTION_TRIGGER_KEYWORDS = (
+    "always", "never", "from now on", "remember", "i prefer", "i'd prefer", "we prefer",
+    "don't ever", "dont ever", "stop using", "stop adding", "avoid ", "no more ",
+    "too fast", "too slow", "too long", "too short", "every time", "in future", "going forward",
+)
+
+_BEAT_NOUN_RE = r"(?:beats?|cuts?|scenes?|shots?|clips?|plates?)"
+_HEADLINE_NOUN_RE = r"(?:headlines?|titles?|cards?|on-screen text|text on screen)"
+
+
+def should_learn_from_prompt(prompt: str, has_executed_edits: bool = False) -> bool:
+    """
+    Returns True only when a user prompt states a reusable preference or correction.
+    `has_executed_edits` is accepted for compatibility but no longer forces learning:
+    doing an edit once is not the same as asking for it on every future video.
+    """
+    p = (prompt or "").strip().lower()
+    if not p or len(p) < 6:
+        return False
+    return any(kw in p for kw in _CORRECTION_TRIGGER_KEYWORDS)
+
+
+def _extract_headline_word_limit(fb_lower: str) -> Optional[int]:
+    """'keep headlines under 4 words' -> 4. Ignores word limits that are not about headlines."""
+    if not re.search(_HEADLINE_NOUN_RE, fb_lower):
+        return None
+    m = re.search(r"(?:max(?:imum)?|under|at most|no more than|keep[^.]{0,30}?)\s*(\d+)\s+words?", fb_lower)
+    if not m:
+        return None
+    val = int(m.group(1))
+    return max(2, min(8, val)) if val <= 12 else None
+
+
+def _extract_beat_duration_cap(fb_lower: str) -> Optional[float]:
+    """
+    'keep each cut under 2.5 seconds' -> 2.5. Only reads limits about individual
+    beats/cuts/scenes, so 'make the video under 60 seconds' is ignored.
+    """
+    num = r"(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds)\b"
+    limit = r"(?:under|max(?:imum)?|faster than|below|shorter than|at most|no longer than|<=?)\s*"
+    patterns = (
+        _BEAT_NOUN_RE + r"[^.]{0,40}?" + limit + num,  # "cuts ... under 2s"
+        limit + num + r"[^.]{0,20}?\b(?:per|each|every|a)\s+" + _BEAT_NOUN_RE,  # "under 2s per cut"
+    )
+    for pat in patterns:
+        m = re.search(pat, fb_lower)
+        if m:
+            val = float(m.group(1))
+            if 0 < val <= 10:
+                return round(max(0.8, min(5.0, val)), 2)
+    return None
+
+
+def learn_from_user_correction(
+    source: str,
+    user_feedback: str,
+    context_topic: str = "Documentary",
+    before_state: Any = None,
+    after_state: Any = None,
+) -> Dict[str, Any]:
+    """
+    Distills a human redo/rejection/chat edit into BOTH:
+    1. Structured machine-enforceable rules (`user_preferences.json`), AND
+    2. Semantic Vault-RAG & QLoRA training memory (`director_vault/mistakes/` + `dataset.jsonl`).
+    """
+    from backend.engine.failsafe import atomic_write_json
+
+    feedback_clean = (user_feedback or "").strip()
+    if not feedback_clean:
+        return {"learned": False}
+
+    fb_lower = feedback_clean.lower()
+    prefs = load_user_preferences()
+
+    # 1. Extract headline word-count limit (e.g., "max 3 words", "under 4 words", "shorter headlines")
+    word_limit = _extract_headline_word_limit(fb_lower)
+    if word_limit:
+        prefs["max_headline_words"] = word_limit
+    elif "shorter headline" in fb_lower or "headline too long" in fb_lower:
+        prefs["max_headline_words"] = 4
+
+    # 2. Extract beat duration cap (e.g., "under 2.4s", "faster than 2.5 seconds", "too slow")
+    # Only per-beat limits count; a total video length ("under 60 seconds") is ignored
+    beat_cap = _extract_beat_duration_cap(fb_lower)
+    if beat_cap:
+        prefs["max_beat_duration"] = beat_cap
+    elif "too slow" in fb_lower or "faster pacing" in fb_lower or "faster cuts" in fb_lower:
+        prefs["max_beat_duration"] = 2.2
+
+    # 3. Extract preferred color grade
+    known_grades = ("teal_split", "hard_bw", "amber", "cinema_scope", "action_crush", "skit_warm")
+    after_grade = after_state.get("grade") if isinstance(after_state, dict) else None
+    for g in known_grades:
+        if g in fb_lower or (after_grade == g and ("prefer" in fb_lower or "always" in fb_lower or "grade" in fb_lower)):
+            prefs["preferred_grade"] = g
+            break
+
+    # 4. Extract banned card templates (e.g. "never use red_slam_word", "stop using star_badge")
+    known_templates = ("red_slam_word", "stat_counter", "quote_box", "3_item_list", "workflow_stepper", "star_badge")
+    banned = set(prefs.get("banned_templates") or [])
+    if any(neg in fb_lower for neg in ("never", "stop", "don't", "dont", "avoid", "no more")):
+        for tmpl in known_templates:
+            if tmpl in fb_lower or tmpl.replace("_", " ") in fb_lower:
+                banned.add(tmpl)
+    prefs["banned_templates"] = sorted(banned)
+
+    # 5. Extract preferred voice if provided in after_state
+    if isinstance(after_state, dict) and after_state.get("voice"):
+        prefs["preferred_voice"] = str(after_state["voice"])
+
+    # 6. Keep concise rolling list of custom human directives
+    directives: List[str] = list(prefs.get("custom_directives") or [])
+    concise_rule = re.sub(r"\s+", " ", feedback_clean)[:180]
+    if concise_rule not in directives:
+        directives.insert(0, concise_rule)
+    prefs["custom_directives"] = directives[:20]
+    prefs["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+    atomic_write_json(USER_PREFERENCES_FILE, prefs)
+
+    lesson_text = f"[{source.upper()}] {concise_rule}"
+    mistake_info = log_editorial_mistake(
+        category=f"user_correction_{source}",
+        context_topic=context_topic or "Documentary",
+        bad_state=before_state or {"context": "prior_ai_output"},
+        fixed_state=after_state or {"applied_preferences": {
+            "max_headline_words": prefs.get("max_headline_words"),
+            "max_beat_duration": prefs.get("max_beat_duration"),
+            "preferred_grade": prefs.get("preferred_grade"),
+        }},
+        lesson_rule=lesson_text,
+    )
+
+    # Invalidate in-memory Vault-RAG cache so the very next generation immediately sees this rule
+    try:
+        import backend.engine.vault_graph as vg
+        vg._last_build_time = 0.0
+    except Exception:
+        logger.debug("Ignored non-fatal error", exc_info=True)
+
+    return {
+        "learned": True,
+        "source": source,
+        "rule_file": mistake_info["rule_file"],
+        "lesson": mistake_info["lesson"],
+        "occurrences": mistake_info["occurrences"],
+        "active_preferences": prefs,
+    }
+
+
+def update_user_preferences(updates: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Directly updates or clears fields in `director_vault/user_preferences.json`
+    atomically (with `.bak` fail-safe) and invalidates the Vault-RAG cache.
+    """
+    from backend.engine.failsafe import atomic_write_json
+
+    prefs = load_user_preferences()
+    allowed_keys = {
+        "max_headline_words",
+        "max_beat_duration",
+        "preferred_grade",
+        "preferred_voice",
+        "banned_templates",
+        "custom_directives",
+    }
+    for k, val in (updates or {}).items():
+        if k not in allowed_keys:
+            continue
+        if k == "max_headline_words":
+            prefs[k] = max(2, min(10, int(val))) if val not in (None, "", 0) else None
+        elif k == "max_beat_duration":
+            prefs[k] = round(max(0.8, min(6.0, float(val))), 2) if val not in (None, "", 0) else None
+        elif k in ("preferred_grade", "preferred_voice"):
+            cleaned = str(val).strip() if val is not None else ""
+            prefs[k] = cleaned if cleaned else None
+        elif k in ("banned_templates", "custom_directives"):
+            if isinstance(val, list):
+                prefs[k] = [str(x).strip() for x in val if str(x).strip()]
+            elif val is None:
+                prefs[k] = []
+
+    prefs["updated_at"] = datetime.datetime.now(datetime.UTC).isoformat().replace("+00:00", "Z")
+    atomic_write_json(USER_PREFERENCES_FILE, prefs)
+    try:
+        import backend.engine.vault_graph as vg
+        vg._last_build_time = 0.0
+    except Exception:
+        logger.debug("Ignored non-fatal error", exc_info=True)
+    return prefs
+
+
+def apply_learned_preferences_to_beats(
+    beats: List[Dict[str, Any]],
+    topic: str = "Documentary",
+) -> List[Dict[str, Any]]:
+    """
+    Deterministically applies user-learned preferences (`user_preferences.json`) to every new
+    timeline's beats so human corrections stick permanently across future jobs.
+    """
+    if not beats:
+        return beats
+    prefs = load_user_preferences()
+    max_words = prefs.get("max_headline_words")
+    max_dur = prefs.get("max_beat_duration")
+    pref_grade = prefs.get("preferred_grade")
+    banned_tmpls = set(prefs.get("banned_templates") or [])
+    fallback_tmpls = ["stat_counter", "quote_box", "3_item_list", "workflow_stepper", "star_badge", "red_slam_word"]
+
+    out: List[Dict[str, Any]] = []
+    for b in beats:
+        nb = dict(b)
+        if max_words and nb.get("headline"):
+            words = str(nb["headline"]).split()
+            if len(words) > int(max_words):
+                nb["headline"] = " ".join(words[: int(max_words)]).upper()
+
+        if max_dur and nb.get("duration") is not None:
+            try:
+                cur_d = float(nb["duration"])
+                if cur_d > float(max_dur):
+                    nb["duration"] = round(float(max_dur), 2)
+            except (TypeError, ValueError):
+                pass
+
+        if pref_grade and nb.get("type") in ("treated_image", "broll_video", "hero_hook", None):
+            nb["grade"] = pref_grade
+
+        if banned_tmpls and nb.get("template") in banned_tmpls:
+            replacement = next((t for t in fallback_tmpls if t not in banned_tmpls), "stat_counter")
+            nb["template"] = replacement
+
+        out.append(nb)
+    return out
 
 
 def log_system_fallback(

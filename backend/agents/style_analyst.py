@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import json
-import tempfile
-import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from backend.agents import BaseAgent, AgentResult, Tool, Job
 from backend.agents.llm_client import get_gemini_client
 from backend.tools.gemini_vision import get_gemini_vision
-from backend.vault import add_asset, get_latest_asset, list_hook_formulas, create_hook_formula, log_event
+from backend.vault import add_asset, create_hook_formula, log_event
 from backend.config import get_settings
 
 settings = get_settings()

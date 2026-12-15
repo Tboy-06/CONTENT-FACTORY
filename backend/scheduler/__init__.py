@@ -45,7 +45,7 @@ def _db_job_to_agent_job(db_job: DBJob) -> AgentJob:
         for asset in db_job.assets:
             assets_dict[asset.asset_type] = asset.metadata_json
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     agent_job = AgentJob(
         id=db_job.id,
@@ -135,8 +135,16 @@ async def daily_research_job() -> None:
 async def pipeline_tick_job() -> None:
     """Process pending jobs through pipeline stages."""
     try:
-        db_jobs = await get_pending_jobs(limit=2)
-        for db_job in db_jobs:
+        from backend.tools.instant_pipeline import is_instant_job_config, is_job_running
+
+        db_jobs = await get_pending_jobs(limit=10)
+        # Jobs owned by the instant pipeline are rendered there; running the legacy
+        # agents on them as well would process the same job twice.
+        legacy_jobs = [
+            j for j in db_jobs
+            if not is_instant_job_config(j.config_json or {}) and not is_job_running(j.id)
+        ][:2]
+        for db_job in legacy_jobs:
             agent_job = _db_job_to_agent_job(db_job)
             await process_job_stage(agent_job)
     except Exception as e:

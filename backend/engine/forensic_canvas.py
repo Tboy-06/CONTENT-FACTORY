@@ -15,11 +15,9 @@ $0 cost, 0 MB GPU load, rendered directly via Pillow + FFmpeg.
 from __future__ import annotations
 
 import logging
-import math
 import os
-import subprocess
-from typing import Any, Dict, List, Optional, Tuple
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from typing import Dict, List, Tuple
+from PIL import Image, ImageDraw, ImageFont
 
 logger = logging.getLogger("engine.forensic_canvas")
 

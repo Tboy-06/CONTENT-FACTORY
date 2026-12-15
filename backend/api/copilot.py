@@ -20,14 +20,13 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from backend.engine.assembler import (
     assemble_final_pass2,
@@ -39,8 +38,8 @@ from backend.engine.assembler import (
 from backend.engine.brain import ask_brain
 from backend.engine.reflexion import log_editorial_mistake, get_learned_mistakes
 from backend.engine.vault_graph import query_director_vault
+from backend.engine import copilot_prompt
 from backend.vault import repository
-from backend.vault.models import JobStatus
 
 from pathlib import Path
 from backend.config import get_settings
@@ -534,8 +533,10 @@ async def rollback_job_manifest(
     restored_manifest = snap_data.get("manifest") or snap_data
 
     manifest_path = os.path.join(job_dir, "manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(restored_manifest, f, indent=2)
+    from backend.engine.failsafe import atomic_write_json
+
+    # An undo is not a stated preference, so it is not saved as a permanent rule.
+    atomic_write_json(manifest_path, restored_manifest)
 
     video_url = f"/output/instant_{job_id}.mp4?t={int(time.time())}"
     if re_render:
@@ -613,7 +614,7 @@ async def execute_recut_genre(job_id: int, target_genre: str) -> Dict[str, Any]:
             try:
                 os.remove(old_plate)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
         await render_beat_pass1(b, job_dir)
 
@@ -646,7 +647,7 @@ async def get_or_create_manifest(job_id: int) -> Dict[str, Any]:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # Reconstruct from database
     assets = await repository.get_job_assets(job_id)
@@ -734,7 +735,7 @@ async def execute_modify_timeline_beats(job_id: int, beat_mods: List[Dict[str, A
                 try:
                     os.remove(old_plate)
                 except Exception:
-                    pass
+                    logger.debug("Ignored non-fatal error", exc_info=True)
 
             # Reflexion: Distill user editorial correction rule & log permanently
             try:
@@ -811,7 +812,10 @@ async def execute_modify_timeline_beats(job_id: int, beat_mods: List[Dict[str, A
 async def execute_clone_reference_style(topic: str, style_preset: str = "Dark Documentary", voice: str = "en-US-AriaNeural") -> Dict[str, Any]:
     """Clones reference pacing/style into a brand-new instant documentary job."""
     from backend.tools.instant_pipeline import run_instant_pipeline
-    new_job = await repository.create_job(niche=topic)
+    new_job = await repository.create_job(
+        niche=topic,
+        config={"pipeline": "instant", "voice": voice, "style_preset": style_preset},
+    )
     res = await run_instant_pipeline(
         job_id=new_job.id,
         topic=topic,
@@ -1122,7 +1126,7 @@ Output strictly valid JSON:
             try:
                 os.remove(seg_ass)
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
     logger.info(f"[copilot] Extracted {len(shorts_results)} viral 9:16 shorts from {os.path.basename(source_video)}")
     return {
@@ -1155,106 +1159,41 @@ async def copilot_chat(req: CopilotChatRequest):
     - Returns conversational response + executes video actions in real-time
     """
     job_manifest_context = ""
+    n_timeline_beats = 0
     current_job_id = req.job_id
 
     if current_job_id:
         try:
             manifest_data = await get_or_create_manifest(current_job_id)
-            beats_summary = []
-            for idx, b in enumerate(manifest_data.get("beats", [])):
-                beats_summary.append(
-                    f"Beat {idx+1} (idx={idx}): Type='{b.get('type')}', Template='{b.get('template')}', "
-                    f"Headline='{b.get('headline')}', Highlight='{b.get('highlight')}', Grade='{b.get('grade')}', SFX='{b.get('sfx')}'"
-                )
-            job_manifest_context = (
-                f"Current Job #{current_job_id} Topic: \"{manifest_data.get('topic')}\"\n"
-                f"Duration: {manifest_data.get('total_duration', 50)}s | Beats: {len(beats_summary)}\n"
-                f"Timeline Beats:\n" + "\n".join(beats_summary)
-            )
+            n_timeline_beats = len(manifest_data.get("beats") or [])
+            job_manifest_context = copilot_prompt.timeline_context(current_job_id, manifest_data)
         except Exception as e:
             logger.warning(f"[copilot] Could not load manifest for Job {current_job_id}: {e}")
 
-    video_ctx_str = ""
-    if req.video_context:
-        vc = req.video_context
-        pacing = vc.get("pacing", {})
-        audio = vc.get("audio", {})
-        video_ctx_str = (
-            f"Uploaded Video Telemetry:\n"
-            f"- File: {vc.get('filename')}\n"
-            f"- Duration: {vc.get('duration')}s | Resolution: {vc.get('dimensions', {}).get('width')}x{vc.get('dimensions', {}).get('height')}\n"
-            f"- Pacing: {pacing.get('cuts_per_minute', 'N/A')} cuts/min (avg cut every {pacing.get('avg_cut_interval', 'N/A')}s)\n"
-            f"- Speech: {audio.get('words_per_minute', 'N/A')} WPM | Silences: {audio.get('total_silence_seconds', 'N/A')}s dead air\n"
-            f"- Spoken Narration: \"{vc.get('full_text', '')[:350]}\"\n"
-        )
+    video_ctx_str = copilot_prompt.video_context(req.video_context) if req.video_context else ""
 
     active_genre = req.genre or "auto"
     vault_context = query_director_vault(req.prompt, genre=active_genre, house="HOUSE_5")
 
-    system_prompt = f"""You are the elite AI Creative Director & Chief Video Editor of CONTENT-FACTORY.
-You possess full agentic power to inspect videos and execute real editing operations on the video timeline.
-
-{vault_context}
-
-{job_manifest_context}
-{video_ctx_str}
-
-AVAILABLE ACTIONS YOU CAN TRIGGER:
-1. "modify_timeline_beats":
-   Modify specific beats in the timeline.
-   Parameters:
-   "beat_modifications": [
-     {{
-       "beat_index": 0, // 0-based integer index
-       "type": "map_flyover" | "forensic_doc" | "evidence_board" | "treated_image" | "motion_card",
-       "template": "workflow_stepper" | "star_badge" | "red_slam_word" | "quote_box" | "3_item_list",
-       "headline": "UPPERCASE HEADLINE",
-       "highlight": "KEYWORD",
-       "grade": "teal_split" | "hard_bw" | "amber",
-       "sfx": "thud.wav" | "whoosh.wav" | "click.wav" | "riser.wav",
-       "prompt": "visual prompt description"
-     }}
-   ]
-
-2. "clone_reference_style":
-   Clone reference pacing, rhythm, and velocity to create a brand-new documentary Short.
-   Parameters:
-   "topic": "New video topic to research and generate",
-   "style_preset": "Dark Documentary" | "Vintage 35mm" | "Cyberpunk Neo-Noir",
-   "voice": "en-US-AriaNeural" | "en-US-ChristopherNeural"
-
-3. "edit_uploaded_video":
-   Apply color grading, karaoke subtitle burn, or silence trimming to the uploaded video file.
-   Parameters:
-   "color_grade": "teal_split" | "hard_bw" | "amber" | "none",
-   "burn_subtitles": true | false,
-   "cut_silences": true | false
-
-4. "slice_viral_shorts":
-   Extract the top 3 viral 9:16 vertical Shorts (30s-50s) with burned kinetic karaoke subtitles from this video or a YouTube URL.
-   Parameters:
-   "target_count": 3,
-   "youtube_url": "https://..." (optional)
-
-OUTPUT FORMAT:
-Output strictly a valid JSON object with:
-{{
-  "message": "Conversational, highly knowledgeable director reasoning explaining what was changed and why it enhances retention.",
-  "actions": [ ... list of action objects ... ]
-}}
-If the user is simply chatting or asking for advice, set "actions": []. Output strictly JSON without markdown fences.
-"""
+    system_prompt = copilot_prompt.system_prompt(vault_context, job_manifest_context, video_ctx_str)
 
     try:
         raw_response = await ask_brain(
             prompt=req.prompt,
             system_prompt=system_prompt,
             format_json=True,
-            engine_mode=req.engine_mode
+            engine_mode=req.engine_mode,
+            # The local brain can then only answer with actions the app can carry out.
+            json_schema=copilot_prompt.answer_schema(n_timeline_beats, bool(req.video_context), req.prompt),
         )
+        problems = copilot_prompt.answer_problems(
+            raw_response, n_beats=n_timeline_beats, has_video=bool(req.video_context), prompt=req.prompt)
+        if problems:
+            logger.info(f"[copilot] Answer issues: {problems[:5]}")
 
-        clean_json = re.sub(r"^```(?:json)?|```$", "", raw_response.strip(), flags=re.MULTILINE).strip()
-        parsed = json.loads(clean_json)
+        parsed = copilot_prompt.parse_answer(raw_response)
+        if parsed is None:
+            raise ValueError("the brain's answer is not a JSON object")
         message = parsed.get("message", "Request received.")
         actions = parsed.get("actions", [])
 
@@ -1362,13 +1301,38 @@ If the user is simply chatting or asking for advice, set "actions": []. Output s
             updated_video_url = res.get("video_url")
             message = f"Timeline successfully re-cut with {target_g.upper()} editing physics and color grading."
 
+    # Self-Learning Memory Hook: persist user corrections, redo instructions, and preferences automatically
+    learned_memory = None
+    try:
+        from backend.engine.reflexion import learn_from_user_correction, should_learn_from_prompt
+        has_timeline_edits = any(
+            isinstance(ea, dict) and ea.get("status") != "error"
+            for ea in executed_actions
+        )
+        if should_learn_from_prompt(req.prompt, has_executed_edits=has_timeline_edits):
+            topic_ctx = "Documentary"
+            if current_job_id and job_manifest_context:
+                m_t = re.search(r'Topic:\s*"([^"]+)"', job_manifest_context)
+                if m_t:
+                    topic_ctx = m_t.group(1)
+            learned_memory = learn_from_user_correction(
+                source="copilot_chat",
+                user_feedback=req.prompt,
+                context_topic=topic_ctx,
+                before_state={"job_id": current_job_id},
+                after_state={"actions": actions},
+            )
+    except Exception as learn_err:
+        logger.debug(f"[copilot] Self-learning hook note: {learn_err}")
+
     return {
         "status": "success",
         "message": message,
         "actions": actions,
         "executed_actions": executed_actions,
         "video_url": updated_video_url,
-        "job_id": target_job_id
+        "job_id": target_job_id,
+        "learned_memory": learned_memory,
     }
 
 
@@ -1383,28 +1347,60 @@ class LogMistakeRequest(BaseModel):
 @router.get("/learned-rules")
 async def get_learned_rules_endpoint(topic: Optional[str] = None, limit: int = 25):
     """
-    Returns active learned editorial rules and mistake patterns from director_vault/mistakes/
+    Returns active learned editorial rules, mistake patterns, and structured user preferences
     powered by Reflexion Reinforcement Learning.
     """
+    from backend.engine.reflexion import load_user_preferences
     rules = get_learned_mistakes(query_topic=topic or "", limit=limit)
+    prefs = load_user_preferences()
     return {
         "status": "success",
         "total_rules": len(rules),
-        "rules": rules
+        "rules": rules,
+        "preferences": prefs,
     }
 
 
 @router.post("/log-mistake")
 async def log_mistake_endpoint(req: LogMistakeRequest):
-    """Logs an editorial mistake into director_vault/mistakes/ and dataset.jsonl."""
-    res = log_editorial_mistake(
-        category=req.category,
+    """Teaches a permanent rule into director_vault/mistakes/, user_preferences.json, and dataset.jsonl."""
+    from backend.engine.reflexion import learn_from_user_correction
+    learned = learn_from_user_correction(
+        source=req.category or "manual_rule",
+        user_feedback=req.lesson_rule,
         context_topic=req.context_topic,
-        bad_state=req.bad_state,
-        fixed_state=req.fixed_state,
-        lesson_rule=req.lesson_rule
+        before_state=req.bad_state,
+        after_state=req.fixed_state,
     )
-    return {"status": "success", "mistake": res}
+    return {"status": "success", "mistake": learned}
+
+
+@router.delete("/learned-rules/{rule_file}")
+async def delete_learned_rule_endpoint(rule_file: str):
+    """Removes a learned rule from director_vault/mistakes/."""
+    from backend.engine.reflexion import delete_learned_mistake
+    removed = delete_learned_mistake(rule_file)
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"Rule '{rule_file}' not found")
+    return {"status": "success", "deleted": rule_file}
+
+
+class UserPreferencesUpdateRequest(BaseModel):
+    max_headline_words: Optional[int] = None
+    max_beat_duration: Optional[float] = None
+    preferred_grade: Optional[str] = None
+    preferred_voice: Optional[str] = None
+    banned_templates: Optional[List[str]] = None
+    custom_directives: Optional[List[str]] = None
+
+
+@router.put("/preferences")
+async def update_learned_preferences_endpoint(req: UserPreferencesUpdateRequest):
+    """Directly edits or clears learned user preferences in `user_preferences.json`."""
+    from backend.engine.reflexion import update_user_preferences
+    raw = req.model_dump(exclude_unset=True) if hasattr(req, "model_dump") else req.dict(exclude_unset=True)
+    prefs = update_user_preferences(raw)
+    return {"status": "success", "preferences": prefs}
 
 
 class RecutGenreRequest(BaseModel):
@@ -1529,7 +1525,26 @@ async def get_house_quotas_endpoint():
                             "timestamp": data.get("last_updated"),
                         }
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
+
+    # The harvester counts every row it wrote; most are later left out of training
+    # (duplicates, children's stories, rotation-made sheets). Show what training can use.
+    try:
+        from backend.engine.training_filters import usable_counts
+        data["usable"] = await asyncio.to_thread(usable_counts, dataset_file)
+    except Exception:
+        logger.debug("Could not count usable training rows", exc_info=True)
+
+    # The count over time, so the Training page can chart it (a stall shows as a flat line).
+    try:
+        from backend.engine.harvest_history import record as record_history
+        history_file = os.path.join(_settings.storage_root, "harvest_history.json")
+        usable_total = int((data.get("usable") or {}).get("usable_total") or 0)
+        data["history"] = await asyncio.to_thread(
+            record_history, history_file, int(data.get("total_records") or 0), usable_total
+        )
+    except Exception:
+        logger.debug("Could not record the harvest history", exc_info=True)
 
     return {"status": "success", "data": data}
 

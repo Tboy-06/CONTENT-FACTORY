@@ -12,7 +12,6 @@ Antigravity plugins (`universal-video-director` & `content-factory`) with:
 from __future__ import annotations
 
 import importlib.util
-import json
 import logging
 import os
 import re
@@ -326,7 +325,7 @@ def discover_antigravity_skills(plugins_dir: Optional[str] = None) -> Dict[str, 
                     "portable_path": f"skills/{sk_md.parent.name}/SKILL.md",
                 })
             except Exception:
-                pass
+                logger.debug("Ignored non-fatal error", exc_info=True)
 
     sdk_installed = importlib.util.find_spec("google.antigravity") is not None
     ls_reachable = bool(os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip())

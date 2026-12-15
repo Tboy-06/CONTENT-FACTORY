@@ -1,7 +1,9 @@
 import os
-import json
-import pytest
-from unittest.mock import patch, MagicMock
+
+from backend.config import get_settings
+from unittest.mock import patch
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_config_has_hf_token_and_paid_gemini_video_flag():
@@ -66,7 +68,7 @@ def test_hf_zerogpu_stores_clips_strictly_on_c_drive_and_supports_ltx_and_wan_fa
 
     assert res["status"] == "success"
     assert res["cost_usd"] == 0.0
-    assert res["video_path"].startswith(r"C:\cf_training\temp\ai_clips")
+    assert res["video_path"].startswith(get_settings().ai_clips_dir)
     assert os.path.exists(res["video_path"])
     assert any("LTX-2.5" in s for s in call_log)
     assert any("wan2-2" in s for s in call_log)
@@ -119,7 +121,7 @@ def test_pro_fonts_bundled_and_active_word_karaoke_ass(tmp_path):
     from backend.engine import audio_subs, motion_cards
 
     for font_file in ("Anton-Regular.ttf", "Montserrat-Black.ttf", "Inter-Bold.ttf"):
-        fp = os.path.join(r"D:\CONTENT-FACTORY\assets\fonts", font_file)
+        fp = os.path.join(REPO_ROOT, "assets", "fonts", font_file)
         assert os.path.exists(fp) and os.path.getsize(fp) > 20000
 
     fonts = motion_cards.get_fonts()
@@ -183,5 +185,5 @@ def test_video_gen_status_and_beat_endpoint():
     assert body["primary_space"] == "Lightricks/LTX-2.5"
     assert body["fallback_space"] == "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
     assert body["paid_gemini_video_enabled"] is False
-    assert body["storage_dir"].startswith(r"C:\cf_training\temp\ai_clips")
+    assert body["storage_dir"].startswith(get_settings().ai_clips_dir)
 

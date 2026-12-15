@@ -103,7 +103,7 @@ def shutdown_local_brain() -> None:
                 creationflags=_no_win,
             )
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
 
 def unload_local_brain() -> bool:
@@ -208,7 +208,7 @@ def is_ollama_ready(timeout: float = 1.0) -> bool:
     except urllib.error.HTTPError:
         return False  # e.g. 503 Service Unavailable (loading model)
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     # 2. Try standard Ollama root / (returns 200 'Ollama is running')
     try:
@@ -217,7 +217,7 @@ def is_ollama_ready(timeout: float = 1.0) -> bool:
             if resp.status == 200:
                 return True
     except Exception:
-        pass
+        logger.debug("Ignored non-fatal error", exc_info=True)
 
     return False
 
@@ -255,9 +255,12 @@ async def call_ollama(
     model: str = DEFAULT_OLLAMA_MODEL,
     format_json: bool = True,
     num_predict: int = 2048,
-    timeout: float = 95.0
+    timeout: float = 95.0,
+    json_schema: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
-    """Queries local brain instance (llama-server /v1/chat/completions or Ollama /api/chat)."""
+    """Queries local brain instance (llama-server /v1/chat/completions or Ollama /api/chat).
+    With `json_schema`, llama-server can only produce JSON of that shape; if the server
+    rejects the schema, the request is retried with plain JSON mode."""
     if not is_ollama_ready():
         return None
     messages = []
@@ -266,8 +269,8 @@ async def call_ollama(
     messages.append({"role": "user", "content": prompt})
 
     def _sync_req():
-        import time
         # 1. Try OpenAI-compatible endpoint (native to llama-server.exe)
+        use_schema = bool(json_schema and format_json)
         for attempt in range(4):
             try:
                 openai_url = f"{_local_llm_base_url()}/v1/chat/completions"
@@ -278,6 +281,8 @@ async def call_ollama(
                 }
                 if format_json:
                     payload["response_format"] = {"type": "json_object"}
+                    if use_schema:
+                        payload["response_format"]["schema"] = json_schema
                 req = urllib.request.Request(
                     openai_url,
                     data=json.dumps(payload).encode("utf-8"),
@@ -291,6 +296,10 @@ async def call_ollama(
             except urllib.error.HTTPError as he:
                 if he.code == 503 and attempt < 3:
                     time.sleep(2)
+                    continue
+                if use_schema and he.code in (400, 422, 500):
+                    logger.info(f"[Brain] llama-server rejected the JSON schema ({he.code}); retrying with plain JSON mode")
+                    use_schema = False
                     continue
                 logger.debug(f"[Brain] llama-server HTTP error: {he}")
                 break
@@ -385,7 +394,7 @@ async def call_cloud_free(
             if content and len(content.strip()) > 0:
                 return content.strip()
         except Exception:
-            pass
+            logger.debug("Ignored non-fatal error", exc_info=True)
 
     # Fallback to optional user API keys if configured (google-genai v3.x)
     try:
@@ -667,6 +676,9 @@ async def analyze_visual_reference_openrouter(
 
 
 MAX_BRAIN_DEADLINE_SECS = 45.0
+# A full plan from the local 3-4B model takes ~2.5 minutes on CPU (measured Dec 2026);
+# the old 120s offline deadline cut every offline plan off and fell back to the template.
+OFFLINE_BRAIN_DEADLINE_SECS = float(os.environ.get("CF_OFFLINE_BRAIN_DEADLINE", "330"))
 
 
 async def ask_brain(
@@ -674,7 +686,8 @@ async def ask_brain(
     system_prompt: Optional[str] = None,
     format_json: bool = True,
     num_predict: int = 2048,
-    engine_mode: str = "auto"
+    engine_mode: str = "auto",
+    json_schema: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Unified brain router (Hardware-Optimized Priority) with strict <= 45s overall deadline:
@@ -683,17 +696,54 @@ async def ask_brain(
     - "cloud": Forces cloud waterfall (Kimi K3 -> Gemini AI Studio -> OpenRouter :free -> Pollinations Free).
     - "auto": Online Cloud priority (Gemini AI Studio -> OpenRouter :free -> Pollinations Free) with automatic Ollama offline fallback.
     """
-    effective_deadline = 120.0 if engine_mode == "offline_spark" else MAX_BRAIN_DEADLINE_SECS
-    return await asyncio.wait_for(
-        _ask_brain_inner(
-            prompt=prompt,
-            system_prompt=system_prompt,
-            format_json=format_json,
-            num_predict=num_predict,
-            engine_mode=engine_mode,
-        ),
-        timeout=effective_deadline,
-    )
+    if engine_mode in ("offline_spark", "cloud", "antigravity_agent"):
+        effective_deadline = OFFLINE_BRAIN_DEADLINE_SECS if engine_mode == "offline_spark" else MAX_BRAIN_DEADLINE_SECS
+        return await asyncio.wait_for(
+            _ask_brain_inner(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+                num_predict=num_predict,
+                engine_mode=engine_mode,
+                json_schema=json_schema,
+            ),
+            timeout=effective_deadline,
+        )
+
+    # Cloud engines get the 45s budget; the local fallback gets its own, because a full plan
+    # from the local model takes minutes and used to be cut off by the cloud's deadline.
+    cloud_error: Optional[BaseException] = None
+    try:
+        return await asyncio.wait_for(
+            _ask_brain_inner(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+                num_predict=num_predict,
+                engine_mode=engine_mode,
+                json_schema=json_schema,
+                allow_local=False,
+            ),
+            timeout=MAX_BRAIN_DEADLINE_SECS,
+        )
+    except Exception as e:  # includes asyncio.TimeoutError
+        cloud_error = e
+    if is_ollama_ready():
+        logger.info(f"[Brain] Cloud engines failed ({type(cloud_error).__name__}); engaging local GGUF with its own deadline")
+        res = await asyncio.wait_for(
+            call_ollama(
+                prompt,
+                system_prompt=system_prompt,
+                format_json=format_json,
+                num_predict=num_predict,
+                json_schema=json_schema,
+                timeout=OFFLINE_BRAIN_DEADLINE_SECS - 10,
+            ),
+            timeout=OFFLINE_BRAIN_DEADLINE_SECS,
+        )
+        if res:
+            return clean_json_text(res) if format_json else res
+    raise cloud_error
 
 
 async def _ask_brain_inner(
@@ -701,7 +751,9 @@ async def _ask_brain_inner(
     system_prompt: Optional[str] = None,
     format_json: bool = True,
     num_predict: int = 2048,
-    engine_mode: str = "auto"
+    engine_mode: str = "auto",
+    json_schema: Optional[Dict[str, Any]] = None,
+    allow_local: bool = True,
 ) -> str:
     if engine_mode == "antigravity_agent":
         try:
@@ -729,7 +781,9 @@ async def _ask_brain_inner(
                 prompt,
                 system_prompt=system_prompt,
                 format_json=format_json,
-                num_predict=num_predict
+                num_predict=num_predict,
+                json_schema=json_schema,
+                timeout=OFFLINE_BRAIN_DEADLINE_SECS - 10,
             )
             if res:
                 return clean_json_text(res) if format_json else res
@@ -820,13 +874,14 @@ async def _ask_brain_inner(
             logger.warning(f"[Brain] Free cloud fallback error: {e}")
 
     # 2. Offline Failover: Query local GGUF engine ONLY if already running (never auto-spawn background processes in 'auto' mode)
-    if is_ollama_ready() and engine_mode != "cloud":
+    if allow_local and is_ollama_ready() and engine_mode != "cloud":
         logger.info(f"[Brain] Engaging local GGUF ({DEFAULT_OLLAMA_MODEL}) offline engine...")
         res = await call_ollama(
             prompt,
             system_prompt=system_prompt,
             format_json=format_json,
-            num_predict=num_predict
+            num_predict=num_predict,
+            json_schema=json_schema,
         )
         if res:
             logger.info("[Brain] Local GGUF inference completed successfully")
