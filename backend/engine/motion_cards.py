@@ -219,8 +219,13 @@ def render_motion_card(
 
     else:  # quote_box or fallback
         box_y = center_y
-        headline_y = center_y - 85
-        draw.text((90, headline_y), f"“{headline.upper()[:45]}”", fill=(203, 213, 225), font=font_large)
+        # The quote can be a whole sentence: wrap it (up to 3 lines) inside the frame, growing
+        # upward from the box, instead of one line that ran off the edge.
+        quote_lines = _wrap(draw, f"“{headline.upper().strip()}”", font_large, (width - 100) - 90, max_lines=3)
+        quote_line_h = _text_h(font_large) + 12
+        headline_y = center_y - 85 - (len(quote_lines) - 1) * quote_line_h
+        for qi, q_line in enumerate(quote_lines):
+            draw.text((90, headline_y + qi * quote_line_h), q_line, fill=(203, 213, 225), font=font_large)
         lines = _wrap(draw, highlight.strip(), font_medium, (width - 100) - 120 - 30, max_lines=3)
         line_h = _text_h(font_medium) + 16
         box_h = max(120, len(lines) * line_h + 50)
