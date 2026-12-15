@@ -663,14 +663,14 @@ export default function Pipeline() {
                       {inspectedIsFailed ? (
                         <AlertCircle size={18} className="text-[var(--er)] mx-auto" />
                       ) : (
-                        <Cpu size={18} className="text-[#9a9b9f] mx-auto" />
+                        <Cpu size={18} className="text-[#a3a3a0] mx-auto" />
                       )}
                       <div className="text-[13px] font-medium text-[#ececea]">
                         {inspectedIsFailed
                           ? 'Render stopped'
                           : `Stage: ${formatStageLabel(inspectedJob.current_stage || inspectedJob.status)}`}
                       </div>
-                      <div className="text-[12px] text-[#9a9b9f] max-w-xs mx-auto">
+                      <div className="text-[12px] text-[#a3a3a0] max-w-xs mx-auto">
                         {inspectedError || 'Video preview appears once final assembly completes.'}
                       </div>
                     </div>

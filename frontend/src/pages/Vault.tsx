@@ -517,7 +517,7 @@ export default function Vault() {
                               className="w-full max-h-[316px] object-contain"
                             />
                           ) : (
-                            <div className="p-6 text-center text-[12px] text-[#9a9b9f]">
+                            <div className="p-6 text-center text-[12px] text-[#a3a3a0]">
                               Video file unavailable on disk.
                             </div>
                           )}

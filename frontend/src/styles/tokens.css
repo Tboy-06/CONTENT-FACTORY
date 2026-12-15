@@ -1,8 +1,12 @@
 /*
  * Content Factory studio tokens.
- * Direction: broadcast editing bay. Flat graphite surfaces, hairline borders,
- * one cobalt accent for the primary action and playhead, red only for the
- * record/render tally. Depth comes from surface steps, not shadows or blur.
+ * Direction: a colourist's edit suite. The room is neutral grey (no blue or warm
+ * tint) so the picture is judged truly, and the picture is the brightest thing
+ * in it. One teal accent, taken from broadcast colour bars, marks the primary
+ * action; red only for the record/render tally. Headings, figures and timecodes
+ * use Bahnschrift, the DIN-style face Windows ships. Depth comes from surface
+ * steps, not shadows or blur. tests/test_studio_tokens.py checks contrast and
+ * neutrality.
  *
  * Dark is the default. [data-studio-mode="light-glass"] switches to paper.
  * The legacy mode ids are kept so saved preferences keep working.
@@ -12,14 +16,14 @@
   color-scheme: dark;
 
   /* Surfaces, darkest to lightest */
-  --bg: #0d0e10;          /* sidebar, deepest */
-  --page: #111214;        /* workspace behind panels */
-  --gl: #17181b;          /* panel */
-  --gl2: #1e1f23;         /* raised row inside a panel */
-  --slab: #1b1c1f;        /* always-dark media slab (thumbnails, monitor) */
-  --input-bg: #111214;
-  --table-head: #17181b;
-  --row-hover: #222327;
+  --bg: #161617;          /* sidebar, deepest */
+  --page: #1a1a1b;        /* workspace behind panels */
+  --gl: #212122;          /* panel */
+  --gl2: #29292a;         /* raised row inside a panel */
+  --slab: #121212;        /* always-dark media slab (thumbnails, monitor) */
+  --input-bg: #1a1a1b;
+  --table-head: #212122;
+  --row-hover: #2e2e2f;
   --shell-bg: transparent;
 
   /* Lines */
@@ -28,15 +32,15 @@
   --input-border: rgba(255, 255, 255, 0.12);
 
   /* Text */
-  --tx: #ececea;
-  --mu: #9a9b9f;
-  --faint: #85868c;
+  --tx: #e8e8e6;
+  --mu: #a3a3a0;
+  --faint: #969693;
 
-  /* Signal */
-  --ac: #4166e8;          /* fill: white label 4.9:1 */
-  --ac2: #3557d4;
-  --ac-text: #7393fb;     /* accent as text on dark panels: 5.7:1 */
-  --ac-soft: rgba(65, 102, 232, 0.16);
+  /* Signal: colour-bar teal, deep enough for a white label (4.8:1) */
+  --ac: #0f7f80;
+  --ac2: #0c6e6f;         /* hover: darker, label stays above 4.5:1 */
+  --ac-text: #4cc3c3;     /* accent as text on grey panels */
+  --ac-soft: rgba(15, 127, 128, 0.2);
   --tally: #e5484d;
   --ok: #3fa776;
   --wa: #d39b3a;
@@ -53,6 +57,10 @@
   --radius-control: 8px;
   --radius-chip: 6px;
 
+  /* Type: Bahnschrift for headings, figures and timecodes (semi-condensed, equal-width digits) */
+  --font-display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --display-stretch: 87.5%;
+
   /* Motion: one curve, short durations */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 140ms;
@@ -63,24 +71,24 @@
 
 :root[data-studio-mode="light-glass"] {
   color-scheme: light;
-  --bg: #efefec;
-  --page: #f6f6f4;
+  --bg: #ececea;
+  --page: #f4f4f2;
   --gl: #ffffff;
-  --gl2: #f8f8f7;
-  --slab: #1b1c1f;
+  --gl2: #f7f7f6;
+  --slab: #121212;
   --input-bg: #ffffff;
-  --table-head: #f8f8f7;
-  --row-hover: #f1f1ef;
+  --table-head: #f7f7f6;
+  --row-hover: #f0f0ee;
   --ln: rgba(0, 0, 0, 0.09);
   --ln-subtle: rgba(0, 0, 0, 0.06);
   --input-border: rgba(0, 0, 0, 0.14);
-  --tx: #18191b;
-  --mu: #5f6166;
-  --faint: #6e6f74;
-  --ac: #2f5fe0;
-  --ac2: #264fc0;
-  --ac-text: #2f5fe0;
-  --ac-soft: rgba(47, 95, 224, 0.1);
+  --tx: #1a1a1a;
+  --mu: #5a5a57;
+  --faint: #6b6b68;
+  --ac: #0d7173;
+  --ac2: #0a6164;
+  --ac-text: #0b6b6e;
+  --ac-soft: rgba(13, 113, 115, 0.1);
   --ok: #2c8a5c;
   --wa: #a8741c;
   --er: #c8412d;
@@ -113,8 +121,9 @@ table td,
 }
 
 .timecode {
-  font-family: var(--font-mono);
-  letter-spacing: 0;
+  font-family: var(--font-display);
+  font-stretch: var(--display-stretch);
+  letter-spacing: 0.01em;
 }
 
 /* Record / render tally light: the studio signature */
@@ -187,7 +196,7 @@ table td,
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-panel);
   box-shadow: none;
-  color: #ececea;
+  color: #e8e8e6;
 }
 
 /* A single hairline tells the niche cards apart without inventing new hues */
@@ -240,8 +249,12 @@ table td,
 
 h1, h2, h3, h4, h5, h6 {
   text-wrap: balance;
-  font-weight: 560;
-  letter-spacing: -0.01em;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+h1, h2, h3 {
+  font-family: var(--font-display);
+  font-stretch: var(--display-stretch);
 }
 
 p, blockquote, li, .pretty-text {
@@ -446,7 +459,7 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(8, 9, 10, 0.7);
+  background-color: rgba(10, 10, 10, 0.7);
 }
 
 /* Motion: short, purposeful, and off when asked */
@@ -560,14 +573,15 @@ dialog::backdrop {
   }
 }
 
-/* Large figures: sans with tabular digits (mono is for timecodes and ids only) */
+/* Large figures: the display face with equal-width digits */
 .figure {
-  font-family: var(--font-sans);
+  font-family: var(--font-display);
+  font-stretch: var(--display-stretch);
   font-variant-numeric: tabular-nums;
-  font-size: 28px;
+  font-size: 30px;
   line-height: 1;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   color: var(--tx);
 }
 
@@ -616,9 +630,11 @@ dialog::backdrop {
 }
 
 .page-title {
-  font-size: 20px;
-  line-height: 28px;
+  font-family: var(--font-display);
+  font-stretch: var(--display-stretch);
+  font-size: 24px;
+  line-height: 30px;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   color: var(--tx);
 }

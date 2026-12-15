@@ -1171,13 +1171,13 @@ export default function Create() {
             {/* Live dynamic spec summary */}
             <div className="studio-monitor-meta grid grid-cols-1 gap-2 text-xs pt-1">
               <div className="px-3 py-2 rounded-md bg-white/[0.04] flex items-center justify-between gap-2">
-                <span className="text-[#9a9b9f]">Narrator</span>
+                <span className="text-[#a3a3a0]">Narrator</span>
                 <span className="font-medium text-[#ececea] truncate">
                   {selectedVoiceObj.shortLabel.replace(' Multilingual', '')}
                 </span>
               </div>
               <div className="px-3 py-2 rounded-md bg-white/[0.04] flex items-center justify-between gap-2">
-                <span className="text-[#9a9b9f]">Estimated cuts</span>
+                <span className="text-[#a3a3a0]">Estimated cuts</span>
                 <span className="font-medium tabular-nums text-[#ececea]">
                   ~{estBeats} beats
                 </span>
@@ -1204,7 +1204,7 @@ export default function Create() {
               <div className="pt-3 border-t border-white/10 space-y-2.5" aria-live="polite">
                 <div className="flex items-center justify-between text-xs text-[#dcdcd9]">
                   <span>Render progress</span>
-                  <span className="timecode text-[#9a9b9f]">
+                  <span className="timecode text-[#a3a3a0]">
                     Stage {Math.min(activeStepIndex + 1, 4)} / 4
                   </span>
                 </div>
@@ -1221,11 +1221,11 @@ export default function Create() {
                             ? 'bg-white/[0.08] text-white'
                             : isPast
                             ? 'bg-white/[0.04] text-[#dcdcd9]'
-                            : 'bg-white/[0.03] text-[#9a9b9f]'
+                            : 'bg-white/[0.03] text-[#a3a3a0]'
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="timecode text-[11px] text-[#9a9b9f]">
+                          <span className="timecode text-[11px] text-[#a3a3a0]">
                             {step.id}/4
                           </span>
                           <span
