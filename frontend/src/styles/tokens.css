@@ -3,9 +3,9 @@
  * Direction: a colourist's edit suite. The room is neutral grey (no blue or warm
  * tint) so the picture is judged truly, and the picture is the brightest thing
  * in it. One teal accent, taken from broadcast colour bars, marks the primary
- * action; red only for the record/render tally. Headings, figures and timecodes
- * use Bahnschrift, the DIN-style face Windows ships. Depth comes from surface
- * steps, not shadows or blur. tests/test_studio_tokens.py checks contrast and
+ * action; red only for the record/render tally. Headings and figures use Segoe UI
+ * Variable Display, timecodes Cascadia Mono, both with equal-width digits. Depth
+ * comes from surface steps, not shadows or blur. tests/test_studio_tokens.py checks contrast and
  * neutrality.
  *
  * Dark is the default. [data-studio-mode="light-glass"] switches to paper.
@@ -57,9 +57,10 @@
   --radius-control: 8px;
   --radius-chip: 6px;
 
-  /* Type: Bahnschrift for headings, figures and timecodes (semi-condensed, equal-width digits) */
-  --font-display: "Bahnschrift", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --display-stretch: 87.5%;
+  /* Type: Windows' own display face for headings and figures, at normal width.
+     (A narrow DIN-style face was tried on 15 Dec and read oddly.) */
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --display-stretch: 100%;
 
   /* Motion: one curve, short durations */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -121,9 +122,8 @@ table td,
 }
 
 .timecode {
-  font-family: var(--font-display);
-  font-stretch: var(--display-stretch);
-  letter-spacing: 0.01em;
+  font-family: var(--font-mono);
+  letter-spacing: 0;
 }
 
 /* Record / render tally light: the studio signature */
@@ -249,8 +249,8 @@ table td,
 
 h1, h2, h3, h4, h5, h6 {
   text-wrap: balance;
-  font-weight: 500;
-  letter-spacing: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 h1, h2, h3 {
   font-family: var(--font-display);
@@ -578,10 +578,10 @@ dialog::backdrop {
   font-family: var(--font-display);
   font-stretch: var(--display-stretch);
   font-variant-numeric: tabular-nums;
-  font-size: 30px;
+  font-size: 28px;
   line-height: 1;
-  font-weight: 500;
-  letter-spacing: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--tx);
 }
 
@@ -632,10 +632,10 @@ dialog::backdrop {
 .page-title {
   font-family: var(--font-display);
   font-stretch: var(--display-stretch);
-  font-size: 24px;
-  line-height: 30px;
-  font-weight: 500;
-  letter-spacing: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--tx);
 }
 

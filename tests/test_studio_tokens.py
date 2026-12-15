@@ -63,10 +63,15 @@ def test_surfaces_are_neutral(mode):
         assert max(r, g, b) - min(r, g, b) <= 3, f"{mode}: --{name} {t[name]} is tinted"
 
 
-def test_display_font_is_bahnschrift():
+def test_display_font_is_segoe_ui():
+    # The owner found Bahnschrift (narrow, DIN-style) odd to read; headings use Windows'
+    # own UI face, at its normal width.
     css = TOKENS.read_text(encoding="utf-8")
     m = re.search(r"--font-display:\s*([^;]+);", css)
-    assert m and m.group(1).strip().startswith('"Bahnschrift"')
+    assert m and m.group(1).strip().startswith('"Segoe UI Variable Display"')
+    assert "Bahnschrift" not in css
+    stretch = re.search(r"--display-stretch:\s*([^;]+);", css)
+    assert stretch is None or stretch.group(1).strip() == "100%"  # normal width, not narrowed
 
 
 def test_accent_is_teal():
