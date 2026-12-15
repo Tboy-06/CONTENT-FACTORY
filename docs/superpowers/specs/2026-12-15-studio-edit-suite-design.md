@@ -9,8 +9,9 @@ picture is judged truly and the picture is the brightest thing in it. Approved b
 ## Goals
 - One neutral graphite ramp with no blue tint; the only colour comes from the videos, one teal
   accent for the main action, and the meaning colours (ok, warning, error, record tally).
-- Bahnschrift (the DIN-style face Windows ships) for headings, big figures and timecodes;
-  Segoe UI stays for body text. Nothing to download.
+- Segoe UI Variable Display for headings and big figures, Cascadia Mono for timecodes, both with
+  equal-width digits. (Bahnschrift, a narrow DIN-style face, was tried first; the owner found it
+  odd to read, so it was dropped on 15 Dec.)
 - One primary (accent) button per page; secondary actions quiet.
 - Review: the sign-off bar no longer covers the video preview.
 - Light mode follows the same rules (neutral paper, same teal).
@@ -34,8 +35,8 @@ picture is judged truly and the picture is the brightest thing in it. Approved b
 | Accent fill, white label (`--ac`) | #0f7f80 (4.8:1) | #0d7173 |
 | Accent as text (`--ac-text`) | #4cc3c3 | #0b6b6e |
 
-Type: `--font-display: Bahnschrift` at `font-stretch: 87.5%` (semi-condensed) with tabular
-digits for timecodes and figures; headings 500 weight; body Segoe UI Variable.
+Type: `--font-display: Segoe UI Variable Display` at normal width, weight 600, tabular digits for
+figures; timecodes in Cascadia Mono; body Segoe UI Variable Text.
 
 ## Approaches considered
 1. **Token-level restyle (chosen):** nearly every colour already comes from
