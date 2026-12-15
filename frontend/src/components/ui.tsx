@@ -51,13 +51,13 @@ export const Card = ({ children, className = '', ...props }: any) => (
 
 export const Button = ({ children, variant = 'primary', className = '', ...props }: any) => {
   const base =
-    'rounded-md font-medium px-3.5 h-8 text-[13px] transition-[color,background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] border disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
+    'btn-fx rounded-md font-medium px-3.5 h-8 text-[13px] border disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap';
   const variants: Record<string, string> = {
     // A faint top highlight gives the fill depth without a glow.
     primary:
-      'bg-[var(--ac)] hover:bg-[var(--ac2)] text-white border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]',
+      'btn-primary bg-[var(--ac)] hover:bg-[var(--ac2)] text-white border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]',
     secondary:
-      'bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border-[var(--input-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]',
+      'bg-[var(--glass-btn)] hover:bg-[var(--glass-btn-hover)] text-[var(--tx)] border-[var(--glass-border)] shadow-[inset_0_1px_0_var(--glass-highlight)]',
     danger: 'bg-transparent hover:bg-red-500/10 text-[var(--er)] border-red-500/40',
     ghost: 'bg-transparent text-[var(--mu)] border-transparent hover:bg-[var(--gl2)] hover:text-[var(--tx)]'
   };

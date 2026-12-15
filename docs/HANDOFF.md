@@ -16,8 +16,8 @@ The detailed record of every change is [overnight-log.md](overnight-log.md) (ite
   one; on real test items it scores 0.991 against 0.970.
 - **Harvester:** runs from the startup script, logs to `C:\cf_training\harvester.log`, backs off
   when YouTube refuses subtitles (15, 30, 60, 120 min).
-- **Look:** an edit-suite design (neutral grey, one teal accent, Segoe UI headings), one main
-  button per page. Spec: [superpowers/specs/2026-12-15-studio-edit-suite-design.md](superpowers/specs/2026-12-15-studio-edit-suite-design.md).
+- **Look:** glass panels over soft teal and indigo glows, one teal accent, Segoe UI headings, one main
+  button per page, sliding selections, the title folds the sidebar (Ctrl+B). Spec: [superpowers/specs/2026-12-15-studio-edit-suite-design.md](superpowers/specs/2026-12-15-studio-edit-suite-design.md).
 - **UI ideas from anime.js, bklit, React Bits and shadcn/ui:** a collection chart on Training,
   rolling numbers, Vault pages, a Review loading skeleton, toasts for every action's outcome,
   and a Ctrl+K palette (`/` searches the page). Survey and next candidates:

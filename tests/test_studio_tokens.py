@@ -78,3 +78,35 @@ def test_accent_is_teal():
     t = _modes()["dark"]
     r, g, b = _rgb(t["ac"])
     assert g > r + 60 and b > r + 60 and abs(g - b) <= 12, f"--ac {t['ac']} is not teal"
+
+
+# ---- Glass (15 Dec, the owner asked for a glassy look) ----------------------------
+
+def _rgba(value: str):
+    m = re.fullmatch(r"rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)", value.strip())
+    assert m, f"expected rgba(), got {value}"
+    return tuple(int(m.group(i)) for i in (1, 2, 3)), float(m.group(4))
+
+
+def _over(glass, backdrop):
+    (r, g, b), a = glass
+    return tuple(round(a * c + (1 - a) * d) for c, d in zip((r, g, b), backdrop))
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_text_stays_readable_on_glass_over_every_backdrop_colour(mode):
+    # Glass lets the backdrop through; the brightest colour behind a panel must not
+    # pull any text below 4.5:1.
+    t = _modes()[mode]
+    glass = _rgba(t["glass"])
+    for under in ("backdrop", "bloom-1", "bloom-2"):
+        surface = _over(glass, _rgb(t[under]))
+        for text in ("tx", "mu", "faint"):
+            ratio = _contrast(_rgb(t[text]), surface)
+            assert ratio >= 4.5, f"{mode}: --{text} on glass over --{under} is {ratio:.2f}:1"
+
+
+def test_glass_has_a_solid_fallback():
+    css = TOKENS.read_text(encoding="utf-8")
+    assert "backdrop-filter" in css
+    assert re.search(r"@supports not \(\(backdrop-filter", css), "no fallback where blur is unsupported"

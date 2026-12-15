@@ -45,7 +45,7 @@ export function Toaster() {
         <div
           key={t.id}
           role={t.tone === 'error' ? 'alert' : 'status'}
-          className="toast pointer-events-auto flex items-start gap-2.5 rounded-[10px] border border-[var(--ln)] bg-[var(--gl)] px-3.5 py-3 text-[13px] text-[var(--tx)] shadow-[0_12px_32px_rgba(0,0,0,0.35)]"
+          className="toast pointer-events-auto flex items-start gap-2.5 glass-chrome rounded-[10px] border border-[var(--glass-border)] px-3.5 py-3 text-[13px] text-[var(--tx)] shadow-[0_12px_32px_rgba(0,0,0,0.35)]"
         >
           {t.tone === 'error' ? (
             <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[var(--er)]" aria-hidden="true" />

@@ -102,7 +102,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       onClick={(e) => {
         if (e.target === dialogRef.current) setOpen(false); // click on the backdrop
       }}
-      className="command-palette m-auto mt-[12vh] w-[560px] max-w-[calc(100vw-2rem)] rounded-[12px] border border-[var(--ln)] bg-[var(--gl)] p-0 text-[var(--tx)] shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
+      className="command-palette m-auto mt-[12vh] w-[560px] max-w-[calc(100vw-2rem)] glass-chrome rounded-[12px] border border-[var(--glass-border)] p-0 text-[var(--tx)] shadow-[0_24px_64px_rgba(0,0,0,0.45)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--ln)] px-3.5">
         <Search size={15} className="shrink-0 text-[var(--faint)]" aria-hidden="true" />

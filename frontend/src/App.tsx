@@ -11,7 +11,6 @@ import {
   Database,
   Settings as SettingsIcon,
   PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Sun,
   Moon,
@@ -76,7 +75,7 @@ const NavItem = ({ to, icon: Icon, label, badgeCount, isCollapsed, onNavigate }:
       className={`w-full text-left flex items-center justify-between gap-2 px-2.5 h-8 rounded-md cursor-pointer transition-colors ${
         isActive
           ? 'nav-active text-[var(--tx)] font-medium'
-          : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl)]'
+          : 'text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--glass-btn)]'
       }`}
     >
       <span className="flex items-center gap-2.5 min-w-0">
@@ -107,7 +106,21 @@ function syncColorSchemeMeta(activeTheme: StudioTheme) {
 }
 
 export default function App() {
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cf_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setIsCollapsed((c) => {
+      try {
+        localStorage.setItem('cf_sidebar_collapsed', c ? '0' : '1');
+      } catch {}
+      return !c;
+    });
+  }, []);
   const [theme, setTheme] = useState<StudioTheme>(() => {
     try {
       const saved = localStorage.getItem('cf_studio_theme');
@@ -181,6 +194,11 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
       // "/" searches the page (Ctrl+K opens the palette, see CommandPalette)
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
@@ -192,6 +210,34 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Glass catches the light where the pointer rests (React Bits' Spotlight Card): one
+  // listener for the whole studio sets --mx/--my on the panel under the pointer.
+  useEffect(() => {
+    if (window.matchMedia?.('(hover: none)').matches) return;
+    let lit: HTMLElement | null = null;
+    let frame = 0;
+    const onMove = (e: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const panel = (e.target as Element | null)?.closest?.('.glass-panel') as HTMLElement | null;
+        if (lit && lit !== panel) {
+          lit.style.removeProperty('--mx');
+          lit.style.removeProperty('--my');
+        }
+        lit = panel;
+        if (!panel) return;
+        const r = panel.getBoundingClientRect();
+        panel.style.setProperty('--mx', `${Math.round(e.clientX - r.left)}px`);
+        panel.style.setProperty('--my', `${Math.round(e.clientY - r.top)}px`);
+      });
+    };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointermove', onMove);
+    };
   }, []);
 
   const transitionNavigate = useCallback(
@@ -240,18 +286,27 @@ export default function App() {
       className="grid h-screen w-full overflow-hidden"
       style={{ gridTemplateColumns: isCollapsed ? '56px 1fr' : '232px 1fr' }}
     >
-      <aside className="flex flex-col h-full overflow-y-auto z-20 border-r border-[var(--ln)] bg-[var(--bg)]">
+      <aside className="glass-chrome flex flex-col h-full overflow-y-auto z-20 border-r border-[var(--glass-border)]">
         {/* Brand row shares the header's height so the two hairlines meet in one line */}
-        <div className="flex items-center gap-2.5 px-4 h-13 shrink-0 border-b border-[var(--ln)]">
+        {/* The brand opens and closes the sidebar (Ctrl+B too), so it is always under the pointer. */}
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!isCollapsed}
+          title={isCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
+          className="brand-toggle flex items-center gap-2.5 px-4 h-13 shrink-0 w-full text-left border-b border-[var(--glass-border)] cursor-pointer"
+        >
           <span className="brand-mark" aria-hidden="true">
             <span className="tally" data-state="live" />
           </span>
           {!isCollapsed && (
-            <span className="text-[14px] font-medium tracking-[-0.005em] text-[var(--tx)] whitespace-nowrap">
+            <span className="flex-1 text-[14px] font-medium tracking-[-0.005em] text-[var(--tx)] whitespace-nowrap">
               Content Factory
             </span>
           )}
-        </div>
+          {!isCollapsed && <PanelLeftClose size={15} strokeWidth={1.5} className="brand-toggle-icon text-[var(--faint)]" aria-hidden="true" />}
+        </button>
 
         <nav aria-label="Studio" className="flex flex-col gap-0.5 px-2 pt-3">
 
@@ -265,22 +320,11 @@ export default function App() {
 
         <div className="mt-auto flex flex-col gap-0.5 px-2 pb-3">
           <NavItem to="/settings" icon={SettingsIcon} label="Settings" isCollapsed={isCollapsed} onNavigate={transitionNavigate} />
-          <button
-            type="button"
-            onClick={() => setIsCollapsed(!isCollapsed)}
-            className="w-full flex items-center gap-2.5 px-2.5 h-8 rounded-md cursor-pointer text-[var(--mu)] hover:text-[var(--tx)] hover:bg-[var(--gl)] transition-colors"
-            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!isCollapsed}
-            title={isCollapsed ? 'Expand sidebar' : undefined}
-          >
-            {isCollapsed ? <PanelLeftOpen size={16} strokeWidth={1.5} /> : <PanelLeftClose size={16} strokeWidth={1.5} />}
-            {!isCollapsed && <span className="text-[13px]">Collapse</span>}
-          </button>
         </div>
       </aside>
 
       <div className="flex flex-col min-w-0 h-full overflow-hidden relative">
-        <header className="flex items-center justify-between gap-4 px-8 h-13 z-20 shrink-0 border-b border-[var(--ln)] bg-[var(--page)]">
+        <header className="glass-chrome flex items-center justify-between gap-4 px-8 h-13 z-20 shrink-0 border-b border-[var(--glass-border)]">
           <div className="flex items-center gap-2 text-[13px] text-[var(--mu)] whitespace-nowrap">
             <span>Studio</span>
             <span className="text-[var(--faint)]" aria-hidden="true">/</span>
@@ -378,7 +422,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => transitionNavigate('/create')}
-                className="inline-flex items-center gap-1.5 px-2.5 h-7 shrink-0 whitespace-nowrap rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border border-[var(--input-border)] font-medium text-[12px] cursor-pointer transition-colors"
+                className="btn-fx inline-flex items-center gap-1.5 px-2.5 h-7 shrink-0 whitespace-nowrap rounded-md bg-[var(--glass-btn)] hover:bg-[var(--glass-btn-hover)] text-[var(--tx)] border border-[var(--glass-border)] font-medium text-[12px] cursor-pointer"
               >
                 <Plus size={13} />
                 <span>New video</span>
@@ -397,7 +441,7 @@ export default function App() {
           id="main-workspace-container"
           ref={mainWorkspaceRef}
           tabIndex={-1}
-          className="flex-1 overflow-y-auto outline-none px-8 pt-8 pb-12 relative bg-[var(--page)]"
+          className="flex-1 overflow-y-auto outline-none px-8 pt-8 pb-12 relative bg-transparent"
         >
           <div className="acrylic-shell min-h-full max-w-[1480px] mx-auto">
             <Suspense

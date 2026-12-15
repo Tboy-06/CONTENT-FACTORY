@@ -48,3 +48,21 @@ figures; timecodes in Cascadia Mono; body Segoe UI Variable Text.
 ## Left to the builder
 Exact hover shades, focus ring, the brand mark, and which secondary buttons become quiet on
 each page.
+
+## Update, 15 Dec: glass, at the owner's request
+The owner found the flat grey too plain and asked for a glassy look, livelier buttons,
+sliding tabs and a sidebar that folds from its title. Changed in `frontend/src/styles/tokens.css`:
+- **Backdrop:** dark base with a teal glow (top left) and an indigo glow (bottom right) and
+  a fine grain; light mode uses pale teal and periwinkle.
+- **Glass:** panels are frosted (`backdrop-filter: blur(18px) saturate(150%)`) with a hairline
+  edge, a top highlight, a diagonal sheen and a pointer spotlight (React Bits' Spotlight
+  Card); sidebar, header, menus, toasts and the palette use a denser glass. A solid fallback
+  applies where blur is unsupported. Tests check text stays at 4.5:1 or better on glass over
+  each backdrop colour.
+- **Buttons:** hover sweeps a sheen across (React Bits' Glare Hover), lifts a pixel and adds
+  a shadow; the primary button glows teal; press scales down.
+- **Sliding selection:** every choice group, the sidebar and the tab strips glide their
+  highlight to the new selection with CSS anchor positioning (`anchor-scope` per group);
+  static where unsupported, instant under reduced motion.
+- **Sidebar:** the "Content Factory" title folds and unfolds it (also Ctrl+B) and it is
+  remembered between visits; the bottom Collapse button is gone.
