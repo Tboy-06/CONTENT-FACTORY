@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { Pagination } from '../components/Pagination';
 import { useNavigate } from 'react-router-dom';
 import {
   Download,
@@ -133,6 +134,7 @@ export default function Vault() {
   const [copiedVaultField, setCopiedVaultField] = useState<string | null>(null);
   const [showDossier, setShowDossier] = useState(false);
   const [jobPendingDelete, setJobPendingDelete] = useState<any | null>(null);
+  const [videoPage, setVideoPage] = useState(1);
 
   // Editable structured preferences from user_preferences.json
   const [prefMaxWords, setPrefMaxWords] = useState<string>('');
@@ -180,6 +182,18 @@ export default function Vault() {
       }),
     [vaultJobs, search, statusFilter, formatFilter]
   );
+
+  // Eight videos (four rows of two) per page; a new filter starts again at page 1.
+  const VIDEOS_PER_PAGE = 8;
+  const videoPageCount = Math.max(1, Math.ceil(filteredJobs.length / VIDEOS_PER_PAGE));
+  const currentVideoPage = Math.min(videoPage, videoPageCount);
+  const pagedJobs = useMemo(
+    () => filteredJobs.slice((currentVideoPage - 1) * VIDEOS_PER_PAGE, currentVideoPage * VIDEOS_PER_PAGE),
+    [filteredJobs, currentVideoPage]
+  );
+  useEffect(() => {
+    setVideoPage(1);
+  }, [search, statusFilter, formatFilter]);
 
   const screenedJob = useMemo(() => {
     if (selectedVaultJobId !== null) {
@@ -347,7 +361,7 @@ export default function Vault() {
             ) : (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                 <div className="xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {filteredJobs.map((job: any, idx: number) => {
+                  {pagedJobs.map((job: any, idx: number) => {
                     const videoAsset = job.assets?.find(
                       (a: any) => a.type === 'VIDEO' || a.type === 'video'
                     );
@@ -483,6 +497,14 @@ export default function Vault() {
                       </div>
                     );
                   })}
+                  <div className="sm:col-span-2">
+                    <Pagination
+                      page={currentVideoPage}
+                      pageCount={videoPageCount}
+                      onPageChange={setVideoPage}
+                      label="Video pages"
+                    />
+                  </div>
                 </div>
 
                 {/* Right sticky Preview Monitor + Readable Fact Dossier */}

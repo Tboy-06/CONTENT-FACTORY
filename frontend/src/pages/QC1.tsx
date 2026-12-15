@@ -206,10 +206,32 @@ export default function QC1() {
   };
 
   if (!job) {
+    // The page's own shape while it loads (shadcn/ui Skeleton), so nothing jumps when it arrives.
     return (
-      <div className="p-12 text-center text-[var(--mu)]">
-        <Loader2 size={20} className="animate-spin mx-auto mb-2 text-[var(--mu)]" />
-        <p className="text-[13px]">Loading storyboard for job #{id}...</p>
+      <div role="status" aria-label={`Loading the storyboard for video ${id}`} className="space-y-6">
+        <div className="space-y-2">
+          <div className="skeleton h-7 w-56" />
+          <div className="skeleton h-4 w-80" />
+        </div>
+        <div className="skeleton h-14 w-full" />
+        <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 items-start">
+          <div className="skeleton aspect-[9/16] w-full" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="glass-panel p-4 space-y-3">
+                <div className="skeleton h-4 w-24" />
+                <div className="flex gap-3">
+                  <div className="skeleton h-24 w-16 shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="skeleton h-3 w-full" />
+                    <div className="skeleton h-3 w-4/5" />
+                    <div className="skeleton h-3 w-3/5" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }

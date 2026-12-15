@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, useNavigate, useLocation, useParams, Navigate } from 'react-router-dom';
 import { Button } from './components/ui';
+import { Toaster } from './components/Toaster';
+import { CommandPalette } from './components/CommandPalette';
 import {
   LayoutDashboard,
   PlusCircle,
@@ -179,7 +181,10 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      // "/" searches the page (Ctrl+K opens the palette, see CommandPalette)
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+      if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -311,8 +316,11 @@ export default function App() {
                   <X size={13} />
                 </button>
               ) : (
-                <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[var(--gl2)] border border-[var(--ln)] font-mono text-[11px] text-[var(--faint)] leading-none shrink-0">
-                  Ctrl+K
+                <kbd
+                  title="Press / to search this page, Ctrl+K to go anywhere"
+                  className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-[var(--gl2)] border border-[var(--ln)] font-mono text-[11px] text-[var(--faint)] leading-none shrink-0"
+                >
+                  /
                 </kbd>
               )}
             </div>
@@ -422,6 +430,8 @@ export default function App() {
           </div>
         </main>
       </div>
+      <Toaster />
+      <CommandPalette onNavigate={transitionNavigate} />
     </div>
   );
 }
