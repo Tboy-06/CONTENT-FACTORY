@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { useHouseQuotas, useContinueHarvesterMilestone } from '../api/client';
 import { Button, ConfirmDialog, Meta, Progress } from '../components/ui';
+import { CountUp } from '../components/CountUp';
+import { CollectionChart } from '../components/CollectionChart';
 
 const HOUSE_DEFS = [
   { key: 'HOUSE_1_HOOK_PSYCHOLOGY', id: 'HOUSE_1', short: 'H1', name: 'Hook psychology' },
@@ -118,7 +120,7 @@ export default function Training() {
         </div>
         <div className="flex items-baseline gap-1.5 flex-wrap">
           <span className="figure">
-            {qData ? totalRecords.toLocaleString() : '--'}
+            {qData ? <CountUp value={totalRecords} /> : '--'}
           </span>
           <span className="timecode text-[13px] text-[var(--mu)]">
             / {milestoneCap > 0 ? milestoneCap.toLocaleString() : '--'} examples
@@ -132,7 +134,7 @@ export default function Training() {
         />
         {usable && (
           <p className="text-[12px] text-[var(--mu)]">
-            <span className="timecode text-[var(--tx)]">{usable.usable_total.toLocaleString()}</span> usable for
+            <CountUp value={usable.usable_total} className="timecode text-[var(--tx)]" /> usable for
             training. The other {leftOutTotal.toLocaleString()} are repeats or not about editing (children&rsquo;s
             stories, writing prompts, rows made from a fixed template), so training leaves them out.
           </p>
@@ -158,6 +160,11 @@ export default function Training() {
             </Button>
           )}
         </div>
+      </div>
+
+      <div className="glass-panel p-5 min-w-0">
+        <h2 className="text-[15px] font-medium text-[var(--tx)] mb-3">Collected over time</h2>
+        <CollectionChart points={qData?.history ?? []} total={totalRecords} usable={usable?.usable_total ?? 0} />
       </div>
 
       <div className="glass-panel p-5">

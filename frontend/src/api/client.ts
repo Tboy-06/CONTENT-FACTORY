@@ -1,6 +1,21 @@
-import { QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryClient } from '@tanstack/react-query';
+import { toast } from '../components/Toaster';
+
+/** What an action says when it finishes or fails (shown as a toast). */
+type ToastMeta = { success?: string; error?: string };
 
 export const queryClient = new QueryClient({
+  // Actions that declare `meta` report their outcome; Review used to swallow failures.
+  mutationCache: new MutationCache({
+    onSuccess: (_data, _vars, _ctx, mutation) => {
+      const meta = mutation.options.meta as ToastMeta | undefined;
+      if (meta?.success) toast(meta.success);
+    },
+    onError: (err, _vars, _ctx, mutation) => {
+      const meta = mutation.options.meta as ToastMeta | undefined;
+      if (meta?.error) toast(meta.error, { tone: 'error', detail: err instanceof Error ? err.message : String(err) });
+    },
+  }),
   defaultOptions: {
     queries: {
       retry: 1,
@@ -215,6 +230,7 @@ export function useCreateJob() {
 
 export function useCreateInstantJob() {
   return useMutation({
+    meta: { success: 'Video started', error: 'The video could not be started' },
     mutationFn: async ({
       topic,
       voice,
@@ -284,6 +300,7 @@ export function useClearCache() {
 
 export function useRerollVisual() {
   return useMutation({
+    meta: { success: 'Shot changed and the video re-rendered', error: 'The shot could not be changed' },
     mutationFn: async ({ jobId, sceneIndex, customPrompt, searchQuery, stylePreset }: { jobId: string | number, sceneIndex: number, customPrompt?: string, searchQuery?: string, stylePreset?: string }) => {
       return await api.post(`/api/jobs/${jobId}/reroll-visual`, {
         scene_index: sceneIndex,
@@ -300,6 +317,7 @@ export function useRerollVisual() {
 
 export function useRegenerateAudio() {
   return useMutation({
+    meta: { success: 'Voiceover re-recorded', error: 'The voiceover could not be re-recorded' },
     mutationFn: async ({ jobId, voice, scenes }: { jobId: string | number, voice?: string, scenes?: any[] }) => {
       return await api.post(`/api/jobs/${jobId}/regenerate-audio`, {
         voice,
@@ -327,6 +345,7 @@ export function useUploadAnchor() {
 
 export function useUploadCustomSceneMedia() {
   return useMutation({
+    meta: { success: 'Picture placed in the shot', error: 'The picture could not be used' },
     mutationFn: async ({ jobId, sceneIndex, file }: { jobId: string | number, sceneIndex: number, file: File }) => {
       const formData = new FormData();
       formData.append('file', file);
@@ -340,6 +359,7 @@ export function useUploadCustomSceneMedia() {
 
 export function usePublishJob() {
   return useMutation({
+    meta: { success: 'Publishing pack ready', error: 'The publishing pack could not be made' },
     mutationFn: async ({ jobId, platforms }: { jobId: string | number, platforms: string[] }) => {
       return await api.post(`/api/jobs/${jobId}/publish`, { platforms });
     },
@@ -362,6 +382,7 @@ export function useDeleteJobTemp() {
 
 export function useDeleteJob() {
   return useMutation({
+    meta: { success: 'Video deleted', error: 'The video could not be deleted' },
     mutationFn: async (jobId: string | number) => {
       return await api.delete(`/api/jobs/${jobId}`);
     },
@@ -467,6 +488,7 @@ export function useJobThumbnails(jobId?: string | number) {
 
 export function useRegenerateThumbnails() {
   return useMutation({
+    meta: { success: 'Thumbnails remade', error: 'The thumbnails could not be remade' },
     mutationFn: async (jobId: string | number) => {
       return (await api.post(`/api/jobs/${jobId}/thumbnails/generate`)) as ThumbnailPackage;
     },
@@ -573,6 +595,8 @@ export interface HouseQuotasResponse {
     houses: Record<string, HouseQuota>;
     last_updated?: string;
     /** Rows training can use after repeats and off-topic rows are left out. */
+    /** The count over time, recorded by the studio (oldest first; t in epoch seconds). */
+    history?: { t: number; rows: number; usable: number }[];
     usable?: {
       usable_total: number;
       usable_by_house: Record<string, number>;
@@ -709,6 +733,7 @@ export function useManifestHistory(jobId?: string | number) {
 
 export function useRollbackManifest() {
   return useMutation({
+    meta: { success: 'Undone: the earlier version is back', error: 'The undo did not work' },
     mutationFn: async ({
       jobId,
       version,
@@ -828,6 +853,7 @@ export function usePreviewFingerprint(jobId?: string | number, enabled = true) {
 
 export function useRenderFullDocumentary() {
   return useMutation({
+    meta: { success: 'Full video render started', error: 'The full render could not start' },
     // previewFingerprint identifies the exact sample the user reviewed; the backend
     // refuses the full render if the sample changed since.
     mutationFn: async ({ jobId, previewFingerprint }: { jobId: string | number; previewFingerprint: string }) => {
@@ -975,6 +1001,7 @@ export function useVoicePreview() {
 
 export function useCancelJob() {
   return useMutation({
+    meta: { success: 'Video stopped', error: 'The video could not be stopped' },
     mutationFn: async (jobId: string | number) => {
       return await api.post(`/api/jobs/${jobId}/cancel`);
     },
@@ -986,6 +1013,7 @@ export function useCancelJob() {
 
 export function useRetryJob() {
   return useMutation({
+    meta: { success: 'Resuming from the last saved step', error: 'The video could not be resumed' },
     mutationFn: async (jobId: string | number) => {
       return await api.post(`/api/jobs/${jobId}/retry`);
     },

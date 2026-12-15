@@ -13,6 +13,9 @@ ENV/
 *.env
 vault.db
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 *.sqlite3
 
 # Generated Media & Temp

@@ -1535,6 +1535,17 @@ async def get_house_quotas_endpoint():
     except Exception:
         logger.debug("Could not count usable training rows", exc_info=True)
 
+    # The count over time, so the Training page can chart it (a stall shows as a flat line).
+    try:
+        from backend.engine.harvest_history import record as record_history
+        history_file = os.path.join(_settings.storage_root, "harvest_history.json")
+        usable_total = int((data.get("usable") or {}).get("usable_total") or 0)
+        data["history"] = await asyncio.to_thread(
+            record_history, history_file, int(data.get("total_records") or 0), usable_total
+        )
+    except Exception:
+        logger.debug("Could not record the harvest history", exc_info=True)
+
     return {"status": "success", "data": data}
 
 
