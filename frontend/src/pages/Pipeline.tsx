@@ -735,7 +735,13 @@ export default function Pipeline() {
                   ) : (
                     <Button
                       type="button"
-                      variant="primary"
+                      // The "Review 20s sample" button above is the main action when it shows.
+                      variant={
+                        Boolean(inspectedJob.config?.preview_sample) &&
+                        String(inspectedJob.current_stage || '').toUpperCase() === 'QC1'
+                          ? 'secondary'
+                          : 'primary'
+                      }
                       onClick={() => navigate(`/review/${inspectedJob.id}`)}
                     >
                       <ExternalLink size={13} />

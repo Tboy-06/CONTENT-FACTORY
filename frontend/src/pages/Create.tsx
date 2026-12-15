@@ -612,7 +612,7 @@ export default function Create() {
                           setTopic(hook);
                           handleGenerate(hook);
                         }}
-                        className="px-2.5 h-7 rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white font-medium text-xs flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                        className="px-2.5 h-7 rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border border-[var(--input-border)] font-medium text-xs flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                       >
                         <span>Render</span>
                         <ArrowRight size={12} />

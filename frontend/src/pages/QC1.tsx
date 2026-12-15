@@ -236,6 +236,12 @@ export default function QC1() {
   const styleMeta = resolveStyleMeta(currentStyleId);
 
   const isPreviewSample = Boolean(jobMeta.is_preview_sample || job.config?.preview_sample);
+  // One accent button on the page: the next step for this video.
+  const primaryAction: 'resync' | 'renderFull' | 'pack' = hasUnsavedEdits
+    ? 'resync'
+    : isPreviewSample
+    ? 'renderFull'
+    : 'pack';
   const previewFingerprint = previewFingerprintQuery.data ?? null;
   const fullTargetDuration =
     jobMeta.full_target_duration || job.config?.full_target_duration || job.config?.duration || '60s';
@@ -656,7 +662,7 @@ export default function QC1() {
           </div>
           <Button
             type="button"
-            variant="primary"
+            variant={primaryAction === 'renderFull' ? 'primary' : 'secondary'}
             disabled={renderFullMutation.isPending || !previewFingerprint}
             title={previewFingerprint ? undefined : 'The sample is still loading or its files are missing'}
             onClick={async () => {
@@ -682,7 +688,7 @@ export default function QC1() {
 
       {/* Main Grid: Sticky Left Monitor + Beat Strip | Right Tabbed Workspace (Storyboard | Publishing Kit) */}
       <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-6 items-start">
-        <div className="flex flex-col items-stretch space-y-3 lg:sticky lg:top-6">
+        <div className="flex flex-col items-stretch space-y-3 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto scroll-panel-stable">
           {(() => {
             const isWidescreen =
               job.config?.format === '16:9' || (job.config as any)?.aspect_ratio === '16:9';
@@ -1009,7 +1015,7 @@ export default function QC1() {
 
                 <Button
                   type="button"
-                  variant={hasUnsavedEdits ? 'primary' : 'secondary'}
+                  variant="secondary"
                   onClick={handleRegenerateAudio}
                   disabled={audioMutation.isPending}
                 >
@@ -1663,71 +1669,71 @@ export default function QC1() {
               </Card>
             )}
           </div>
+        {/* Sign-off bar: sticks to the bottom of the storyboard column, beside the preview, never over it */}
+        <Card className="!p-4 sticky bottom-4 z-20">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="text-[13px] text-[var(--mu)]">
+              <Meta
+                items={[
+                  <span className="text-[var(--tx)] font-medium">Review sign-off</span>,
+                  <span className="timecode">{displayScenes.length} beats</span>,
+                  <span className="timecode">{totalDuration}</span>
+                ]}
+              />
+            </div>
+
+            <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto justify-end">
+              {activeVideoUrl && (
+                <a
+                  href={activeVideoUrl}
+                  download={`${String(job.niche || 'video').replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`}
+                  className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] inline-flex items-center justify-center gap-1.5"
+                >
+                  <Download size={14} className="text-[var(--mu)]" />
+                  <span>MP4</span>
+                </a>
+              )}
+
+              {activeVideoUrl && (
+                <a
+                  href={`/api/jobs/${id}/export`}
+                  className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] inline-flex items-center justify-center gap-1.5"
+                >
+                  <Package size={14} className="text-[var(--mu)]" />
+                  <span>Export ZIP</span>
+                </a>
+              )}
+
+              <Button
+                type="button"
+                variant={primaryAction === 'pack' ? 'primary' : 'secondary'}
+                onClick={handlePublish}
+                disabled={isPublishing}
+                className="!px-4"
+              >
+                {isPublishing ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : isPublished || isReadyToPublish ? (
+                  <span className="tally" data-state="ok" aria-hidden="true" />
+                ) : (
+                  <Check size={14} />
+                )}
+                <span>
+                  {isPublishing
+                    ? 'Preparing pack...'
+                    : isPublished
+                    ? 'Published'
+                    : isReadyToPublish
+                    ? 'Ready to publish'
+                    : 'Approve & prepare pack'}
+                </span>
+              </Button>
+            </div>
+          </div>
+        </Card>
         </div>
       </div>
 
-      {/* Bottom Action Bar */}
-      <Card className="!p-4 sticky bottom-4 z-20">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-[13px] text-[var(--mu)]">
-            <Meta
-              items={[
-                <span className="text-[var(--tx)] font-medium">Review sign-off</span>,
-                <span className="timecode">{displayScenes.length} beats</span>,
-                <span className="timecode">{totalDuration}</span>
-              ]}
-            />
-          </div>
-
-          <div className="flex items-center flex-wrap gap-2 w-full sm:w-auto justify-end">
-            {activeVideoUrl && (
-              <a
-                href={activeVideoUrl}
-                download={`${String(job.niche || 'video').replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`}
-                className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] inline-flex items-center justify-center gap-1.5"
-              >
-                <Download size={14} className="text-[var(--mu)]" />
-                <span>MP4</span>
-              </a>
-            )}
-
-            {activeVideoUrl && (
-              <a
-                href={`/api/jobs/${id}/export`}
-                className="rounded-md font-medium px-3 h-8 text-[13px] transition-colors bg-[var(--gl2)] hover:bg-[var(--row-hover)] border border-[var(--input-border)] text-[var(--tx)] inline-flex items-center justify-center gap-1.5"
-              >
-                <Package size={14} className="text-[var(--mu)]" />
-                <span>Export ZIP</span>
-              </a>
-            )}
-
-            <Button
-              type="button"
-              variant="primary"
-              onClick={handlePublish}
-              disabled={isPublishing}
-              className="!px-4"
-            >
-              {isPublishing ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : isPublished || isReadyToPublish ? (
-                <span className="tally" data-state="ok" aria-hidden="true" />
-              ) : (
-                <Check size={14} />
-              )}
-              <span>
-                {isPublishing
-                  ? 'Preparing pack...'
-                  : isPublished
-                  ? 'Published'
-                  : isReadyToPublish
-                  ? 'Ready to publish'
-                  : 'Approve & prepare pack'}
-              </span>
-            </Button>
-          </div>
-        </div>
-      </Card>
 
       <VideoStudioModal isOpen={isStudioOpen} onClose={() => setIsStudioOpen(false)} job={job} />
 

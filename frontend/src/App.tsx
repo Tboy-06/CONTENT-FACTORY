@@ -370,7 +370,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => transitionNavigate('/create')}
-                className="inline-flex items-center gap-1.5 px-2.5 h-7 shrink-0 whitespace-nowrap rounded-md bg-[var(--ac)] hover:bg-[var(--ac2)] text-white font-medium text-[12px] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 h-7 shrink-0 whitespace-nowrap rounded-md bg-[var(--gl2)] hover:bg-[var(--row-hover)] text-[var(--tx)] border border-[var(--input-border)] font-medium text-[12px] cursor-pointer transition-colors"
               >
                 <Plus size={13} />
                 <span>New video</span>
